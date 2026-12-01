@@ -32,6 +32,61 @@ export class ConfigurationPage implements OnInit {
   readonly message = signal('');
   readonly busy = signal(false);
   readonly apiError = signal('');
+  readonly createType = signal<'plant' | 'line' | 'station' | null>(null);
+  draftPlantId = '';
+  draftLineId = '';
+  draftStationId = '';
+  draftName = '';
+
+  showCreate(type: 'plant' | 'line' | 'station') {
+    this.createType.set(type);
+    this.draftPlantId = '';
+    this.draftLineId = '';
+    this.draftStationId = '';
+    this.draftName = '';
+  }
+
+  cancelCreate() { this.createType.set(null); }
+
+  async createSelected() {
+    const type = this.createType();
+    if (!type || !this.draftName.trim()) return;
+    this.busy.set(true);
+    this.errors.set([]);
+    try {
+      if (type === 'plant') {
+        if (!this.draftPlantId.trim()) return;
+        const created = await this.api.createPlant(this.draftPlantId, this.draftName);
+        this.plants.set(await this.api.plants());
+        this.selectedPlant.set(created.id);
+        this.lines.set([]);
+        this.stations.set([]);
+        this.selectedLine.set(null);
+        this.selectedStation.set(null);
+      } else if (type === 'line') {
+        const plantId = this.selectedPlant();
+        if (!plantId || !this.draftLineId.trim()) return;
+        const created = await this.api.createLine(plantId, this.draftLineId, this.draftName);
+        this.lines.set(await this.api.lines(plantId));
+        this.selectedLine.set(created.id);
+        this.stations.set([]);
+        this.selectedStation.set(null);
+      } else {
+        const lineId = this.selectedLine();
+        if (!lineId || !this.draftStationId.trim()) return;
+        const created = await this.api.createStation(lineId, this.draftStationId, this.draftName);
+        this.stations.set(await this.api.stations(lineId));
+        this.selectedStation.set(created.id);
+        this.currentPlcs.set([]);
+      }
+      this.createType.set(null);
+      this.message.set(`${type[0].toUpperCase()}${type.slice(1)} created successfully.`);
+    } catch (error: any) {
+      this.errors.set([{ row: 0, field: type, message: error?.error?.detail ?? `Could not create ${type}.` }]);
+    } finally {
+      this.busy.set(false);
+    }
+  }
 
   async ngOnInit() {
     try {

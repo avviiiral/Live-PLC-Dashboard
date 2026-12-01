@@ -85,6 +85,16 @@ class PlantListView(SuperuserAPIView):
             for item in Plant.objects.filter(is_active=True).order_by("name")
         ])
 
+    def post(self, request):
+        plant_id = str(request.data.get("plant_id", "")).strip()
+        name = str(request.data.get("name", "")).strip()
+        if not plant_id or not name:
+            return Response({"detail": "plant_id and name are required."}, status=400)
+        if Plant.objects.filter(plant_id__iexact=plant_id).exists():
+            return Response({"detail": "A Plant ID with this value already exists."}, status=400)
+        item = Plant.objects.create(plant_id=plant_id, name=name)
+        return Response({"id": item.pk, "plant_id": item.plant_id, "name": item.name}, status=201)
+
 
 class LineListView(SuperuserAPIView):
     def get(self, request):
@@ -97,6 +107,21 @@ class LineListView(SuperuserAPIView):
                 plant_id=plant_id, plant__is_active=True, is_active=True
             ).order_by("name")
         ])
+
+    def post(self, request):
+        plant_id = request.data.get("plant_id")
+        line_id = str(request.data.get("line_id", "")).strip()
+        name = str(request.data.get("name", "")).strip()
+        if not plant_id or not line_id or not name:
+            return Response({"detail": "plant_id, line_id and name are required."}, status=400)
+        try:
+            plant = Plant.objects.get(pk=plant_id, is_active=True)
+        except (Plant.DoesNotExist, ValueError, TypeError):
+            return Response({"detail": "Selected Plant does not exist or is inactive."}, status=404)
+        if ProductionLine.objects.filter(plant=plant, line_id__iexact=line_id).exists():
+            return Response({"detail": "This Line ID already exists in the selected Plant."}, status=400)
+        item = ProductionLine.objects.create(plant=plant, line_id=line_id, name=name)
+        return Response({"id": item.pk, "line_id": item.line_id, "name": item.name}, status=201)
 
 
 class StationListView(SuperuserAPIView):
@@ -112,6 +137,33 @@ class StationListView(SuperuserAPIView):
                 production_line_id=line_id, production_line__is_active=True, is_active=True
             ).order_by("name")
         ])
+
+    def post(self, request):
+        line_id = request.data.get("line_id")
+        station_id = str(request.data.get("station_id", "")).strip()
+        name = str(request.data.get("name", "")).strip()
+        if not line_id or not station_id or not name:
+            return Response({"detail": "line_id, station_id and name are required."}, status=400)
+        try:
+            line = ProductionLine.objects.get(pk=line_id, plant__is_active=True, is_active=True)
+        except (ProductionLine.DoesNotExist, ValueError, TypeError):
+            return Response({"detail": "Selected Line does not exist or is inactive."}, status=404)
+        if Station.objects.filter(production_line=line, station_id__iexact=station_id).exists():
+            return Response({"detail": "This Station ID already exists in the selected Line."}, status=400)
+        item = Station.objects.create(
+            production_line=line, station_id=station_id, name=name,
+            event_detection_config={
+                "trigger_tag": "Result_MW3112", "active_values": [1, 2],
+                "rearm_value": 0, "processing_value": 3,
+                "result_mapping": {"1": "PASS", "2": "FAIL"},
+                "require_processing": True,
+            },
+        )
+        return Response({
+            "id": item.pk, "station_id": item.station_id, "name": item.name,
+            "polling_interval_ms": item.polling_interval_ms,
+            "reconnect_interval_ms": item.reconnect_interval_ms,
+        }, status=201)
 
 
 class StationPLCListView(SuperuserAPIView):
@@ -157,6 +209,48 @@ class PLCImportTemplateView(SuperuserAPIView):
         ])
         sheet.freeze_panes = "A2"
         sheet.auto_filter.ref = "A1:J1"
+
+        sample = workbook.create_sheet("Sample_Data")
+        sample.append([
+            "PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
+            "Tag_Name", "Address", "Data_Type", "Role",
+        ])
+        sample_tags = [
+            ("Coil_Short_MW3008", "MW3008", "measurement"),
+            ("Continuity_ON_MW412", "MW412", "measurement"),
+            ("Aging_Test_MW410", "MW410", "measurement"),
+            ("Coil_to_Cont_COM_MW4004", "MW4004", "measurement"),
+            ("Coil_to_Cont_NO_MW4002", "MW4002", "measurement"),
+            ("Diode_Test_MW5026", "MW5026", "measurement"),
+            ("Start_Time_MW438", "MW438", "measurement"),
+            ("Pull_In_MW422", "MW422", "measurement"),
+            ("Drop_Out_V_MW424", "MW424", "measurement"),
+            ("Coil_Resistance_MW426", "MW426", "measurement"),
+            ("Result_MW3112", "MW3112", "result"),
+        ]
+        for plc_id, plc_name, example_ip in (
+            ("PLC_01", "Example PLC 1", "192.0.2.10"),
+            ("PLC_02", "Example PLC 2", "192.0.2.11"),
+        ):
+            for tag_name, address, role in sample_tags:
+                sample.append([
+                    plc_id, plc_name, example_ip, "siemens_s7", 0, 1,
+                    tag_name, address, "int16", role,
+                ])
+        sample.freeze_panes = "A2"
+        sample.auto_filter.ref = f"A1:J{sample.max_row}"
+        for column, width in {
+            "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
+            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16,
+        }.items():
+            sample.column_dimensions[column].width = width
+        help_sheet = workbook.create_sheet("Instructions")
+        help_sheet.append(["PLC Configuration Workbook"])
+        help_sheet.append(["PLC_Tags is the import sheet. Replace its contents with real PLC configuration before importing."])
+        help_sheet.append(["Sample_Data is illustrative only. 192.0.2.10 and 192.0.2.11 are documentation IPs, not real PLC addresses."])
+        help_sheet.append(["Only siemens_s7 is supported. Rack 0 and Slot 1 are the S7-1200 example defaults."])
+        help_sheet.append(["Import the workbook against one selected Station in the administration page."])
+        help_sheet.column_dimensions["A"].width = 120
         for column, width in {
             "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
             "F": 10, "G": 32, "H": 16, "I": 14, "J": 16,

@@ -35,6 +35,32 @@
         </select>
       </label>
     </div>
+    <div class="hierarchy-actions">
+      <button class="secondary" type="button" (click)="showCreate('plant')">+ Add plant</button>
+      <button class="secondary" type="button" (click)="showCreate('line')" [disabled]="!selectedPlant()">+ Add line</button>
+      <button class="secondary" type="button" (click)="showCreate('station')" [disabled]="!selectedLine()">+ Add station</button>
+    </div>
+    @if (createType()) {
+      <form class="create-form" (ngSubmit)="createSelected()">
+        <strong>Add {{ createType() }}</strong>
+        @if (createType() === 'plant') {
+          <label>Plant ID<input name="plantId" [(ngModel)]="draftPlantId" required maxlength="64"></label>
+          <label>Plant name<input name="plantName" [(ngModel)]="draftName" required maxlength="150"></label>
+        }
+        @if (createType() === 'line') {
+          <label>Line ID<input name="lineId" [(ngModel)]="draftLineId" required maxlength="64"></label>
+          <label>Line name<input name="lineName" [(ngModel)]="draftName" required maxlength="150"></label>
+        }
+        @if (createType() === 'station') {
+          <label>Station ID<input name="stationId" [(ngModel)]="draftStationId" required maxlength="64"></label>
+          <label>Station name<input name="stationName" [(ngModel)]="draftName" required maxlength="150"></label>
+        }
+        <div class="form-actions">
+          <button class="primary" type="submit" [disabled]="busy()">Create</button>
+          <button class="secondary" type="button" (click)="cancelCreate()">Cancel</button>
+        </div>
+      </form>
+    }
   </section>
 
   <section class="panel upload-panel">
