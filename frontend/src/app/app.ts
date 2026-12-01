@@ -1,9 +1,10 @@
-﻿import { Component, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import {
   RouterLink,
   RouterLinkActive,
   RouterOutlet
 } from '@angular/router';
+import { AuthService } from './services/auth.service';
 
 @Component({
   selector: 'app-root',
@@ -12,8 +13,13 @@ import {
   templateUrl: './app.html',
   styleUrl: './app.scss',
 })
-export class App {
+export class App implements OnInit {
   readonly mobileNavOpen = signal(false);
+  readonly auth = inject(AuthService);
+
+  ngOnInit(): void {
+    this.auth.refresh().catch(() => undefined);
+  }
 
   closeNavigation(): void {
     this.mobileNavOpen.set(false);
@@ -21,5 +27,13 @@ export class App {
 
   toggleNavigation(): void {
     this.mobileNavOpen.update(value => !value);
+  }
+
+  async logout(): Promise<void> {
+    try {
+      await this.auth.logout();
+    } finally {
+      this.closeNavigation();
+    }
   }
 }

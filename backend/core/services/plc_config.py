@@ -133,6 +133,16 @@ def validate_config(config: dict) -> None:
                         f"The rearm value cannot also be an active value "
                         f"in station '{station_id}'."
                     )
+                processing_value = detection.get("processing_value", 3)
+                if isinstance(processing_value, bool) or not isinstance(processing_value, int):
+                    raise PLCConfigError(
+                        f"'processing_value' must be an integer in station '{station_id}'."
+                    )
+                if processing_value == rearm_value or processing_value in active_values:
+                    raise PLCConfigError(
+                        f"The processing value must differ from idle and final values "
+                        f"in station '{station_id}'."
+                    )
 
                 plcs = _require(station, "plcs", f"station '{station_id}'")
                 if not isinstance(plcs, list) or not plcs:

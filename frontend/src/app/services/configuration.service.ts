@@ -1,0 +1,78 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+
+export interface PlantOption { id: number; plant_id: string; name: string; }
+export interface LineOption { id: number; line_id: string; name: string; }
+export interface StationOption {
+  id: number; station_id: string; name: string;
+  polling_interval_ms: number; reconnect_interval_ms: number;
+}
+export interface PLCPreview {
+  plc_id: string; name: string; ip_address: string; protocol: string;
+  rack: number; slot: number;
+  tags: { name: string; address: string; data_type: string; role: string }[];
+}
+export interface ImportPreview {
+  valid: boolean;
+  station: { id: number; name: string; line: string; plant: string };
+  plc_count: number;
+  tag_count: number;
+  plcs: PLCPreview[];
+  semantics: 'replace';
+}
+export interface ImportResult {
+  saved: boolean;
+  semantics: 'replace';
+  stats: Record<string, number>;
+  collector_reload: string;
+  collector_reload_error: string | null;
+}
+
+const apiBase = () => `${window.location.protocol}//${window.location.hostname}:8000/api/v1`;
+
+@Injectable({ providedIn: 'root' })
+export class ConfigurationService {
+  private readonly http = inject(HttpClient);
+
+  plants() {
+    return firstValueFrom(this.http.get<PlantOption[]>(`${apiBase()}/config/plants/`, { withCredentials: true }));
+  }
+  lines(plantId: number) {
+    return firstValueFrom(this.http.get<LineOption[]>(`${apiBase()}/config/lines/`, {
+      params: { plant_id: plantId }, withCredentials: true,
+    }));
+  }
+  stations(lineId: number) {
+    return firstValueFrom(this.http.get<StationOption[]>(`${apiBase()}/config/stations/`, {
+      params: { line_id: lineId }, withCredentials: true,
+    }));
+  }
+  plcs(stationId: number) {
+    return firstValueFrom(this.http.get<PLCPreview[]>(`${apiBase()}/config/stations/${stationId}/plcs/`, { withCredentials: true }));
+  }
+  preview(stationId: number, file: File) {
+    const body = new FormData();
+    body.set('station_id', String(stationId));
+    body.set('file', file);
+    return firstValueFrom(this.http.post<ImportPreview>(`${apiBase()}/config/plc-import/preview/`, body, { withCredentials: true }));
+  }
+  confirm(stationId: number, file: File) {
+    const body = new FormData();
+    body.set('station_id', String(stationId));
+    body.set('file', file);
+    return firstValueFrom(this.http.post<ImportResult>(`${apiBase()}/config/plc-import/confirm/`, body, { withCredentials: true }));
+  }
+  async downloadTemplate() {
+    const blob = await firstValueFrom(this.http.get(
+      `${apiBase()}/config/plc-import/template/`,
+      { withCredentials: true, responseType: 'blob' },
+    ));
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'PLC_Configuration_Template.xlsx';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+}

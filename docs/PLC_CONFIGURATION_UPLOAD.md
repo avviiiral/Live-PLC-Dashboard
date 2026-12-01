@@ -1,0 +1,59 @@
+# PLC configuration upload
+
+## Access and first-time setup
+
+The configuration console requires a Django superuser. The Angular login uses Django session authentication and CSRF protection. The API independently enforces superuser permissions.
+
+Plant, production-line, station, and station event-detection settings must exist before a PLC workbook can be imported. For an initial local deployment, create the private JSON configuration and run:
+
+    cd backend
+    python manage.py migrate
+    python manage.py sync_plc_config --dry-run
+    python manage.py sync_plc_config
+    python manage.py createsuperuser
+
+The JSON command is a bootstrap path. After bootstrap, the collector reads active configuration from the database, not from the JSON file.
+
+## Workbook format
+
+Download the template from the Configuration page. It contains a worksheet named PLC_Tags and these required columns:
+
+| Column | Meaning |
+|---|---|
+| PLC_ID | Stable identifier within the station |
+| PLC_Name | Display name |
+| PLC_IP | IPv4 address |
+| Protocol | siemens_s7 |
+| Rack / Slot | Siemens connection settings |
+| Tag_Name | Unique tag name on that PLC |
+| Address | Siemens marker WORD address, e.g. MW3008 |
+| Data_Type | int16 |
+| Role | measurement or result |
+
+Use one row per tag. Repeat PLC metadata on every row for that PLC. Every PLC must contain exactly one result tag whose name matches the selected station's configured event_detection_config.trigger_tag.
+
+Only .xlsx files up to 5 MB and 5,000 data rows are accepted.
+
+## Replace semantics
+
+The preview endpoint validates the workbook without writing data. The confirm endpoint reparses the workbook and performs the replacement in one database transaction.
+
+- PLCs in the workbook are created or updated and marked active.
+- PLCs previously assigned to the station but omitted from the workbook are marked inactive.
+- Existing active tags for imported PLCs are deactivated; new active tag versions are inserted.
+- Tags belonging to omitted PLCs are deactivated.
+- PLC and tag rows are not deleted.
+- Production events are not deleted. The PLC foreign key uses PROTECT, retaining the PLC row preserves historical event relationships.
+- The collector reloads from committed database configuration when the local runserver collector runtime is active.
+
+A failed validation or database write does not apply a partial replacement.
+
+## Local run
+
+Use the same hostname for Angular and Django, either localhost or 127.0.0.1, so the browser session and CSRF cookies are shared across ports. The backend CORS defaults allow both common Angular development origins.
+
+Start Django on port 8000 and Angular on port 4200. Sign in to Angular with the Django superuser, open PLC Configuration, select a station, download the template, fill it, preview it, and confirm.
+
+Keep COLLECTION_ENABLED=false while testing the upload flow. After the database configuration is verified, use PLC_MODE=mock to verify collector reload without connecting to hardware. Physical Siemens communication requires an explicit PLC_MODE=siemens setting and network/hardware validation.
+
+The in-process collector runtime is integrated with the custom Django runserver command for local development. Multi-worker production deployments should run a dedicated collector process rather than starting one collector manager per web worker.
