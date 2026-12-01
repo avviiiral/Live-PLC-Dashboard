@@ -1,7 +1,14 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ConfigurationService, ImportPreview, PLCPreview, PlantOption, LineOption, StationOption } from '../../services/configuration.service';
+import {
+  ConfigurationService,
+  ImportPreview,
+  PLCPreview,
+  PlantOption,
+  LineOption,
+  StationOption,
+} from '../../services/configuration.service';
 
 @Component({
   selector: 'app-configuration',
@@ -30,9 +37,11 @@ export class ConfigurationPage implements OnInit {
     try {
       this.plants.set(await this.api.plants());
     } catch (error: any) {
-      this.apiError.set(error?.status === 403
-        ? 'Access denied. Sign in with a superuser account.'
-        : 'Could not load plants. Confirm the backend is running and the database has been bootstrapped.');
+      this.apiError.set(
+        error?.status === 403
+          ? 'Access denied. Sign in with a superuser account.'
+          : 'Could not load plants. Confirm the backend is running and the database has been bootstrapped.',
+      );
     }
   }
 
@@ -76,7 +85,15 @@ export class ConfigurationPage implements OnInit {
     try {
       await this.api.downloadTemplate();
     } catch (error: any) {
-      this.errors.set([{ row: 0, field: 'template', message: error?.error?.detail ?? 'Could not download the Excel template. Sign in as a superuser.' }]);
+      this.errors.set([
+        {
+          row: 0,
+          field: 'template',
+          message:
+            error?.error?.detail ??
+            'Could not download the Excel template. Sign in as a superuser.',
+        },
+      ]);
     }
   }
 
@@ -90,7 +107,15 @@ export class ConfigurationPage implements OnInit {
     try {
       this.preview.set(await this.api.preview(stationId, file));
     } catch (error: any) {
-      this.errors.set(error?.error?.errors ?? [{ row: 0, field: 'upload', message: error?.error?.detail ?? 'Workbook validation failed.' }]);
+      this.errors.set(
+        error?.error?.errors ?? [
+          {
+            row: 0,
+            field: 'upload',
+            message: error?.error?.detail ?? 'Workbook validation failed.',
+          },
+        ],
+      );
     } finally {
       this.busy.set(false);
     }
@@ -112,13 +137,28 @@ export class ConfigurationPage implements OnInit {
       this.file.set(null);
       this.currentPlcs.set(await this.api.plcs(stationId));
       this.message.set(
-        `Import saved. ${result.stats.plcs_created} PLC(s) added, ${result.stats.plcs_updated} updated, ${result.stats.plcs_deactivated} deactivated. Collector: ${result.collector_reload}.`,
+        `Import saved. ${result.stats['plcs_created']} PLC(s) added, ${result.stats['plcs_updated']} updated, ${result.stats['plcs_deactivated']} deactivated. Collector: ${result.collector_reload}.`,
       );
       if (result.collector_reload_error) {
-        this.errors.set([{ row: 0, field: 'collector', message: `Database was saved, but collector reload failed: ${result.collector_reload_error}` }]);
+        this.errors.set([
+          {
+            row: 0,
+            field: 'collector',
+            message: `Database was saved, but collector reload failed: ${result.collector_reload_error}`,
+          },
+        ]);
       }
     } catch (error: any) {
-      this.errors.set(error?.error?.errors ?? [{ row: 0, field: 'import', message: error?.error?.detail ?? 'Import failed. No partial database changes were applied.' }]);
+      this.errors.set(
+        error?.error?.errors ?? [
+          {
+            row: 0,
+            field: 'import',
+            message:
+              error?.error?.detail ?? 'Import failed. No partial database changes were applied.',
+          },
+        ],
+      );
     } finally {
       this.busy.set(false);
     }
