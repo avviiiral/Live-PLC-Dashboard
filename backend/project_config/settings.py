@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
 
@@ -17,6 +18,19 @@ def env_bool(name: str, default: bool = False) -> bool:
 
 def env_list(name: str, default: str = "") -> list[str]:
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+
+
+def env_positive_number(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} must be a positive number.") from exc
+    if value <= 0:
+        raise RuntimeError(f"{name} must be a positive number.")
+    return value
 
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "")
@@ -63,9 +77,19 @@ if DB_ENGINE == "sqlite":
     if not sqlite_path.is_absolute():
         sqlite_path = ROOT_DIR / sqlite_path
     sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+    sqlite_options = {
+        "timeout": 20,
+        # Collector threads and API requests write concurrently. IMMEDIATE
+        # transactions take the write lock up front and avoid lock-upgrade
+        # deadlocks ("database is locked") between threads.
+        "transaction_mode": "IMMEDIATE",
+    }
+    if env_bool("SQLITE_WAL", False):
+        # Optional: lets dashboard reads proceed while the collector writes.
+        sqlite_options["init_command"] = "PRAGMA journal_mode=WAL;"
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.sqlite3", "NAME": sqlite_path,
-        "OPTIONS": {"timeout": 20},
+        "OPTIONS": sqlite_options,
     }}
 elif DB_ENGINE in {"postgres", "postgresql"}:
     DATABASES = {"default": {
@@ -114,6 +138,23 @@ REST_FRAMEWORK = {
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 50,
 }
+
+# Production analytics
+PRODUCTION_REPORTING_TIMEZONE = os.getenv("PRODUCTION_REPORTING_TIMEZONE", "Asia/Kolkata").strip()
+try:
+    ZoneInfo(PRODUCTION_REPORTING_TIMEZONE)
+except (ZoneInfoNotFoundError, ValueError) as exc:
+    raise RuntimeError(
+        f"PRODUCTION_REPORTING_TIMEZONE '{PRODUCTION_REPORTING_TIMEZONE}' is not a valid IANA timezone."
+    ) from exc
+# A PLC snapshot older than max(this, 3 x station polling interval) is reported as stale.
+LIVE_SNAPSHOT_STALE_SECONDS = env_positive_number("LIVE_SNAPSHOT_STALE_SECONDS", 15)
+# Maximum date range accepted by the hourly/summary analytics endpoints.
+DASHBOARD_MAX_RANGE_DAYS = int(env_positive_number("DASHBOARD_MAX_RANGE_DAYS", 31))
+# A cycle-time measurement is discarded (stored as NULL) if two consecutive
+# successful reads of the PLC during the cycle are further apart than this
+# multiple of the station polling interval (e.g. a stalled collector thread).
+CYCLE_TIME_MAX_POLL_GAP_FACTOR = env_positive_number("CYCLE_TIME_MAX_POLL_GAP_FACTOR", 5)
 
 COLLECTION_ENABLED = env_bool("COLLECTION_ENABLED", False)
 PLC_MODE = os.getenv("PLC_MODE", "mock").strip().lower()

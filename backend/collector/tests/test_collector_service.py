@@ -157,3 +157,31 @@ class StationCollectorTests(SimpleTestCase):
                 config={"plants": []},
                 plc_mode="invalid",
             )
+
+
+class ConnectionCleanupTests(SimpleTestCase):
+    def test_failing_connection_cleanup_never_raises(self):
+        from unittest.mock import patch
+        from collector.services import collector_service
+
+        broken = Mock(in_atomic_block=False, alias="default")
+        broken.close_if_unusable_or_obsolete.side_effect = RuntimeError("socket closed")
+        broken.close.side_effect = RuntimeError("socket closed")
+        with patch.object(collector_service.connections, "all", return_value=[broken]):
+            collector_service._discard_broken_connections()
+            collector_service._close_thread_connections()
+        broken.close_if_unusable_or_obsolete.assert_called_once()
+        broken.close.assert_called_once()
+
+    def test_failed_delivery_with_broken_cleanup_keeps_event_pending(self):
+        from unittest.mock import patch
+        from collector.services import collector_service
+
+        runner = FakeRunner()
+        runner.events = [make_event()]
+        collector = StationCollector(runner, save_event=Mock(side_effect=RuntimeError("db down")))
+        broken = Mock(in_atomic_block=False, alias="default")
+        broken.close_if_unusable_or_obsolete.side_effect = RuntimeError("socket closed")
+        with patch.object(collector_service.connections, "all", return_value=[broken]):
+            result = collector.poll_once()
+        self.assertEqual(result["pending"], 1)

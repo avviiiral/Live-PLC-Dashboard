@@ -7,35 +7,24 @@ from core.models import (
     PLCDevice,
     ProductionEvent,
 )
+from core.services.station_tables import (
+    ensure_station_table,
+    insert_station_rows,
+    station_row_from_event,
+)
 
 
 class EventPersistenceError(Exception):
     """Raised when a detected production event cannot be stored."""
 
 
-@transaction.atomic
-def save_production_event(event):
-    """
-    Persist a detected event exactly once using its stable UUID.
-
-    The hierarchy is checked before inserting:
-    Plant -> ProductionLine -> Station -> PLCDevice.
-    """
-
+def _resolve_hierarchy(event):
+    """Check Plant -> ProductionLine -> Station -> PLCDevice before inserting."""
     try:
         plant = Plant.objects.get(plant_id=event.plant_id)
-        line = ProductionLine.objects.get(
-            plant=plant,
-            line_id=event.line_id,
-        )
-        station = Station.objects.get(
-            production_line=line,
-            station_id=event.station_id,
-        )
-        plc = PLCDevice.objects.get(
-            station=station,
-            plc_id=event.plc_id,
-        )
+        line = ProductionLine.objects.get(plant=plant, line_id=event.line_id)
+        station = Station.objects.get(production_line=line, station_id=event.station_id)
+        plc = PLCDevice.objects.get(station=station, plc_id=event.plc_id)
     except (
         Plant.DoesNotExist,
         ProductionLine.DoesNotExist,
@@ -46,6 +35,21 @@ def save_production_event(event):
             "The event references an unknown or inconsistent "
             "plant, line, station or PLC configuration."
         ) from exc
+    return plant, line, station, plc
+
+
+def save_production_event(event):
+    """
+    Persist a detected event exactly once using its stable UUID.
+
+    The event is written to the central ``ProductionEvent`` ledger and to the
+    station's dedicated physical table in one transaction. Both writes are
+    keyed by ``event_uuid``: the ledger uses get_or_create and the station
+    table uses INSERT ... ON CONFLICT DO NOTHING, so retrying an event never
+    duplicates it in either place, and a retry after a station-table failure
+    completes the missing row.
+    """
+    plant, line, station, plc = _resolve_hierarchy(event)
 
     if event.result not in {
         ProductionEvent.Result.PASS,
@@ -55,17 +59,29 @@ def save_production_event(event):
             f"Unsupported production result: {event.result}"
         )
 
-    production_event, created = ProductionEvent.objects.get_or_create(
-        event_uuid=event.event_uuid,
-        defaults={
-            "plant": plant,
-            "production_line": line,
-            "station": station,
-            "plc": plc,
-            "result": event.result,
-            "occurred_at": event.occurred_at,
-            "tag_values": event.tag_values,
-        },
-    )
+    # Schema changes (if any) are committed first in their own transaction;
+    # this is a no-op when the table already matches the configuration.
+    schema = ensure_station_table(station)
+
+    with transaction.atomic():
+        production_event, created = ProductionEvent.objects.get_or_create(
+            event_uuid=event.event_uuid,
+            defaults={
+                "plant": plant,
+                "production_line": line,
+                "station": station,
+                "plc": plc,
+                "result": event.result,
+                "occurred_at": event.occurred_at,
+                "tag_values": event.tag_values,
+                "cycle_start_at": getattr(event, "cycle_start_at", None),
+                "cycle_time_seconds": getattr(event, "cycle_time_seconds", None),
+            },
+        )
+        if production_event.station_id != station.pk:
+            raise EventPersistenceError(
+                f"Event {event.event_uuid} is already stored for a different station."
+            )
+        insert_station_rows(schema, [station_row_from_event(schema, production_event)])
 
     return production_event, created

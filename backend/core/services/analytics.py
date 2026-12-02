@@ -1,0 +1,548 @@
+"""Production analytics over the central ProductionEvent ledger.
+
+All aggregation runs in the database (COUNT/AVG with GROUP BY on indexed
+columns); individual events are never loaded into memory for totals.
+Dates are local calendar days in ``PRODUCTION_REPORTING_TIMEZONE`` and are
+converted to half-open UTC ranges before filtering on ``occurred_at``.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.db.models import Avg, Count, Max, Min, Prefetch, Q
+from django.utils import timezone
+
+from core.models import Plant, PLCDevice, PLCLiveSnapshot, PLCTag, ProductionEvent, ProductionLine, Station
+from core.services.time_buckets import (
+    hour_starts_between,
+    local_day_bounds,
+    local_today,
+    reporting_timezone,
+)
+
+PASS = ProductionEvent.Result.PASS
+FAIL = ProductionEvent.Result.FAIL
+CONNECTED = PLCDevice.ConnectionStatus.CONNECTED
+STALE = "STALE"
+MAX_LIVE_PLCS = 200
+IPV4_PATTERN = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+
+
+class AnalyticsRequestError(ValueError):
+    """Invalid filter parameters; maps to HTTP 400."""
+
+
+class ScopeNotFound(LookupError):
+    """A referenced plant, line or station does not exist; maps to HTTP 404."""
+
+
+@dataclass(frozen=True)
+class Scope:
+    plant: Plant | None = None
+    line: ProductionLine | None = None
+    station: Station | None = None
+
+    @property
+    def level(self) -> str:
+        if self.station:
+            return "station"
+        if self.line:
+            return "line"
+        if self.plant:
+            return "plant"
+        return "all"
+
+    def event_filter(self) -> Q:
+        if self.station:
+            return Q(station=self.station)
+        if self.line:
+            return Q(production_line=self.line)
+        if self.plant:
+            return Q(plant=self.plant)
+        return Q()
+
+    def station_filter(self, prefix: str = "") -> Q:
+        if self.station:
+            return Q(**{f"{prefix}pk": self.station.pk})
+        if self.line:
+            return Q(**{f"{prefix}production_line": self.line})
+        if self.plant:
+            return Q(**{f"{prefix}production_line__plant": self.plant})
+        return Q()
+
+    def describe(self) -> dict:
+        return {
+            "level": self.level,
+            "plant": _ref(self.plant, "plant_id"),
+            "line": _ref(self.line, "line_id"),
+            "station": _ref(self.station, "station_id"),
+        }
+
+
+@dataclass(frozen=True)
+class Period:
+    date_from: date
+    date_to: date
+    start: datetime
+    end: datetime
+
+    def describe(self) -> dict:
+        return {
+            "date_from": self.date_from.isoformat(), "date_to": self.date_to.isoformat(),
+            "start": self.start.isoformat(), "end": self.end.isoformat(),
+            "timezone": settings.PRODUCTION_REPORTING_TIMEZONE,
+            "is_today": self.date_from == self.date_to == local_today(),
+        }
+
+
+def _ref(obj, code_field):
+    if obj is None:
+        return None
+    return {"id": obj.pk, "code": getattr(obj, code_field), "name": obj.name}
+
+
+def _optional_int(params, name):
+    raw = params.get(name)
+    if raw in (None, "", "null", "all"):
+        return None
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise AnalyticsRequestError(f"{name} must be an integer id.") from exc
+    if value <= 0:
+        raise AnalyticsRequestError(f"{name} must be a positive integer id.")
+    return value
+
+
+def resolve_scope(params) -> Scope:
+    plant_pk = _optional_int(params, "plant_id")
+    line_pk = _optional_int(params, "line_id")
+    station_pk = _optional_int(params, "station_id")
+    plant = line = station = None
+    if station_pk is not None:
+        station = Station.objects.select_related("production_line__plant").filter(pk=station_pk).first()
+        if station is None:
+            raise ScopeNotFound("Station not found.")
+        line, plant = station.production_line, station.production_line.plant
+        if line_pk is not None and line_pk != line.pk:
+            raise AnalyticsRequestError("station_id does not belong to line_id.")
+        if plant_pk is not None and plant_pk != plant.pk:
+            raise AnalyticsRequestError("station_id does not belong to plant_id.")
+    elif line_pk is not None:
+        line = ProductionLine.objects.select_related("plant").filter(pk=line_pk).first()
+        if line is None:
+            raise ScopeNotFound("Production line not found.")
+        plant = line.plant
+        if plant_pk is not None and plant_pk != plant.pk:
+            raise AnalyticsRequestError("line_id does not belong to plant_id.")
+    elif plant_pk is not None:
+        plant = Plant.objects.filter(pk=plant_pk).first()
+        if plant is None:
+            raise ScopeNotFound("Plant not found.")
+    return Scope(plant=plant, line=line, station=station)
+
+
+def _parse_date(params, name):
+    raw = params.get(name)
+    if raw in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(raw))
+    except ValueError as exc:
+        raise AnalyticsRequestError(f"{name} must be a date in YYYY-MM-DD format.") from exc
+
+
+def resolve_period(params, require_dates: bool = False) -> Period | None:
+    date_from = _parse_date(params, "date_from")
+    date_to = _parse_date(params, "date_to")
+    if date_from is None and date_to is None:
+        if not require_dates:
+            return None
+        date_from = date_to = local_today()
+    date_from = date_from or date_to
+    date_to = date_to or date_from
+    if date_from > date_to:
+        raise AnalyticsRequestError("date_from must be on or before date_to.")
+    span = (date_to - date_from).days + 1
+    if span > settings.DASHBOARD_MAX_RANGE_DAYS:
+        raise AnalyticsRequestError(
+            f"The date range may cover at most {settings.DASHBOARD_MAX_RANGE_DAYS} days."
+        )
+    start, end = local_day_bounds(date_from, date_to)
+    return Period(date_from=date_from, date_to=date_to, start=start, end=end)
+
+
+def _events(scope: Scope, period: Period | None):
+    queryset = ProductionEvent.objects.filter(scope.event_filter())
+    if period is not None:
+        queryset = queryset.filter(occurred_at__gte=period.start, occurred_at__lt=period.end)
+    return queryset
+
+
+PRODUCTION_AGGREGATES = {
+    "total": Count("id"),
+    "passed": Count("id", filter=Q(result=PASS)),
+    "failed": Count("id", filter=Q(result=FAIL)),
+    "avg_cycle_time": Avg("cycle_time_seconds"),
+    "cycle_time_samples": Count("cycle_time_seconds"),
+}
+
+
+def _round(value, digits=3):
+    if value is None:
+        return None
+    return round(float(value), digits)
+
+
+def _production(row: dict | None) -> dict:
+    row = row or {}
+    total = row.get("total") or 0
+    passed = row.get("passed") or 0
+    return {
+        "total": total,
+        "pass": passed,
+        "fail": row.get("failed") or 0,
+        "pass_rate": round(passed * 100 / total, 2) if total else None,
+        "avg_cycle_time_seconds": _round(row.get("avg_cycle_time")),
+        "cycle_time_samples": row.get("cycle_time_samples") or 0,
+    }
+
+
+def _ideal(value: Decimal | None) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _capacity(ideal: Decimal | None, plc_count: int) -> dict:
+    """Theoretical units/hour at the ideal cycle time; each PLC is one cycle stream."""
+    if ideal is None or ideal <= 0:
+        return {"per_plc_per_hour": None, "per_hour": None}
+    per_plc = 3600 / float(ideal)
+    return {
+        "per_plc_per_hour": round(per_plc, 2),
+        "per_hour": round(per_plc * plc_count, 2) if plc_count else None,
+    }
+
+
+def _stale_after_seconds(polling_interval_ms: int) -> float:
+    return max(float(settings.LIVE_SNAPSHOT_STALE_SECONDS), 3 * polling_interval_ms / 1000)
+
+
+def effective_status(snapshot: PLCLiveSnapshot | None, polling_interval_ms: int, now: datetime) -> str:
+    if snapshot is None:
+        return PLCDevice.ConnectionStatus.UNKNOWN
+    if snapshot.connection_status == CONNECTED:
+        last = snapshot.last_success_at
+        if last is not None and (now - last).total_seconds() <= _stale_after_seconds(polling_interval_ms):
+            return CONNECTED
+        return STALE
+    return snapshot.connection_status
+
+
+def _active_plcs(scope: Scope):
+    return (
+        PLCDevice.objects.filter(
+            scope.station_filter("station__"), is_active=True, station__is_active=True,
+            station__production_line__is_active=True, station__production_line__plant__is_active=True,
+        )
+        .select_related("station", "live_snapshot")
+        .order_by("station__name", "name", "id")
+    )
+
+
+def connectivity(scope: Scope, now: datetime | None = None) -> dict:
+    now = now or timezone.now()
+    counts = {"CONNECTED": 0, STALE: 0, "ERROR": 0, "DISCONNECTED": 0, "UNKNOWN": 0}
+    total = 0
+    for plc in _active_plcs(scope).iterator(chunk_size=500):
+        snapshot = getattr(plc, "live_snapshot", None)
+        status = effective_status(snapshot, plc.station.polling_interval_ms, now)
+        counts[status] = counts.get(status, 0) + 1
+        total += 1
+    return {
+        "active_plcs": total,
+        "connected": counts["CONNECTED"],
+        "disconnected": total - counts["CONNECTED"],
+        "by_status": counts,
+    }
+
+
+def collector_status() -> dict:
+    from collector.services.runtime import collector_runtime
+
+    return {
+        "enabled": settings.COLLECTION_ENABLED,
+        "running_in_this_process": collector_runtime.is_running,
+        "mode": settings.PLC_MODE,
+    }
+
+
+def _hierarchy_counts(scope: Scope) -> dict:
+    stations = Station.objects.filter(
+        scope.station_filter(), is_active=True, production_line__is_active=True,
+        production_line__plant__is_active=True,
+    )
+    if scope.line:
+        lines = ProductionLine.objects.filter(pk=scope.line.pk, is_active=True, plant__is_active=True)
+    elif scope.plant:
+        lines = ProductionLine.objects.filter(plant=scope.plant, is_active=True, plant__is_active=True)
+    else:
+        lines = ProductionLine.objects.filter(is_active=True, plant__is_active=True)
+    plants = Plant.objects.filter(is_active=True)
+    if scope.plant:
+        plants = plants.filter(pk=scope.plant.pk)
+    return {
+        "plants": plants.count(),
+        "lines": lines.count(),
+        "stations": stations.count(),
+        "plcs": PLCDevice.objects.filter(
+            scope.station_filter("station__"), is_active=True, station__in=stations,
+        ).count(),
+    }
+
+
+def _station_performance(scope: Scope, period: Period) -> list[dict]:
+    """Per-station production and cycle time vs. ideal, for every station in scope."""
+    rows = {
+        row["station"]: row
+        for row in _events(scope, period).values("station").annotate(**PRODUCTION_AGGREGATES)
+    }
+    stations = list(
+        Station.objects.filter(scope.station_filter())
+        .filter(Q(is_active=True, production_line__is_active=True, production_line__plant__is_active=True) | Q(pk__in=rows.keys()))
+        .select_related("production_line__plant")
+        .annotate(active_plc_count=Count("plcs", filter=Q(plcs__is_active=True)))
+        .order_by("production_line__plant__name", "production_line__name", "name")
+    )
+    result = []
+    for station in stations:
+        ideal = station.ideal_cycle_time_seconds
+        production = _production(rows.get(station.pk))
+        result.append({
+            "id": station.pk, "code": station.station_id, "name": station.name,
+            "line": {"id": station.production_line.pk, "name": station.production_line.name},
+            "plant": {"id": station.production_line.plant.pk, "name": station.production_line.plant.name},
+            "is_active": station.is_active,
+            "active_plcs": station.active_plc_count,
+            **production,
+            "ideal_cycle_time_seconds": _ideal(ideal),
+            "capacity": _capacity(ideal, station.active_plc_count),
+        })
+    return result
+
+
+def _breakdown(scope: Scope, period: Period) -> dict:
+    """Production of the next hierarchy level below the scope."""
+    events = _events(scope, period)
+    if scope.level == "all":
+        level, key, items = "plant", "plant", list(Plant.objects.all().order_by("name"))
+        code = "plant_id"
+    elif scope.level == "plant":
+        level, key, items = "line", "production_line", list(scope.plant.lines.all().order_by("name"))
+        code = "line_id"
+    elif scope.level == "line":
+        level, key, items = "station", "station", list(scope.line.stations.all().order_by("name"))
+        code = "station_id"
+    else:
+        level, key, items = "plc", "plc", list(scope.station.plcs.all().order_by("name"))
+        code = "plc_id"
+    rows = {row[key]: row for row in events.values(key).annotate(**PRODUCTION_AGGREGATES)}
+    entries = []
+    for item in items:
+        if not item.is_active and item.pk not in rows:
+            continue
+        entries.append({
+            "id": item.pk, "code": getattr(item, code), "name": item.name,
+            "is_active": item.is_active, **_production(rows.get(item.pk)),
+        })
+    return {"level": level, "items": entries}
+
+
+def summary(scope: Scope, period: Period) -> dict:
+    totals = _events(scope, period).aggregate(
+        **PRODUCTION_AGGREGATES,
+        min_cycle_time=Min("cycle_time_seconds"), max_cycle_time=Max("cycle_time_seconds"),
+    )
+    production = _production(totals)
+    production["min_cycle_time_seconds"] = _round(totals.get("min_cycle_time"))
+    production["max_cycle_time_seconds"] = _round(totals.get("max_cycle_time"))
+    stations = _station_performance(scope, period)
+    ideal_block = {"ideal_cycle_time_seconds": None, "configured": None, "capacity": None,
+                   "stations_missing_ideal": sum(
+                       1 for item in stations if item["is_active"] and item["ideal_cycle_time_seconds"] is None
+                   )}
+    if scope.station:
+        station_row = next((item for item in stations if item["id"] == scope.station.pk), None)
+        ideal = scope.station.ideal_cycle_time_seconds
+        ideal_block.update({
+            "ideal_cycle_time_seconds": _ideal(ideal),
+            "configured": ideal is not None,
+            "capacity": station_row["capacity"] if station_row else _capacity(ideal, 0),
+        })
+    return {
+        "scope": scope.describe(),
+        "period": period.describe(),
+        "hierarchy": _hierarchy_counts(scope),
+        "production": production,
+        "ideal": ideal_block,
+        "connectivity": connectivity(scope),
+        "collector": collector_status(),
+        "breakdown": _breakdown(scope, period),
+        "stations": stations,
+        "generated_at": timezone.now().isoformat(),
+    }
+
+
+def hourly(scope: Scope, period: Period) -> dict:
+    rows = {
+        row["hour_bucket_start"]: row
+        for row in _events(scope, period).exclude(hour_bucket_start__isnull=True)
+        .values("hour_bucket_start").annotate(**PRODUCTION_AGGREGATES).order_by("hour_bucket_start")
+    }
+    tz = reporting_timezone()
+    now = timezone.now()
+    buckets = []
+    for start in hour_starts_between(period.start, period.end):
+        end = start + timedelta(hours=1)
+        local_start, local_end = start.astimezone(tz), end.astimezone(tz)
+        buckets.append({
+            "hour_start": local_start.isoformat(),
+            "hour_end": local_end.isoformat(),
+            "date": local_start.date().isoformat(),
+            "label": f"{local_start:%H:%M}–{local_end:%H:%M}",
+            "is_current": start <= now < end,
+            "is_future": start > now,
+            **_production(rows.get(start)),
+        })
+    ideal = scope.station.ideal_cycle_time_seconds if scope.station else None
+    return {
+        "scope": scope.describe(),
+        "period": period.describe(),
+        "ideal_cycle_time_seconds": _ideal(ideal),
+        "mixed_stations": scope.station is None,
+        "buckets": buckets,
+        "generated_at": now.isoformat(),
+    }
+
+
+def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_values: bool) -> dict:
+    events = (
+        _events(scope, period)
+        .select_related("plc", "station__production_line__plant")
+        .order_by("-occurred_at", "-id")[:limit]
+    )
+    items = []
+    for event in events:
+        item = {
+            "event_uuid": str(event.event_uuid),
+            "occurred_at": event.occurred_at.isoformat(),
+            "result": event.result,
+            "cycle_time_seconds": _round(event.cycle_time_seconds),
+            "cycle_start_at": event.cycle_start_at.isoformat() if event.cycle_start_at else None,
+            "hour_bucket_start": event.hour_bucket_start.isoformat() if event.hour_bucket_start else None,
+            "plc": {"id": event.plc.pk, "code": event.plc.plc_id, "name": event.plc.name},
+            "station": {"id": event.station.pk, "name": event.station.name},
+            "line": {"id": event.station.production_line.pk, "name": event.station.production_line.name},
+            "plant": {"id": event.station.production_line.plant.pk, "name": event.station.production_line.plant.name},
+        }
+        if include_tag_values:
+            item["tag_values"] = event.tag_values
+        items.append(item)
+    return {
+        "scope": scope.describe(),
+        "period": period.describe() if period else None,
+        "events": items,
+        "generated_at": timezone.now().isoformat(),
+    }
+
+
+def station_live(scope: Scope, include_private: bool) -> dict:
+    now = timezone.now()
+    plcs = list(
+        _active_plcs(scope).prefetch_related(
+            Prefetch("tags", queryset=PLCTag.objects.filter(is_active=True).order_by("id"), to_attr="active_tags")
+        )[:MAX_LIVE_PLCS]
+    )
+    items = []
+    for plc in plcs:
+        snapshot = getattr(plc, "live_snapshot", None)
+        values = snapshot.tag_values if snapshot else {}
+        error = snapshot.last_error if snapshot else ""
+        if not include_private and error:
+            error = IPV4_PATTERN.sub("[redacted]", error)
+        tags = []
+        for tag in plc.active_tags:
+            entry = {"name": tag.name, "role": tag.role, "data_type": tag.data_type, "value": values.get(tag.name)}
+            if include_private:
+                entry["address"] = tag.address
+            tags.append(entry)
+        item = {
+            "id": plc.pk, "code": plc.plc_id, "name": plc.name, "protocol": plc.protocol,
+            "station": {"id": plc.station.pk, "name": plc.station.name},
+            "status": effective_status(snapshot, plc.station.polling_interval_ms, now),
+            "reported_status": snapshot.connection_status if snapshot else None,
+            "last_success_at": snapshot.last_success_at.isoformat() if snapshot and snapshot.last_success_at else None,
+            "last_attempt_at": snapshot.last_attempt_at.isoformat() if snapshot and snapshot.last_attempt_at else None,
+            "last_error": error,
+            "stale_after_seconds": _stale_after_seconds(plc.station.polling_interval_ms),
+            "tags": tags,
+        }
+        if include_private:
+            item["ip_address"] = plc.ip_address
+        items.append(item)
+    payload = {
+        "scope": scope.describe(),
+        "plcs": items,
+        "truncated": len(items) >= MAX_LIVE_PLCS,
+        "collector": collector_status(),
+        "generated_at": now.isoformat(),
+    }
+    if scope.station:
+        station = scope.station
+        payload["station"] = {
+            "id": station.pk, "code": station.station_id, "name": station.name,
+            "polling_interval_ms": station.polling_interval_ms,
+            "ideal_cycle_time_seconds": _ideal(station.ideal_cycle_time_seconds),
+        }
+        if include_private:
+            data_table = getattr(station, "data_table", None)
+            payload["station"]["table_name"] = data_table.table_name if data_table else None
+    return payload
+
+
+def hierarchy() -> dict:
+    stations = Station.objects.filter(is_active=True).annotate(
+        active_plc_count=Count("plcs", filter=Q(plcs__is_active=True))
+    ).order_by("name")
+    lines = ProductionLine.objects.filter(is_active=True).prefetch_related(
+        Prefetch("stations", queryset=stations)
+    ).order_by("name")
+    plants = Plant.objects.filter(is_active=True).prefetch_related(Prefetch("lines", queryset=lines)).order_by("name")
+    return {
+        "plants": [
+            {
+                "id": plant.pk, "code": plant.plant_id, "name": plant.name,
+                "lines": [
+                    {
+                        "id": line.pk, "code": line.line_id, "name": line.name,
+                        "stations": [
+                            {
+                                "id": station.pk, "code": station.station_id, "name": station.name,
+                                "ideal_cycle_time_seconds": _ideal(station.ideal_cycle_time_seconds),
+                                "polling_interval_ms": station.polling_interval_ms,
+                                "active_plcs": station.active_plc_count,
+                            }
+                            for station in line.stations.all()
+                        ],
+                    }
+                    for line in plant.lines.all()
+                ],
+            }
+            for plant in plants
+        ],
+        "timezone": settings.PRODUCTION_REPORTING_TIMEZONE,
+        "today": local_today().isoformat(),
+    }

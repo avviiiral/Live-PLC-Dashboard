@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
 from django.contrib.auth import authenticate, login, logout
@@ -17,8 +18,9 @@ from rest_framework.views import APIView
 
 from collector.services.runtime import collector_runtime
 from core.api.permissions import IsSuperuser
-from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag
+from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
+from core.services.station_tables import StationTableError, ensure_station_table
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +80,38 @@ class SuperuserAPIView(APIView):
     permission_classes = [IsSuperuser]
 
 
+IDEAL_CYCLE_TIME_MIN = Decimal("0.001")
+IDEAL_CYCLE_TIME_MAX = Decimal("999999.999")
+
+
+def parse_ideal_cycle_time(value):
+    """Return (Decimal | None, error). Accepts a positive number of seconds or null."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None, None
+    if isinstance(value, bool):
+        return None, "ideal_cycle_time_seconds must be a positive number of seconds or null."
+    try:
+        number = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        return None, "ideal_cycle_time_seconds must be a positive number of seconds or null."
+    if not number.is_finite():
+        return None, "ideal_cycle_time_seconds must be a finite number."
+    # Range check before quantize(): quantizing a huge value raises InvalidOperation.
+    if number < IDEAL_CYCLE_TIME_MIN or number > IDEAL_CYCLE_TIME_MAX:
+        return None, "ideal_cycle_time_seconds must be between 0.001 and 999999.999 seconds."
+    return number.quantize(Decimal("0.001")), None
+
+
+def station_payload(station):
+    ideal = station.ideal_cycle_time_seconds
+    return {
+        "id": station.pk, "station_id": station.station_id, "name": station.name,
+        "polling_interval_ms": station.polling_interval_ms,
+        "reconnect_interval_ms": station.reconnect_interval_ms,
+        "ideal_cycle_time_seconds": float(ideal) if ideal is not None else None,
+    }
+
+
 class PlantListView(SuperuserAPIView):
     def get(self, request):
         return Response([
@@ -134,9 +168,7 @@ class StationListView(SuperuserAPIView):
         if not line_id:
             return Response({"detail": "line_id is required."}, status=400)
         return Response([
-            {"id": item.pk, "station_id": item.station_id, "name": item.name,
-             "polling_interval_ms": item.polling_interval_ms,
-             "reconnect_interval_ms": item.reconnect_interval_ms}
+            station_payload(item)
             for item in Station.objects.filter(
                 production_line_id=line_id, production_line__is_active=True, is_active=True
             ).order_by("name")
@@ -153,23 +185,28 @@ class StationListView(SuperuserAPIView):
             return Response({"detail": "Selected Line does not exist or is inactive."}, status=404)
         if Station.objects.filter(production_line=line, name__iexact=name).exists():
             return Response({"detail": "A Station with this name already exists in the selected Line."}, status=400)
+        ideal, ideal_error = parse_ideal_cycle_time(request.data.get("ideal_cycle_time_seconds"))
+        if ideal_error:
+            return Response({"detail": ideal_error}, status=400)
         try:
-            item = Station.objects.create(
-            production_line=line, name=name,
-            event_detection_config={
-                "trigger_tag": "Result_MW3112", "active_values": [1, 2],
-                "rearm_value": 0, "processing_value": 3,
-                "result_mapping": {"1": "PASS", "2": "FAIL"},
-                "require_processing": True,
-                },
-            )
+            with transaction.atomic():
+                item = Station.objects.create(
+                    production_line=line, name=name, ideal_cycle_time_seconds=ideal,
+                    event_detection_config={
+                        "trigger_tag": "Result_MW3112", "active_values": [1, 2],
+                        "rearm_value": 0, "processing_value": 3,
+                        "result_mapping": {"1": "PASS", "2": "FAIL"},
+                        "require_processing": True,
+                    },
+                )
+                # The station's physical production table is created with the station.
+                schema = ensure_station_table(item)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=400)
-        return Response({
-            "id": item.pk, "station_id": item.station_id, "name": item.name,
-            "polling_interval_ms": item.polling_interval_ms,
-            "reconnect_interval_ms": item.reconnect_interval_ms,
-        }, status=201)
+        except StationTableError as exc:
+            logger.exception("Station production table could not be created.")
+            return Response({"detail": f"Station production table could not be created: {exc}"}, status=500)
+        return Response({**station_payload(item), "table_name": schema.table_name}, status=201)
 
 
 class StationPLCListView(SuperuserAPIView):
@@ -188,20 +225,48 @@ class StationPLCListView(SuperuserAPIView):
 
 
 class StationConfigurationDetailView(SuperuserAPIView):
-    def get(self, request, station_id):
-        try:
-            station = Station.objects.get(pk=station_id, is_active=True)
-        except Station.DoesNotExist:
-            return Response({"detail": "Station not found."}, status=404)
-        return Response({
-            "id": station.pk, "station_id": station.station_id, "name": station.name,
+    parser_classes = [JSONParser]
+
+    def _detail(self, station):
+        data_table = StationDataTable.objects.filter(station=station).first()
+        return {
+            **station_payload(station),
             "plant": station.production_line.plant.name,
             "line": station.production_line.name,
             "plc_count": station.plcs.filter(is_active=True).count(),
             "tag_count": PLCTag.objects.filter(
                 plc__station=station, plc__is_active=True, is_active=True
             ).count(),
-        })
+            "table_name": data_table.table_name if data_table else None,
+            "table_columns": data_table.columns.filter(is_active=True).count() if data_table else 0,
+        }
+
+    def get(self, request, station_id):
+        try:
+            station = Station.objects.select_related("production_line__plant").get(pk=station_id, is_active=True)
+        except Station.DoesNotExist:
+            return Response({"detail": "Station not found."}, status=404)
+        return Response(self._detail(station))
+
+    def patch(self, request, station_id):
+        unknown = set(request.data) - {"ideal_cycle_time_seconds"}
+        if unknown:
+            return Response({"detail": f"Unsupported field(s): {', '.join(sorted(unknown))}."}, status=400)
+        if "ideal_cycle_time_seconds" not in request.data:
+            return Response({"detail": "ideal_cycle_time_seconds is required."}, status=400)
+        ideal, error = parse_ideal_cycle_time(request.data.get("ideal_cycle_time_seconds"))
+        if error:
+            return Response({"detail": error}, status=400)
+        with transaction.atomic():
+            try:
+                station = Station.objects.select_for_update().select_related(
+                    "production_line__plant"
+                ).get(pk=station_id, is_active=True)
+            except Station.DoesNotExist:
+                return Response({"detail": "Station not found."}, status=404)
+            station.ideal_cycle_time_seconds = ideal
+            station.save(update_fields=["ideal_cycle_time_seconds", "updated_at"])
+        return Response(self._detail(station))
 
 
 class PLCImportTemplateView(SuperuserAPIView):
@@ -317,36 +382,16 @@ class PLCImportConfirmView(PLCImportBaseView):
         incoming_ids = {plc["plc_id"] for plc in plcs}
         stats = {"plcs_created": 0, "plcs_updated": 0, "plcs_deactivated": 0,
                  "tags_created": 0, "tags_deactivated": 0}
-        with transaction.atomic():
-            station = Station.objects.select_for_update().get(pk=station.pk)
-            existing = list(PLCDevice.objects.filter(station=station))
-            for plc in existing:
-                if plc.plc_id not in incoming_ids and plc.is_active:
-                    plc.is_active = False
-                    plc.connection_status = PLCDevice.ConnectionStatus.DISCONNECTED
-                    plc.last_error = "Deactivated by station PLC configuration replacement."
-                    plc.save(update_fields=["is_active", "connection_status", "last_error", "updated_at"])
-                    stats["plcs_deactivated"] += 1
-                    stats["tags_deactivated"] += plc.tags.filter(is_active=True).update(is_active=False)
-            for config in plcs:
-                plc, created = PLCDevice.objects.update_or_create(
-                    station=station, plc_id=config["plc_id"],
-                    defaults={
-                        "name": config["name"], "ip_address": config["ip_address"],
-                        "protocol": config["protocol"], "rack": config["rack"],
-                        "slot": config["slot"], "is_active": True,
-                        "connection_status": PLCDevice.ConnectionStatus.UNKNOWN,
-                        "last_seen_at": None, "last_error": "",
-                    },
-                )
-                stats["plcs_created" if created else "plcs_updated"] += 1
-                stats["tags_deactivated"] += plc.tags.filter(is_active=True).update(is_active=False)
-                PLCTag.objects.bulk_create([
-                    PLCTag(plc=plc, name=tag["name"], address=tag["address"],
-                           data_type=tag["data_type"], role=tag["role"], is_active=True)
-                    for tag in config["tags"]
-                ])
-                stats["tags_created"] += len(config["tags"])
+        try:
+            with transaction.atomic():
+                schema = self._replace_configuration(station, plcs, incoming_ids, stats)
+        except StationTableError as exc:
+            logger.exception("Station production table could not be synchronized; import rolled back.")
+            return Response({
+                "saved": False,
+                "detail": f"Station production table could not be synchronized: {exc}. "
+                          "No configuration changes were applied.",
+            }, status=500)
 
         reload_status, reload_error = "not_running", None
         try:
@@ -356,5 +401,43 @@ class PLCImportConfirmView(PLCImportBaseView):
             reload_status, reload_error = "failed", str(exc)
         return Response({
             "saved": True, "semantics": "replace", "stats": stats,
+            "station_table": schema.table_name,
+            "station_table_active_columns": sum(1 for column in schema.columns if column.is_active),
             "collector_reload": reload_status, "collector_reload_error": reload_error,
         })
+
+    @staticmethod
+    def _replace_configuration(station, plcs, incoming_ids, stats):
+        """Apply replace semantics inside the caller's transaction."""
+        station = Station.objects.select_for_update().get(pk=station.pk)
+        existing = list(PLCDevice.objects.filter(station=station))
+        for plc in existing:
+            if plc.plc_id not in incoming_ids and plc.is_active:
+                plc.is_active = False
+                plc.connection_status = PLCDevice.ConnectionStatus.DISCONNECTED
+                plc.last_error = "Deactivated by station PLC configuration replacement."
+                plc.save(update_fields=["is_active", "connection_status", "last_error", "updated_at"])
+                stats["plcs_deactivated"] += 1
+                stats["tags_deactivated"] += plc.tags.filter(is_active=True).update(is_active=False)
+        for config in plcs:
+            plc, created = PLCDevice.objects.update_or_create(
+                station=station, plc_id=config["plc_id"],
+                defaults={
+                    "name": config["name"], "ip_address": config["ip_address"],
+                    "protocol": config["protocol"], "rack": config["rack"],
+                    "slot": config["slot"], "is_active": True,
+                    "connection_status": PLCDevice.ConnectionStatus.UNKNOWN,
+                    "last_seen_at": None, "last_error": "",
+                },
+            )
+            stats["plcs_created" if created else "plcs_updated"] += 1
+            stats["tags_deactivated"] += plc.tags.filter(is_active=True).update(is_active=False)
+            PLCTag.objects.bulk_create([
+                PLCTag(plc=plc, name=tag["name"], address=tag["address"],
+                       data_type=tag["data_type"], role=tag["role"], is_active=True)
+                for tag in config["tags"]
+            ])
+            stats["tags_created"] += len(config["tags"])
+        # Extend the station table with the new tag columns. Columns of
+        # tags omitted from the workbook are kept (marked inactive).
+        return ensure_station_table(station)
