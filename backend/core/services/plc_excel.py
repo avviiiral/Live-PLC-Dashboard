@@ -65,12 +65,24 @@ def parse_plc_workbook(upload, station):
         if not header_row:
             raise PLCWorkbookError([{"row": 1, "field": "header", "message": "Worksheet is empty."}])
         headers = [_text(value).upper() for value in header_row]
+
         if len(headers) != len(set(headers)):
             raise PLCWorkbookError([{"row": 1, "field": "header", "message": "Duplicate column headers are not allowed."}])
-        missing = [name for name in REQUIRED_HEADERS if name not in headers]
+
+        required_normalized = {name: name.upper() for name in REQUIRED_HEADERS}
+
+        missing = [
+            name for name, normalized in required_normalized.items()
+            if normalized not in headers
+        ]
+
         if missing:
             raise PLCWorkbookError([{"row": 1, "field": "header", "message": "Missing columns: " + ", ".join(missing)}])
-        indexes = {name: headers.index(name) for name in REQUIRED_HEADERS}
+
+        indexes = {
+            name: headers.index(normalized)
+            for name, normalized in required_normalized.items()
+        }
         plcs = OrderedDict()
         ip_owners = {}
         for row_number, values in enumerate(rows, start=2):
