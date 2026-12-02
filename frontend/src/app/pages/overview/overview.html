@@ -166,6 +166,29 @@
         <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
       </section>
 
+      <section class="panel span-4 failure-panel">
+        <header><h2>Failure reason analysis</h2><p>NG test breakdown · {{ count(s.failure_analysis.failed_events) }} failed products</p></header>
+        @if (!s.failure_analysis.failed_events) {
+          <div class="viz-empty compact"><strong>No failed products</strong><span>Failure reasons appear when a product is recorded as NG.</span></div>
+        } @else {
+          <div class="failure-list">
+            @for (reason of s.failure_analysis.reasons; track reason.code) {
+              <div class="failure-item">
+                <div class="failure-label"><span>{{ reason.name }}</span><b>{{ count(reason.count) }} <small>{{ percent(reason.percentage) }}</small></b></div>
+                <div class="failure-track"><span [style.width.%]="reason.percentage > 100 ? 100 : reason.percentage"></span></div>
+              </div>
+            }
+          </div>
+          <p class="fine">Percentages are of failed products. A product may contribute to multiple reasons, so totals can exceed 100%.</p>
+          @if (s.failure_analysis.unclassified_failed_events) {
+            <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured test tag recorded as NG.</p>
+          }
+          @if (s.failure_analysis.multiple_reason_events) {
+            <p class="fine">{{ count(s.failure_analysis.multiple_reason_events) }} product(s) have multiple failed tests.</p>
+          }
+        }
+      </section>
+
       <section class="panel span-8">
         <header>
           <h2>Cycle time</h2>

@@ -212,6 +212,64 @@ def _production(row: dict | None) -> dict:
     }
 
 
+
+# Eight configured tests are included. Diode Test is intentionally excluded.
+# Names with PLC memory suffixes (e.g. _MW3008) map to the same reason.
+FAILURE_TESTS = (
+    ("coil_short", "Coil Short"),
+    ("continuity_on", "Continuity ON"),
+    ("aging_test", "Aging Test"),
+    ("coil_to_cont_com", "Coil to Cont COM"),
+    ("coil_to_cont_no", "Coil to Cont NO"),
+    ("pull_in", "Pull-In"),
+    ("drop_out_v", "Drop-Out V"),
+    ("coil_resistance", "Coil Resistance"),
+)
+
+
+def _failure_reasons(tag_values: dict | None) -> list[dict]:
+    """Return every configured test recorded as NG (2) for one product."""
+    values = tag_values if isinstance(tag_values, dict) else {}
+    reasons = {}
+    for raw_name, raw_value in values.items():
+        if isinstance(raw_value, bool) or raw_value != 2:
+            continue
+        normalized = re.sub(r"[^a-z0-9]", "", str(raw_name).lower())
+        for code, label in FAILURE_TESTS:
+            if normalized.startswith(code):
+                reasons[code] = {"code": code, "name": label}
+                break
+    return list(reasons.values())
+
+
+def failure_analysis(events) -> dict:
+    """Aggregate NG reasons for the current scope/date; multi-fail products count per reason."""
+    counts = {code: 0 for code, _ in FAILURE_TESTS}
+    failed_events = classified_events = multiple_reason_events = 0
+    values = events.filter(result=FAIL).values_list("tag_values", flat=True).iterator(chunk_size=500)
+    for tag_values in values:
+        failed_events += 1
+        reasons = _failure_reasons(tag_values)
+        if reasons:
+            classified_events += 1
+        if len(reasons) > 1:
+            multiple_reason_events += 1
+        for reason in reasons:
+            counts[reason["code"]] += 1
+    return {
+        "failed_events": failed_events,
+        "classified_failed_events": classified_events,
+        "unclassified_failed_events": failed_events - classified_events,
+        "multiple_reason_events": multiple_reason_events,
+        "percentage_basis": "failed_events",
+        "reasons": [
+            {"code": code, "name": label, "count": counts[code],
+             "percentage": round(counts[code] * 100 / failed_events, 2) if failed_events else 0.0}
+            for code, label in FAILURE_TESTS
+        ],
+    }
+
+
 def _ideal(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
@@ -387,6 +445,7 @@ def summary(scope: Scope, period: Period) -> dict:
         "period": period.describe(),
         "hierarchy": _hierarchy_counts(scope),
         "production": production,
+        "failure_analysis": failure_analysis(_events(scope, period)),
         "ideal": ideal_block,
         "connectivity": connectivity(scope),
         "collector": collector_status(),
@@ -440,6 +499,7 @@ def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_v
             "event_uuid": str(event.event_uuid),
             "occurred_at": event.occurred_at.isoformat(),
             "result": event.result,
+            "failure_reasons": _failure_reasons(event.tag_values) if event.result == FAIL else [],
             "cycle_time_seconds": _round(event.cycle_time_seconds),
             "cycle_start_at": event.cycle_start_at.isoformat() if event.cycle_start_at else None,
             "hour_bucket_start": event.hour_bucket_start.isoformat() if event.hour_bucket_start else None,

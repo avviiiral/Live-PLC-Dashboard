@@ -1,0 +1,61 @@
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from rest_framework.test import APIClient
+
+from core.tests.factories import ist, make_event, make_station
+
+
+class FailureReasonAnalysisTests(TestCase):
+    def setUp(self):
+        self.station = make_station(tags=(
+            ("Result_MW3112", "MW3112", "result"),
+            ("Coil_Short_MW3008", "MW3008", "measurement"),
+            ("Continuity_ON_MW412", "MW412", "measurement"),
+            ("Diode_Test_MW5026", "MW5026", "measurement"),
+            ("Pull_In", "MW422", "measurement"),
+            ("Coil_Resistance_MW426", "MW426", "measurement"),
+        ))
+        user = get_user_model().objects.create_user("failure-reader", password="pw")
+        self.client = APIClient()
+        self.client.force_authenticate(user)
+
+    def test_summary_counts_all_ng_reasons_and_excludes_diode_test(self):
+        make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
+            "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Continuity_ON_MW412": 1,
+            "Diode_Test_MW5026": 2, "Pull_In": 2, "Coil_Resistance_MW426": 0,
+        })
+        make_event(self.station, ist(2026, 12, 2, 9, 20), result="FAIL", tag_values={
+            "Result_MW3112": 2, "Coil_Short": 2, "Continuity_ON": 2, "Diode_Test": 2, "Pull_In": 1,
+        })
+        make_event(self.station, ist(2026, 12, 2, 9, 30), result="PASS", tag_values={
+            "Result_MW3112": 1, "Coil_Resistance_MW426": 2,
+        })
+        response = self.client.get("/api/v1/dashboard/summary/", {
+            "station_id": self.station.pk, "date_from": "2026-12-02", "date_to": "2026-12-02",
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        analysis = response.data["failure_analysis"]
+        self.assertEqual(analysis["failed_events"], 2)
+        self.assertEqual(analysis["classified_failed_events"], 2)
+        self.assertEqual(analysis["unclassified_failed_events"], 0)
+        self.assertEqual(analysis["multiple_reason_events"], 2)
+        reasons = {item["code"]: item for item in analysis["reasons"]}
+        self.assertEqual(reasons["coil_short"]["count"], 2)
+        self.assertEqual(reasons["continuity_on"]["count"], 1)
+        self.assertEqual(reasons["pull_in"]["count"], 1)
+        self.assertEqual(reasons["coil_resistance"]["count"], 0)
+        self.assertNotIn("diode_test", reasons)
+        self.assertEqual(reasons["coil_short"]["percentage"], 100.0)
+
+    def test_recent_failed_event_includes_all_reasons(self):
+        make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
+            "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Pull_In": 2, "Diode_Test": 2,
+        })
+        response = self.client.get("/api/v1/dashboard/recent-events/", {
+            "station_id": self.station.pk, "date_from": "2026-12-02", "date_to": "2026-12-02",
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["events"][0]["failure_reasons"], [
+            {"code": "coil_short", "name": "Coil Short"},
+            {"code": "pull_in", "name": "Pull-In"},
+        ])

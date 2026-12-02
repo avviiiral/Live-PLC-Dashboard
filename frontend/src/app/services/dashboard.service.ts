@@ -58,11 +58,21 @@ export interface Connectivity {
   by_status: Record<string, number>;
 }
 export interface CollectorInfo { enabled: boolean; running_in_this_process: boolean; mode: string; }
+export interface FailureReason { code: string; name: string; count: number; percentage: number; }
+export interface FailureAnalysis {
+  failed_events: number;
+  classified_failed_events: number;
+  unclassified_failed_events: number;
+  multiple_reason_events: number;
+  percentage_basis: 'failed_events';
+  reasons: FailureReason[];
+}
 export interface Summary {
   scope: ScopeInfo;
   period: Period;
   hierarchy: { plants: number; lines: number; stations: number; plcs: number };
   production: ProductionFigures & { min_cycle_time_seconds: number | null; max_cycle_time_seconds: number | null };
+  failure_analysis: FailureAnalysis;
   ideal: {
     ideal_cycle_time_seconds: number | null;
     configured: boolean | null;
@@ -127,6 +137,7 @@ export interface ProductionEventItem {
   event_uuid: string;
   occurred_at: string;
   result: 'PASS' | 'FAIL';
+  failure_reasons: { code: string; name: string }[];
   cycle_time_seconds: number | null;
   cycle_start_at: string | null;
   hour_bucket_start: string | null;
