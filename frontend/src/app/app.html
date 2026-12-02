@@ -1,0 +1,55 @@
+<div class="app-shell">
+  <div class="sidebar-backdrop" [class.visible]="mobileNavOpen()" (click)="closeNavigation()"></div>
+  <aside class="sidebar" [class.sidebar-open]="mobileNavOpen()">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 32 32" fill="none">
+          <path d="M5 24V8h5l6 9 6-9h5v16h-5V16l-6 9-6-9v8H5Z" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <strong>IIoT<span> 4.0</span></strong>
+        <small>INDUSTRIAL PLATFORM</small>
+      </div>
+      <button class="mobile-close" (click)="closeNavigation()">✕</button>
+    </div>
+    <div class="sidebar-section-label">WORKSPACE</div>
+    <nav class="navigation">
+      <a routerLink="/overview" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="closeNavigation()"><span class="nav-icon">▦</span><span>Overview</span></a>
+      <a routerLink="/stations" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">▤</span><span>Stations</span></a>
+      <a routerLink="/events" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">◷</span><span>Production Events</span></a>
+      <div class="sidebar-section-label management-label">MANAGEMENT</div>
+      <a routerLink="/users" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">♙</span><span>User Management</span></a>
+      @if (auth.user()?.is_superuser) {
+        <a routerLink="/configuration" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">⌘</span><span>PLC Configuration</span></a>
+      }
+      <a routerLink="/settings" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">⚙</span><span>Settings</span></a>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="environment-card">
+        <div class="environment-heading"><span class="status-dot"></span>Development environment</div>
+        <div class="environment-mode">DATABASE CONFIGURATION</div>
+        <small>PLC runtime reads active database records</small>
+      </div>
+      <div class="sidebar-footer"><span>IIoT Platform</span><span>v0.1.0</span></div>
+    </div>
+  </aside>
+  <main class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="menu-toggle" (click)="toggleNavigation()">☰</button>
+        <div class="breadcrumb"><span>Platform</span><span class="breadcrumb-separator">/</span><strong>Production monitoring</strong></div>
+      </div>
+      <div class="topbar-right">
+        @if (auth.user()?.authenticated) {
+          <div class="user-context"><small>SIGNED IN</small><strong>{{ auth.user()?.username }}</strong></div>
+          <button class="logout-button" (click)="logout()">Sign out</button>
+        } @else {
+          <a class="login-link" routerLink="/login">Sign in</a>
+        }
+      </div>
+    </header>
+    <div class="page-container"><router-outlet /></div>
+    <footer class="main-footer"><span>IIoT 4.0 Production Monitoring Platform</span><span>Development build · 2026</span></footer>
+  </main>
+</div>

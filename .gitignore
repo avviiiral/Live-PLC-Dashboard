@@ -1,0 +1,35 @@
+﻿# Private PLC configuration
+config/plc_config.json
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Angular
+node_modules/
+dist/
+.angular/
+
+# Runtime data
+*.sqlite3
+*.db
+logs/
+collector_data/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
