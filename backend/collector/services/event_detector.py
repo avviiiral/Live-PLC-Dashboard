@@ -8,18 +8,23 @@ class ProductionResult:
     raw_value: int
     # Wall-clock time at which the processing value was first observed.
     cycle_started_at: datetime | None = None
-    # Monotonic duration from the observed processing start to the observed
-    # final result. None when the cycle was not fully observed or invalidated.
+    # Monotonic duration from an observed processing start to the final result.
+    # None when the PLC exposes only the final result or timing is unreliable.
     cycle_time_seconds: float | None = None
 
 
 class ProductionEventDetector:
-    """Require an idle -> processing -> final-result sequence for each PLC.
+    """Detect one result after an idle/rearm value for each PLC.
 
-    Cycle timing is measured with a monotonic clock supplied by the caller
-    (``observed_monotonic``) so wall-clock adjustments cannot distort it. The
-    PASS/FAIL detection rules are independent of timing: a cycle whose timing
-    is invalid still produces its production result, with no cycle time.
+    The PLC result register may report either:
+      * idle -> processing -> PASS/FAIL, or
+      * idle -> PASS/FAIL.
+
+    The processing value is optional for event detection. When it is observed,
+    it is used to measure cycle time. When the PLC goes directly from idle to a
+    final result, the production event is still emitted but cycle time remains
+    unknown. A result is accepted only after that PLC has been observed idle,
+    and the detector must observe idle again before accepting the next result.
     """
 
     def __init__(
@@ -87,33 +92,48 @@ class ProductionEventDetector:
             self.invalidate_cycle_timing()
         self._last_observed_monotonic = observed_monotonic
 
+        # The first observed idle value arms this PLC. Idle also re-arms it
+        # after every completed result, independently of other PLCs.
         if value == self.rearm_value:
             self.state = "waiting_processing"
             self._reset_timing()
             return None
+
+        # Do not count a result already present when the collector starts:
+        # each PLC must first be observed in its rearm/idle state.
         if self.state == "waiting_idle":
             return None
-        if self.state == "waiting_processing":
-            if value == self.processing_value:
-                self.state = "processing"
-                self._cycle_started_monotonic = observed_monotonic
-                self._cycle_started_at = observed_at
-                self._timing_valid = observed_monotonic is not None
+
+        # Seeing the optional processing value starts cycle-time measurement,
+        # but it is not a prerequisite for recording a PASS/FAIL result.
+        if self.state == "waiting_processing" and value == self.processing_value:
+            self.state = "processing"
+            self._cycle_started_monotonic = observed_monotonic
+            self._cycle_started_at = observed_at
+            self._timing_valid = observed_monotonic is not None
             return None
+
         if value in self.active_values:
-            self.state = "waiting_idle"
             cycle_time = None
             if (
-                self._timing_valid
+                self.state == "processing"
+                and self._timing_valid
                 and observed_monotonic is not None
                 and self._cycle_started_monotonic is not None
                 and observed_monotonic >= self._cycle_started_monotonic
             ):
                 cycle_time = observed_monotonic - self._cycle_started_monotonic
+
             result = ProductionResult(
-                result=self.result_mapping[value], raw_value=value,
-                cycle_started_at=self._cycle_started_at, cycle_time_seconds=cycle_time,
+                result=self.result_mapping[value],
+                raw_value=value,
+                cycle_started_at=self._cycle_started_at if cycle_time is not None else None,
+                cycle_time_seconds=cycle_time,
             )
+            # Prevent duplicate events while the result register remains at
+            # PASS/FAIL. The next result requires a newly observed idle value.
+            self.state = "waiting_idle"
             self._reset_timing()
             return result
+
         return None
