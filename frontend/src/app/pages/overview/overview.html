@@ -1,0 +1,302 @@
+<section class="heading">
+  <div class="heading-copy">
+    <h1>Production overview</h1>
+    <nav class="scope-path" aria-label="Selected scope">
+      @if (filters().plantId) {
+        <button type="button" (click)="goTo('all')">All plants</button>
+        <span class="sep" aria-hidden="true">/</span>
+        @if (filters().lineId) {
+          <button type="button" (click)="goTo('plant')">{{ selectedPlant()?.name }}</button>
+          <span class="sep" aria-hidden="true">/</span>
+          @if (filters().stationId) {
+            <button type="button" (click)="goTo('line')">{{ selectedLine()?.name }}</button>
+            <span class="sep" aria-hidden="true">/</span>
+            <strong aria-current="page">{{ selectedStation()?.name }}</strong>
+          } @else {
+            <strong aria-current="page">{{ selectedLine()?.name }}</strong>
+          }
+        } @else {
+          <strong aria-current="page">{{ selectedPlant()?.name }}</strong>
+        }
+      } @else {
+        <strong aria-current="page">All plants</strong>
+      }
+    </nav>
+  </div>
+  <div class="freshness" role="status" aria-live="polite"
+       [class.live]="lastSuccessAt() && !stale() && !isHistorical()" [class.is-stale]="stale()">
+    <i aria-hidden="true"></i>
+    @if (stale()) {
+      <span>Not updating since {{ lastUpdatedText() }}</span>
+    } @else if (lastSuccessAt()) {
+      <span><b>{{ isHistorical() ? 'History' : 'Live' }}</b> Updated {{ lastUpdatedText() }}</span>
+    } @else {
+      <span>Connecting…</span>
+    }
+  </div>
+</section>
+
+<section class="filters" aria-label="Dashboard filters">
+  <label>
+    <span>Plant</span>
+    <select [value]="filters().plantId ?? ''" (change)="selectPlant($any($event.target).value)">
+      <option value="">All plants</option>
+      @for (plant of plants(); track plant.id) {
+        <option [value]="plant.id" [selected]="plant.id === filters().plantId">{{ plant.name }}</option>
+      }
+    </select>
+  </label>
+  <label>
+    <span>Production line</span>
+    <select [value]="filters().lineId ?? ''" (change)="selectLine($any($event.target).value)" [disabled]="!filters().plantId">
+      <option value="">All lines</option>
+      @for (line of lines(); track line.id) {
+        <option [value]="line.id" [selected]="line.id === filters().lineId">{{ line.name }}</option>
+      }
+    </select>
+  </label>
+  <label>
+    <span>Station</span>
+    <select [value]="filters().stationId ?? ''" (change)="selectStation($any($event.target).value)" [disabled]="!filters().lineId">
+      <option value="">All stations</option>
+      @for (station of stations(); track station.id) {
+        <option [value]="station.id" [selected]="station.id === filters().stationId">{{ station.name }}</option>
+      }
+    </select>
+  </label>
+  <label class="date">
+    <span>Production date</span>
+    <input type="date" [value]="filters().date ?? today()" [max]="today()" (change)="selectDate($any($event.target).value)">
+  </label>
+  <button type="button" class="today" (click)="showToday()" [disabled]="!filters().date">Today</button>
+</section>
+
+@if (authRequired()) {
+  <section class="notice">
+    <strong>Sign in to see production analytics</strong>
+    <p>Production figures are only available to signed-in users.</p>
+    <a routerLink="/login" [queryParams]="{ next: '/overview' }">Sign in</a>
+  </section>
+} @else if (unreachable()) {
+  <section class="notice error" role="alert">
+    <strong>Production data could not be loaded</strong>
+    <p>{{ failureMessage() }} The dashboard retries every {{ pollSeconds }} seconds.</p>
+  </section>
+} @else if (hierarchy() && !plants().length) {
+  <section class="notice">
+    <strong>No plants are configured yet</strong>
+    <p>Create a plant, production line and station, then import its PLC tags. Production appears here once the collector records cycles.</p>
+    @if (auth.user()?.is_superuser) { <a routerLink="/configuration">Open PLC configuration</a> }
+  </section>
+} @else if (summary(); as s) {
+  @if (stale()) {
+    <div class="banner warn" role="alert">
+      <strong>Live updates paused.</strong>
+      {{ failureMessage() || 'The last refresh did not complete.' }} Showing figures from {{ lastUpdatedText() }}; retrying automatically.
+    </div>
+  }
+  @if (!s.collector.enabled && !isHistorical()) {
+    <div class="banner">
+      PLC collection is turned off on this backend (<code>COLLECTION_ENABLED=false</code>). Figures show stored production only.
+    </div>
+  }
+
+  <div class="content" [class.switching]="switching()">
+    @if (s.scope.level !== 'station') {
+      <dl class="inventory" aria-label="Configured assets in view">
+        @if (s.scope.level === 'all') { <div><dt>Plants</dt><dd>{{ count(s.hierarchy.plants) }}</dd></div> }
+        @if (s.scope.level === 'all' || s.scope.level === 'plant') { <div><dt>Lines</dt><dd>{{ count(s.hierarchy.lines) }}</dd></div> }
+        <div><dt>Stations</dt><dd>{{ count(s.hierarchy.stations) }}</dd></div>
+        <div><dt>PLCs</dt><dd>{{ count(s.hierarchy.plcs) }}</dd></div>
+      </dl>
+    }
+
+    <section class="readout" aria-label="Production figures">
+      <div class="figure hero">
+        <span class="label">Units produced</span>
+        <span class="value">{{ count(s.production.total) }}</span>
+        <span class="sub">{{ isHistorical() ? day(s.period.date_from) : 'Today so far' }}</span>
+      </div>
+      <div class="figure">
+        <span class="label"><i class="key pass"></i>PASS</span>
+        <span class="value">{{ count(s.production.pass) }}</span>
+        <span class="sub">{{ percent(s.production.pass_rate) }} pass rate</span>
+      </div>
+      <div class="figure">
+        <span class="label"><i class="key fail"></i>FAIL</span>
+        <span class="value">{{ count(s.production.fail) }}</span>
+        <span class="sub">{{ s.production.total ? percent(100 - (s.production.pass_rate ?? 0)) + ' of output' : '—' }}</span>
+      </div>
+      <div class="figure">
+        <span class="label">Average cycle time</span>
+        <span class="value">{{ seconds(s.production.avg_cycle_time_seconds) }}</span>
+        <span class="sub">
+          @if (s.scope.level === 'station') {
+            {{ s.ideal.configured ? 'Ideal ' + seconds(s.ideal.ideal_cycle_time_seconds) : 'Ideal not configured' }}
+          } @else {
+            {{ count(s.production.cycle_time_samples) }} cycles measured
+          }
+        </span>
+      </div>
+      @if (s.scope.level === 'station') {
+        <div class="figure">
+          <span class="label">Capacity at ideal</span>
+          <span class="value">{{ s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—' }}</span>
+          <span class="sub">{{ s.ideal.configured ? count(s.ideal.capacity?.per_plc_per_hour) + '/h per PLC' : 'Set an ideal cycle time' }}</span>
+        </div>
+      }
+      <div class="figure">
+        <span class="label">PLCs connected</span>
+        <span class="value">{{ count(s.connectivity.connected) }}<small> / {{ count(s.connectivity.active_plcs) }}</small></span>
+        <span class="sub" [class.alert]="s.connectivity.disconnected > 0">
+          {{ s.connectivity.disconnected ? count(s.connectivity.disconnected) + ' not connected' : 'All reporting' }}
+        </span>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="panel span-8">
+        <header><h2>Hourly production</h2><p>PASS and FAIL units per hour, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <app-hourly-chart [buckets]="hourly()?.buckets ?? []"
+          [emptyMessage]="isHistorical() ? 'No completed cycles were recorded on this date.' : 'PASS and FAIL results appear here as the collector records completed cycles today.'" />
+      </section>
+
+      <section class="panel span-4">
+        <header><h2>PASS / FAIL split</h2><p>{{ s.breakdown.items.length > 1 ? 'Overall, then by ' + breakdownNoun() : 'Share of units in this period' }}</p></header>
+        <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
+      </section>
+
+      <section class="panel span-8">
+        <header>
+          <h2>Cycle time</h2>
+          <p>
+            @if (s.scope.level === 'station') {
+              Measured average per hour against this station's ideal
+            } @else {
+              Average across {{ count(s.hierarchy.stations) }} stations; ideals differ per station, so compare them below
+            }
+          </p>
+        </header>
+        @if (s.scope.level === 'station' && !s.ideal.configured) {
+          <p class="inline-note">
+            No ideal cycle time is configured for this station, so there is nothing to compare against yet.
+            @if (auth.user()?.is_superuser) { <a routerLink="/configuration">Set it in PLC configuration</a>. }
+          </p>
+        }
+        <app-cycle-time-chart [buckets]="hourly()?.buckets ?? []" [ideal]="s.scope.level === 'station' ? s.ideal.ideal_cycle_time_seconds : null" />
+      </section>
+
+      @if (s.scope.level === 'station' && live(); as liveData) {
+        <section class="panel span-4 station-card">
+          <header><h2>{{ liveData.station?.name }}</h2><p>{{ s.scope.plant?.name }} / {{ s.scope.line?.name }}</p></header>
+          <dl class="facts">
+            <div><dt>Station ID</dt><dd>{{ liveData.station?.code }}</dd></div>
+            <div><dt>Polling interval</dt><dd>{{ count(liveData.station?.polling_interval_ms) }} ms</dd></div>
+            <div><dt>Ideal cycle time</dt><dd>{{ s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not configured' }}</dd></div>
+            <div><dt>Cycles measured</dt><dd>{{ count(s.production.cycle_time_samples) }} of {{ count(s.production.total) }}</dd></div>
+            <div><dt>Fastest / slowest</dt><dd>{{ seconds(s.production.min_cycle_time_seconds) }} / {{ seconds(s.production.max_cycle_time_seconds) }}</dd></div>
+            @if (liveData.station?.table_name) { <div class="wide"><dt>Database table</dt><dd><code>{{ liveData.station?.table_name }}</code></dd></div> }
+          </dl>
+        </section>
+      } @else {
+        <section class="panel span-4">
+          <header><h2>PLC connectivity</h2><p>Active PLCs in this view, by latest reading</p></header>
+          <ul class="status-list">
+            @for (row of statusRows(); track row.status) {
+              <li [class.zero]="!row.count"><span class="status-dot" [attr.data-status]="row.status" aria-hidden="true"></span>
+                <span>{{ row.label }}</span><b>{{ count(row.count) }}</b></li>
+            }
+          </ul>
+          <p class="fine">A PLC counts as connected when its last successful read is within three polling intervals (at least 15 s).</p>
+        </section>
+      }
+
+      @if (s.scope.level === 'station' && live(); as liveData) {
+        <section class="panel span-12">
+          <header><h2>PLC devices</h2><p>Latest values read from each PLC; updated with every collector poll</p></header>
+          @if (!liveData.plcs.length) {
+            <div class="viz-empty compact"><strong>No active PLCs</strong><span>Import this station's PLC tag workbook in PLC configuration.</span></div>
+          } @else {
+            <div class="plc-grid">
+              @for (plc of liveData.plcs; track plc.id) {
+                <article class="plc">
+                  <header>
+                    <div><h3>{{ plc.name }}</h3><small><span>{{ plc.code }}</span>@if (plc.ip_address) {<span>{{ plc.ip_address }}</span>}</small></div>
+                    <span class="status-pill" [attr.data-status]="plc.status"><span class="status-dot" [attr.data-status]="plc.status" aria-hidden="true"></span>{{ statusText[plc.status] }}</span>
+                  </header>
+                  <p class="read-time">Last successful read {{ clock(plc.last_success_at) }} ({{ age(plc.last_success_at) }})</p>
+                  @if (plc.last_error && plc.status !== 'CONNECTED') { <p class="plc-error">{{ plc.last_error }}</p> }
+                  <table class="tags">
+                    <thead><tr><th scope="col">Tag</th>@if (plc.ip_address !== undefined) {<th scope="col">Address</th>}<th scope="col">Value</th></tr></thead>
+                    <tbody>
+                      @for (tag of plc.tags; track tag.name) {
+                        <tr [class.result-tag]="tag.role === 'result'">
+                          <th scope="row">{{ tag.name }}</th>
+                          @if (plc.ip_address !== undefined) { <td><code>{{ tag.address }}</code></td> }
+                          <td>{{ tag.value ?? '—' }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </article>
+              }
+            </div>
+          }
+        </section>
+      }
+
+      <section class="panel span-12">
+        <header>
+          <h2>{{ s.scope.level === 'station' ? 'Output by PLC' : 'Station comparison' }}</h2>
+          <p>{{ s.scope.level === 'station' ? 'Units recorded by each PLC at this station' : 'Output, PASS rate and average cycle time against each station’s ideal' }}</p>
+        </header>
+        <app-comparison-chart [rows]="comparisonRows()" [itemLabel]="s.scope.level === 'station' ? 'PLC' : 'Station'"
+          [showIdeal]="s.scope.level !== 'station'" (rowSelected)="openStation($event)" />
+        @if (s.scope.level !== 'station' && s.ideal.stations_missing_ideal) {
+          <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no ideal cycle time configured.</p>
+        }
+      </section>
+
+      <section class="panel span-12">
+        <header><h2>Recent production</h2><p>Latest completed cycles in this view{{ isHistorical() ? ' on ' + day(s.period.date_from) : ' today' }}</p></header>
+        @if (!events().length) {
+          <div class="viz-empty compact"><strong>No cycles recorded yet</strong><span>Each PASS or FAIL result detected by the collector is listed here with its cycle time.</span></div>
+        } @else {
+          <div class="viz-table-wrap events">
+            <table class="viz-table">
+              <thead><tr>
+                <th scope="col">Time</th><th scope="col">Result</th><th scope="col" class="num">Cycle time</th><th scope="col">PLC</th>
+                @if (s.scope.level !== 'station') { <th scope="col">Station</th> }
+                @if (s.scope.level === 'station') { <th scope="col"><span class="sr-only">Tag values</span></th> }
+              </tr></thead>
+              <tbody>
+                @for (event of events(); track event.event_uuid) {
+                  <tr>
+                    <th scope="row">{{ clock(event.occurred_at) }}</th>
+                    <td><span class="result" [attr.data-result]="event.result">{{ event.result }}</span></td>
+                    <td class="num">{{ seconds(event.cycle_time_seconds) }}</td>
+                    <td>{{ event.plc.name }}</td>
+                    @if (s.scope.level !== 'station') { <td>{{ event.station.name }}</td> }
+                    @if (s.scope.level === 'station') {
+                      <td><button type="button" class="link" (click)="toggleEvent(event.event_uuid)" [attr.aria-expanded]="expandedEvent() === event.event_uuid">
+                        {{ expandedEvent() === event.event_uuid ? 'Hide values' : 'Show values' }}</button></td>
+                    }
+                  </tr>
+                  @if (expandedEvent() === event.event_uuid) {
+                    <tr class="values-row"><td colspan="5">
+                      <dl class="values">
+                        @for (entry of tagEntries(event.tag_values); track entry.name) { <div><dt>{{ entry.name }}</dt><dd>{{ entry.value }}</dd></div> }
+                      </dl>
+                    </td></tr>
+                  }
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+    </div>
+  </div>
+} @else {
+  <section class="loading" role="status">Loading production data…</section>
+}

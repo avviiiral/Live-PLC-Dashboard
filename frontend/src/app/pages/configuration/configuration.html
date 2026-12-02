@@ -63,6 +63,25 @@
     }
   </section>
 
+  @if (stationDetail(); as detail) {
+    <section class="panel ideal-panel">
+      <div class="panel-title">
+        <div><strong>Production analytics for {{ detail.name }}</strong></div>
+        @if (detail.table_name) { <small>Station table <code>{{ detail.table_name }}</code></small> }
+      </div>
+      <form class="ideal-form" (ngSubmit)="saveIdealCycleTime()">
+        <label>Ideal cycle time (seconds)
+          <input name="idealCycleTime" type="number" min="0.001" step="0.001" inputmode="decimal"
+                 [(ngModel)]="idealDraft" placeholder="Not configured">
+        </label>
+        <button class="primary" type="submit" [disabled]="savingIdeal()">{{ savingIdeal() ? 'Saving…' : 'Save ideal cycle time' }}</button>
+        <p>The time one unit should take on one PLC of this station, from processing start to PASS/FAIL. The dashboard compares measured cycle times against it. Leave empty if it is not known yet.</p>
+      </form>
+      @if (idealMessage()) { <div class="notice success">{{ idealMessage() }}</div> }
+      @if (idealError()) { <div class="notice error">{{ idealError() }}</div> }
+    </section>
+  }
+
   <section class="panel upload-panel">
     <div class="panel-title">
       <div><span class="step">02</span><strong>Upload Excel workbook</strong></div>

@@ -7,6 +7,11 @@ export interface LineOption { id: number; line_id: string; name: string; }
 export interface StationOption {
   id: number; station_id: string; name: string;
   polling_interval_ms: number; reconnect_interval_ms: number;
+  ideal_cycle_time_seconds: number | null;
+}
+export interface StationDetail extends StationOption {
+  plant: string; line: string; plc_count: number; tag_count: number;
+  table_name: string | null; table_columns: number;
 }
 export interface PLCPreview {
   plc_id: string; name: string; ip_address: string; protocol: string;
@@ -32,6 +37,10 @@ export class ConfigurationService {
   createPlant(name: string) { return firstValueFrom(this.http.post<PlantOption>(`${apiBase()}/config/plants/`, { name: name.trim() }, { withCredentials: true })); }
   createLine(plant_id: number, name: string) { return firstValueFrom(this.http.post<LineOption>(`${apiBase()}/config/lines/`, { plant_id, name: name.trim() }, { withCredentials: true })); }
   createStation(line_id: number, name: string) { return firstValueFrom(this.http.post<StationOption>(`${apiBase()}/config/stations/`, { line_id, name: name.trim() }, { withCredentials: true })); }
+  stationDetail(stationId: number) { return firstValueFrom(this.http.get<StationDetail>(`${apiBase()}/config/stations/${stationId}/`, { withCredentials: true })); }
+  updateIdealCycleTime(stationId: number, seconds: number | null) {
+    return firstValueFrom(this.http.patch<StationDetail>(`${apiBase()}/config/stations/${stationId}/`, { ideal_cycle_time_seconds: seconds }, { withCredentials: true }));
+  }
   plcs(stationId: number) { return firstValueFrom(this.http.get<PLCPreview[]>(`${apiBase()}/config/stations/${stationId}/plcs/`, { withCredentials: true })); }
   preview(stationId: number, file: File) { const body = new FormData(); body.set('station_id', String(stationId)); body.set('file', file); return firstValueFrom(this.http.post<ImportPreview>(`${apiBase()}/config/plc-import/preview/`, body, { withCredentials: true })); }
   confirm(stationId: number, file: File) { const body = new FormData(); body.set('station_id', String(stationId)); body.set('file', file); return firstValueFrom(this.http.post<ImportResult>(`${apiBase()}/config/plc-import/confirm/`, body, { withCredentials: true })); }

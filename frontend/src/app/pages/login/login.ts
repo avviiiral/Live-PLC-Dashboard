@@ -1,6 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 
 @Component({
@@ -36,10 +36,17 @@ import { AuthService } from '../../services/auth.service';
 export class LoginPage {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   username = '';
   password = '';
   readonly busy = signal(false);
   readonly error = signal('');
+
+  /** Only same-application paths are accepted as a post-login destination. */
+  private nextUrl(): string {
+    const next = this.route.snapshot.queryParamMap.get('next') ?? '';
+    return /^\/(?!\/)[\w\-/?=&.]*$/.test(next) ? next : '/configuration';
+  }
 
   async submit() {
     this.busy.set(true);
@@ -51,7 +58,7 @@ export class LoginPage {
         this.error.set('This configuration console requires a superuser account.');
         return;
       }
-      await this.router.navigateByUrl('/configuration');
+      await this.router.navigateByUrl(this.nextUrl());
     } catch (error: any) {
       this.error.set(error?.error?.detail ?? 'Sign-in failed. Check the backend and credentials.');
     } finally {

@@ -8,6 +8,7 @@ import {
   PlantOption,
   LineOption,
   StationOption,
+  StationDetail,
 } from '../../services/configuration.service';
 
 @Component({
@@ -33,7 +34,12 @@ export class ConfigurationPage implements OnInit {
   readonly busy = signal(false);
   readonly apiError = signal('');
   readonly createType = signal<'plant' | 'line' | 'station' | null>(null);
+  readonly stationDetail = signal<StationDetail | null>(null);
+  readonly idealMessage = signal('');
+  readonly idealError = signal('');
+  readonly savingIdeal = signal(false);
   draftName = '';
+  idealDraft = '';
 
   showCreate(type: 'plant' | 'line' | 'station') {
     this.createType.set(type);
@@ -102,7 +108,7 @@ export class ConfigurationPage implements OnInit {
     this.stations.set([]);
     this.currentPlcs.set([]);
     this.resetPreview();
-    if (id) this.lines.set(await this.api.lines(id));
+    if (id) await this.loadOptions(() => this.api.lines(id), (lines) => this.lines.set(lines), 'production lines');
   }
 
   async onLineChange(value: string | number | null) {
@@ -112,15 +118,80 @@ export class ConfigurationPage implements OnInit {
     this.stations.set([]);
     this.currentPlcs.set([]);
     this.resetPreview();
-    if (id) this.stations.set(await this.api.stations(id));
+    if (id) await this.loadOptions(() => this.api.stations(id), (stations) => this.stations.set(stations), 'stations');
   }
 
   async onStationChange(value: string | number | null) {
     const id = value ? Number(value) : null;
     this.selectedStation.set(id);
     this.currentPlcs.set([]);
+    this.stationDetail.set(null);
     this.resetPreview();
-    if (id) this.currentPlcs.set(await this.api.plcs(id));
+    if (id) {
+      try {
+        this.currentPlcs.set(await this.api.plcs(id));
+      } catch (error: any) {
+        this.errors.set([{
+          row: 0, field: 'station',
+          message: error?.error?.detail ?? 'Could not load the PLCs of this station. Reload the page to try again.',
+        }]);
+      }
+      await this.loadStationDetail(id);
+    }
+  }
+
+  /** Loads selector options; shows an error instead of leaving an unhandled rejection. */
+  private async loadOptions<T>(load: () => Promise<T>, apply: (value: T) => void, label: string) {
+    try {
+      apply(await load());
+    } catch (error: any) {
+      this.errors.set([{
+        row: 0, field: 'hierarchy',
+        message: error?.error?.detail ?? `Could not load ${label}. Check that the backend is running and reload the page.`,
+      }]);
+    }
+  }
+
+  /** Never throws: a failed detail load must not be reported as a failed import. */
+  private async loadStationDetail(id: number) {
+    this.idealMessage.set('');
+    this.idealError.set('');
+    try {
+      const detail = await this.api.stationDetail(id);
+      if (this.selectedStation() !== id) return;
+      this.stationDetail.set(detail);
+      this.idealDraft = detail.ideal_cycle_time_seconds === null ? '' : String(detail.ideal_cycle_time_seconds);
+    } catch (error: any) {
+      this.stationDetail.set(null);
+      this.errors.set([{
+        row: 0, field: 'station',
+        message: error?.error?.detail ?? 'Could not load the station analytics settings. Reload the page to try again.',
+      }]);
+    }
+  }
+
+  async saveIdealCycleTime() {
+    const stationId = this.selectedStation();
+    if (!stationId) return;
+    const raw = String(this.idealDraft ?? '').trim();
+    const seconds = raw === '' ? null : Number(raw);
+    if (seconds !== null && (!Number.isFinite(seconds) || seconds <= 0)) {
+      this.idealError.set('Enter a positive number of seconds, or leave the field empty to clear it.');
+      return;
+    }
+    this.savingIdeal.set(true);
+    this.idealError.set('');
+    this.idealMessage.set('');
+    try {
+      const detail = await this.api.updateIdealCycleTime(stationId, seconds);
+      this.stationDetail.set(detail);
+      this.idealDraft = detail.ideal_cycle_time_seconds === null ? '' : String(detail.ideal_cycle_time_seconds);
+      this.idealMessage.set(detail.ideal_cycle_time_seconds === null ? 'Ideal cycle time cleared.' : 'Ideal cycle time saved.');
+    } catch (error: any) {
+      this.idealError.set(error?.error?.detail ?? 'Could not save the ideal cycle time.');
+    } finally {
+      this.savingIdeal.set(false);
+    }
   }
 
   onFileChange(event: Event) {
@@ -184,6 +255,7 @@ export class ConfigurationPage implements OnInit {
       this.preview.set(null);
       this.file.set(null);
       this.currentPlcs.set(await this.api.plcs(stationId));
+      await this.loadStationDetail(stationId);
       this.message.set(
         `Import saved. ${result.stats['plcs_created']} PLC(s) added, ${result.stats['plcs_updated']} updated, ${result.stats['plcs_deactivated']} deactivated. Collector: ${result.collector_reload}.`,
       );

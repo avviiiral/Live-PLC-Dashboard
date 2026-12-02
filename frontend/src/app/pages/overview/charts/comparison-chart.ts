@@ -1,0 +1,141 @@
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { formatCount, formatPercent, formatSeconds } from '../format';
+
+export interface ComparisonRow {
+  id: number;
+  name: string;
+  context?: string;
+  total: number;
+  pass_rate: number | null;
+  avg_cycle_time_seconds: number | null;
+  ideal_cycle_time_seconds?: number | null;
+  /** Row can be opened (drill-down) by the parent. */
+  selectable?: boolean;
+}
+
+const VISIBLE_ROWS = 12;
+
+/** Ranked horizontal bars of output, with cycle time against each station's own ideal. */
+@Component({
+  selector: 'app-comparison-chart',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="viz-toolbar">
+      <span class="viz-note">Ranked by output in this period</span>
+      <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
+        {{ showTable() ? 'Chart view' : 'Table view' }}
+      </button>
+    </div>
+    @if (!rows().length) {
+      <div class="viz-empty compact" role="status"><strong>Nothing to compare</strong><span>{{ emptyMessage() }}</span></div>
+    } @else if (showTable()) {
+      <div class="viz-table-wrap">
+        <table class="viz-table">
+          <thead><tr>
+            <th scope="col">{{ itemLabel() }}</th><th scope="col">Output</th><th scope="col">PASS rate</th><th scope="col">Avg cycle</th>
+            @if (showIdeal()) { <th scope="col">Ideal</th><th scope="col">Against ideal</th> }
+          </tr></thead>
+          <tbody>
+            @for (row of ranked(); track row.id) {
+              <tr>
+                <th scope="row">{{ row.name }}@if (row.context) {<small> {{ row.context }}</small>}</th>
+                <td>{{ count(row.total) }}</td><td>{{ percent(row.pass_rate) }}</td><td>{{ seconds(row.avg_cycle_time_seconds) }}</td>
+                @if (showIdeal()) { <td>{{ idealText(row) }}</td><td>{{ deviation(row) }}</td> }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="grid" [class.with-ideal]="showIdeal()" role="list">
+        <div class="head" aria-hidden="true">
+          <span>{{ itemLabel() }}</span><span>Output</span><span class="num">PASS rate</span><span class="num">Avg cycle</span>
+          @if (showIdeal()) { <span class="num">Ideal</span> }
+        </div>
+        @for (row of visible(); track row.id) {
+          <div class="row" role="listitem">
+            @if (row.selectable) {
+              <button type="button" class="name open" (click)="rowSelected.emit(row.id)" [attr.aria-label]="'Open ' + row.name">
+                <strong>{{ row.name }}</strong>@if (row.context) {<small>{{ row.context }}</small>}
+              </button>
+            } @else {
+              <span class="name"><strong>{{ row.name }}</strong>@if (row.context) {<small>{{ row.context }}</small>}</span>
+            }
+            <span class="track">
+              @if (row.total) { <i class="bar" [style.width.%]="share(row)"></i> }
+              <b>{{ count(row.total) }}</b>
+            </span>
+            <span class="num">{{ percent(row.pass_rate) }}</span>
+            <span class="num">{{ seconds(row.avg_cycle_time_seconds) }}</span>
+            @if (showIdeal()) {
+              <span class="num ideal" [class.unset]="row.ideal_cycle_time_seconds == null">
+                {{ idealText(row) }}@if (deviation(row); as text) {<small>{{ text }}</small>}
+              </span>
+            }
+          </div>
+        }
+      </div>
+      @if (hidden() > 0) { <p class="viz-note more">{{ hidden() }} more in the table view.</p> }
+    }
+  `,
+  styles: [`
+    :host { display:block; }
+    .grid { display:grid; gap:2px; }
+    .head, .row { display:grid; grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 70px 74px; gap:14px; align-items:center; }
+    .with-ideal .head, .with-ideal .row { grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 70px 74px 92px; }
+    .head { font-size:11px; color:var(--viz-muted); padding:0 0 6px; border-bottom:1px solid var(--viz-grid); }
+    .row { padding:9px 0; border-bottom:1px solid var(--viz-grid); }
+    .row:last-child { border-bottom:0; }
+    .name { display:grid; min-width:0; text-align:left; }
+    .open { border:0; background:none; padding:0; color:inherit; cursor:pointer; }
+    .open:hover strong { text-decoration:underline; text-underline-offset:3px; } .name strong { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .name small { font-size:11px; color:var(--viz-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .track { display:flex; align-items:center; gap:8px; min-width:0; }
+    .bar { display:block; height:14px; max-width:calc(100% - 56px); background:var(--viz-measure); border-radius:0 4px 4px 0; }
+    .track b { font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+    .num { font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
+    .ideal { display:grid; } .ideal small { font-size:10.5px; color:var(--viz-muted); }
+    .ideal.unset { color:var(--viz-muted); }
+    .more { margin:10px 0 0; }
+    @media (max-width:700px) {
+      .head { display:none; }
+      .row, .with-ideal .row { grid-template-columns:1fr 1fr; row-gap:6px; }
+      .track { grid-column:1 / -1; order:-1; }
+    }
+  `],
+})
+export class ComparisonChart {
+  readonly rows = input.required<ComparisonRow[]>();
+  readonly itemLabel = input('Station');
+  readonly showIdeal = input(false);
+  readonly emptyMessage = input('No stations are configured in this view.');
+  readonly rowSelected = output<number>();
+
+  protected readonly showTable = signal(false);
+  protected readonly count = formatCount;
+  protected readonly percent = formatPercent;
+  protected readonly seconds = formatSeconds;
+
+  protected readonly ranked = computed(() =>
+    [...this.rows()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name)));
+  protected readonly visible = computed(() => this.ranked().slice(0, VISIBLE_ROWS));
+  protected readonly hidden = computed(() => Math.max(0, this.rows().length - VISIBLE_ROWS));
+  private readonly maxTotal = computed(() => Math.max(1, ...this.rows().map((row) => row.total)));
+
+  protected share(row: ComparisonRow): number {
+    return Math.max(0.8, (row.total / this.maxTotal()) * 100);
+  }
+
+  protected idealText(row: ComparisonRow): string {
+    return row.ideal_cycle_time_seconds == null ? 'Not set' : formatSeconds(row.ideal_cycle_time_seconds);
+  }
+
+  protected deviation(row: ComparisonRow): string {
+    const ideal = row.ideal_cycle_time_seconds;
+    const actual = row.avg_cycle_time_seconds;
+    if (ideal == null || actual == null || ideal <= 0) return '';
+    const percent = ((actual - ideal) / ideal) * 100;
+    if (Math.abs(percent) < 0.5) return 'at ideal';
+    return `${Math.abs(percent).toFixed(1)}% ${percent > 0 ? 'above' : 'below'}`;
+  }
+}

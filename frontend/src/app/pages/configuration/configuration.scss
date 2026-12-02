@@ -54,3 +54,9 @@ select:disabled { background:#f5f6f4; color:#a1aaa2; }
 @media(max-width:540px) { .create-form { grid-template-columns:1fr; } .create-form > strong { grid-column:auto; } .form-actions { flex-wrap:wrap; } }
 
 .id-help { grid-column:1/-1; color:#7c897d; font-size:10px; margin-top:-5px; }
+
+.ideal-form { display:grid; grid-template-columns:minmax(180px,260px) auto 1fr; gap:14px; align-items:end; }
+.ideal-form p { margin:0; color:#68756b; font-size:11px; line-height:1.6; }
+.ideal-panel code { font-size:10px; }
+@media(max-width:800px) { .ideal-form { grid-template-columns:1fr; } }
+.ideal-panel .notice { margin:14px 0 0; }

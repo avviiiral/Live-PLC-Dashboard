@@ -4,7 +4,7 @@ A configurable Industrial IoT platform for monitoring PLC-connected production s
 
 The repository currently contains a Django REST backend, an Angular dashboard, and a database-backed PLC collector runtime. The application is designed for local/on-premises operation: the database can remain on the factory or development machine, and PLC connection details are kept in private local configuration rather than committed to Git.
 
-> **Implementation status:** The current implementation includes hierarchy configuration, session-based authentication, PLC Excel configuration import, Siemens S7 and mock adapters, production-event detection/persistence, and collector runtime controls. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
+> **Implementation status:** The current implementation includes hierarchy configuration, session-based authentication, PLC Excel configuration import, Siemens S7 and mock adapters, production-event detection/persistence, one physical database table per station, live PLC snapshots, measured cycle times, per-station ideal cycle times, hourly production analytics and an API-backed production dashboard with near-live refresh. The automated test suites use the mock adapter and fake Snap7 clients; they do not prove communication with physical PLCs. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
 
 ## Contents
 
@@ -18,6 +18,13 @@ The repository currently contains a Django REST backend, an Angular dashboard, a
 - [PLC configuration through Excel](#plc-configuration-through-excel)
 - [Collector operation and safety](#collector-operation-and-safety)
 - [Database and data model](#database-and-data-model)
+- [Station production tables](#station-production-tables)
+- [Live PLC snapshots](#live-plc-snapshots)
+- [Hourly production data](#hourly-production-data)
+- [Cycle time](#cycle-time)
+- [Production dashboard](#production-dashboard)
+- [Analytics API](#analytics-api)
+- [Upgrading an existing installation](#upgrading-an-existing-installation)
 - [Authentication and access](#authentication-and-access)
 - [Tests and build checks](#tests-and-build-checks)
 - [Troubleshooting](#troubleshooting)
@@ -28,14 +35,19 @@ The repository currently contains a Django REST backend, an Angular dashboard, a
 ```mermaid
 flowchart LR
     PLC[Siemens S7 PLCs]
-    Collector[Collector runtime]
-    DB[(SQLite / PostgreSQL)]
-    API[Django + DRF]
-    UI[Angular dashboard]
+    Collector[Collector runtime<br/>one thread per station]
+    Snap[(PLC live snapshots<br/>1 row per PLC)]
+    Ledger[(ProductionEvent ledger)]
+    Tables[(production_station_* tables<br/>1 table per station)]
+    API[Django + DRF<br/>analytics endpoints]
+    UI[Angular dashboard<br/>4 s polling]
 
-    PLC <-->|Read-only polling| Collector
-    Collector -->|Persist production events| DB
-    API <--> DB
+    PLC -->|Read-only polling| Collector
+    Collector -->|Every poll: upsert| Snap
+    Collector -->|Each completed cycle,<br/>one transaction| Ledger
+    Collector -->|same event_uuid| Tables
+    API --> Snap
+    API --> Ledger
     UI <-->|REST / session + CSRF| API
 ```
 
@@ -44,6 +56,7 @@ flowchart LR
 - **Collector:** Collector threads are managed by the custom Django `runserver` command when collection is enabled. The collector loads active PLC and tag configuration from the database.
 - **Database:** SQLite is the default local database. PostgreSQL is supported through Django's database configuration.
 - **Configuration:** `config/plc_config.json` is a private bootstrap input. After bootstrap, the database is the runtime source of truth for collector configuration.
+- **Data flow:** every poll updates one live snapshot row per PLC. Every completed idle → processing → PASS/FAIL cycle is stored once in the central `ProductionEvent` ledger and once in the station's own physical table, in the same transaction, keyed by the same `event_uuid`. Polling samples are never stored as production units. The dashboard aggregates the ledger on the backend.
 
 The current collector adapters include `mock` and `siemens_s7`. Modbus TCP is not currently implemented as an active adapter.
 
@@ -66,21 +79,24 @@ Live-PLC-Dashboard/
 ├── backend/
 │   ├── collector/
 │   │   ├── adapters/          # Mock and Siemens S7 adapters
-│   │   ├── services/          # Polling, event detection, persistence, runtime
+│   │   ├── services/          # Polling, event detection + cycle timing, persistence,
+│   │   │                      # live snapshots, runtime
 │   │   └── tests/
 │   ├── core/
-│   │   ├── api/               # Authentication and configuration endpoints
-│   │   ├── management/        # runserver and sync_plc_config commands
+│   │   ├── api/               # Authentication, configuration and dashboard endpoints
+│   │   ├── management/        # runserver, sync_plc_config and sync_station_tables commands
 │   │   ├── migrations/
-│   │   ├── services/          # PLC config and Excel import services
+│   │   ├── services/          # PLC config, Excel import, station tables, time buckets,
+│   │   │                      # production analytics
 │   │   └── tests/
 │   ├── project_config/        # Django settings, ASGI, URL configuration
 │   ├── manage.py
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/app/
-│   │   ├── pages/             # Login, overview, configuration
-│   │   └── services/
+│   │   ├── pages/             # Login, overview (dashboard + SVG charts), configuration
+│   │   └── services/          # Auth, configuration and dashboard API clients
+│   ├── src/testing/           # Shared test fixtures
 │   ├── package.json
 │   └── angular.json
 ├── config/
@@ -108,14 +124,14 @@ Live-PLC-Dashboard/
 ```powershell
 git clone https://github.com/avviiiral/Live-PLC-Dashboard.git
 cd Live-PLC-Dashboard
-git switch feature/json-driven-iiot-architecture
+git switch main
 ```
 
 If you already have the repository cloned, update the branch:
 
 ```powershell
-git switch feature/json-driven-iiot-architecture
-git pull origin feature/json-driven-iiot-architecture
+git switch main
+git pull origin main
 ```
 
 ### 2. Create the root environment file
@@ -159,9 +175,12 @@ pip install -r backend\requirements.txt
 
 cd backend
 python manage.py migrate
+python manage.py sync_station_tables
 python manage.py createsuperuser
 python manage.py check
 ```
+
+`sync_station_tables` creates the per-station production tables for stations that already exist. New stations get their table automatically; running the command again is harmless.
 
 If PowerShell blocks virtual-environment activation, use the appropriate execution policy for your machine or invoke the environment's Python directly at `.venv\Scripts\python.exe`.
 
@@ -207,6 +226,11 @@ The backend loads the root-level `.env` file. The committed `.env.example` docum
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | PostgreSQL connection settings | Local PostgreSQL values |
 | `COLLECTION_ENABLED` | Start collector threads with custom runserver | `false` by default |
 | `PLC_MODE` | Adapter mode: `mock` or `siemens` | `mock` |
+| `PRODUCTION_REPORTING_TIMEZONE` | IANA timezone for production dates and hour buckets | `Asia/Kolkata` |
+| `LIVE_SNAPSHOT_STALE_SECONDS` | Minimum age (seconds) after which a PLC reading counts as stale; the effective threshold is the larger of this and 3 × the station polling interval | `15` |
+| `DASHBOARD_MAX_RANGE_DAYS` | Longest date range accepted by the analytics endpoints | `31` |
+| `CYCLE_TIME_MAX_POLL_GAP_FACTOR` | A cycle time is discarded (stored as NULL) if two reads during the cycle are further apart than this multiple of the polling interval | `5` |
+| `SQLITE_WAL` | Optional: enable SQLite WAL journal mode so dashboard reads do not wait for collector writes | `false` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated frontend origins | Local port 4200 |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated trusted frontend origins | Local port 4200 |
 
@@ -308,19 +332,108 @@ The event detector supports station-configured trigger values, re-arm behavior, 
 
 ## Database and data model
 
-The current implementation uses normalized relational entities rather than creating a physical database table for every station:
+Django-managed tables:
 
-- Plant
-- ProductionLine
-- Station
-- PLCDevice
-- PLCTag
-- ProductionEvent
-- Role and UserProfile
+| Model | Purpose |
+|---|---|
+| `Plant`, `ProductionLine`, `Station` | Hierarchy. `Station.ideal_cycle_time_seconds` (nullable, > 0) is configured per station. |
+| `PLCDevice`, `PLCTag` | Active and historical PLC/tag configuration (rows are deactivated, never deleted). |
+| `ProductionEvent` | Central ledger of every completed cycle across all plants: result, `occurred_at`, `cycle_start_at`, `cycle_time_seconds`, `production_date`, `hour_bucket_start`, `hour_bucket_end`, tag values (JSON). Indexed on `occurred_at`, `hour_bucket_start`, (plant/line/station/plc/result, `occurred_at`); `event_uuid` is unique. |
+| `StationDataTable` | Registry: station → physical table name (never changes once created). |
+| `StationDataColumn` | Registry: (PLC, tag, data type) → physical column, with `is_active`. |
+| `PLCLiveSnapshot` | One row per PLC with the latest values and connection state. |
+| `Role`, `UserProfile` | Roles and line assignments (application-level authorization still to be completed). |
 
-Production events reference their plant, line, station, and PLC. Tag values are stored with the event as structured JSON. This keeps the database schema manageable as stations and PLCs are added. A station-oriented reporting view can present tag values in a spreadsheet-like layout without creating a separate SQL table for each station.
+Physical, service-managed tables: one `production_station_*` table per station (next section).
 
-SQLite is suitable for local development. PostgreSQL is available for deployments requiring a server database. Database backups and retention policies must be established for production use.
+SQLite is suitable for local development. PostgreSQL is available for deployments requiring a server database. Both are covered by the automated tests. Database backups and retention policies must be established for production use.
+
+## Station production tables
+
+Every station has its own physical table holding one row per completed production cycle at that station.
+
+**Naming.** `production_station_<plant_id>_<line_id>_<station_id>_s<station pk>`, built from the stable hierarchy identifiers, lower-cased, with every run of characters other than `a-z0-9` replaced by `_`, and cut to PostgreSQL's 63-character identifier limit. The `_s<pk>` suffix keeps names unique even when two sanitized names collide. Example: plant BGLIIN, line 20 Amp Manual, station Middle Testing (database id 1) → `production_station_bgliin_20_amp_manual_middle_testing_s1`. The name is recorded in `StationDataTable` the first time and is not changed if the station is renamed. The exact name is shown to superusers on the PLC configuration page and in the station dashboard.
+
+**Columns.** Common columns: `id`, `event_uuid` (unique), `occurred_at`, `production_date`, `hour_bucket_start`, `hour_bucket_end`, `plc_id`, `production_result`, `cycle_start_at`, `cycle_time_seconds`, `received_at`, `tag_values_json`; indexes on `occurred_at`, `hour_bucket_start` and `production_result`. Then one nullable typed column per configured tag of that station only, named `<plc_id>__<tag_name>` (for example `plc_01__coil_short_mw3008`), so identical tag names on several PLCs never clash. `int16` tags become `SMALLINT` columns. A row carries values in the columns of the PLC that produced it; `tag_values_json` always keeps the complete reading.
+
+**Lifecycle.** Tables are created and extended by `core/services/station_tables.py` through Django's schema editor (identifiers are validated and quoted for the active backend; no user text is interpolated into SQL). This happens automatically when:
+
+- a station is created through the configuration API,
+- a station's PLC workbook is imported (inside the same transaction as the configuration change),
+- `sync_plc_config` bootstraps stations from JSON,
+- the collector starts,
+- an event is persisted (a no-op when nothing changed),
+- you run `python manage.py sync_station_tables` (`--station-id`, `--include-inactive`, `--backfill`).
+
+The synchronization is idempotent and additive only: it never drops a table or a column. Tags removed from the configuration keep their column (marked inactive in `StationDataColumn`) with all history; a tag that comes back reuses its old column; new tags add new nullable columns. Deactivating a station never removes its table. Concurrent synchronizations are serialized with a row lock on the station (PostgreSQL) or SQLite's write lock.
+
+## Live PLC snapshots
+
+On every poll (the station's `polling_interval_ms`) the collector upserts one `PLCLiveSnapshot` row per PLC with the latest tag values, the last successful read time, the last attempt time, the connection status (`CONNECTED`, `ERROR`, `DISCONNECTED`, `UNKNOWN`) and the last error. It is a single `INSERT … ON CONFLICT (plc) DO UPDATE` per station per poll, so the table never grows beyond one row per PLC. Each PLC is read and recorded independently; a failing PLC keeps its last known values with status `ERROR`. When the collector stops, its PLCs are marked `DISCONNECTED`. `PLCDevice.connection_status` is updated only when a PLC's status changes.
+
+The API reports a `CONNECTED` snapshot as `STALE` once its last successful read is older than max(`LIVE_SNAPSHOT_STALE_SECONDS`, 3 × polling interval), so a stopped collector is never shown as live.
+
+## Hourly production data
+
+Each event stores `production_date`, `hour_bucket_start` and `hour_bucket_end`, computed from `occurred_at` in `PRODUCTION_REPORTING_TIMEZONE` (default `Asia/Kolkata`). Timestamps are stored timezone-aware (UTC in the database). Buckets are half-open intervals `[hour_bucket_start, hour_bucket_end)`: an event at 10:59:59.999 belongs to 10:00–11:00, one at 11:00:00 to 11:00–12:00, and 00:00:00 starts the new production date. A date filter covers local midnight to the next local midnight. Hourly totals are aggregated on demand from the individual events, which are never discarded. Events stored before this change are back-filled with their buckets by migration `0004`. If you change the reporting timezone later, buckets of existing events keep the timezone that was active when they were written.
+
+## Cycle time
+
+The event detector already requires idle → processing → PASS/FAIL per PLC. It now also records:
+
+- **Processing start:** the first poll that observes the processing value after idle (`cycle_start_at`, wall clock).
+- **Completion:** the poll that observes the PASS/FAIL value (`occurred_at`).
+- **Cycle time:** the difference between the two observations on the monotonic clock (`time.monotonic()`), so system-clock changes cannot distort it.
+
+The measurement resolution is one polling interval. `cycle_time_seconds` is stored as NULL, never estimated, when the processing start was not observed, a read failed or the PLC reconnected during the cycle, or two reads during the cycle were more than `CYCLE_TIME_MAX_POLL_GAP_FACTOR` × the polling interval apart. PASS/FAIL detection itself is unchanged; such cycles are still counted.
+
+No PLC tag is used as a cycle-time source. The sample workbook contains a `Start_Time_MW438` tag, but its meaning and units are not documented, so it is stored like any other measurement and not interpreted.
+
+### Ideal cycle time
+
+`Station.ideal_cycle_time_seconds` is the expected time for one unit on one PLC of the station, from processing start to result. It is empty until a superuser sets it on the **PLC Configuration** page (select a station, then *Production analytics*) or through `PATCH /api/v1/config/stations/<id>/` with `{"ideal_cycle_time_seconds": 12.5}` (`null` clears it). It is never defaulted. When it is set, the station dashboard shows the ideal next to the measured average and a theoretical capacity of 3600 / ideal units per hour per PLC (× active PLCs for the station, assuming its PLCs run cycles in parallel). Without it the dashboard says that the ideal is not configured. The dashboard does not compute OEE or efficiency, because availability and planned production time are not recorded.
+
+## Production dashboard
+
+The **Overview** page shows all plants by default. Filters (one row, above everything they scope):
+
+1. **Plant** → populates **Production line** → populates **Station**. Changing a filter clears the selections below it. The breadcrumb under the title and the station names in *Station comparison* also navigate the hierarchy.
+2. **Production date** (defaults to today in the reporting timezone; **Today** returns to the live day).
+
+Every view shows units produced, PASS, FAIL, PASS rate, average measured cycle time and connected/total PLCs. The all-plants, plant and line views add asset counts, PLC connectivity by status and a station comparison of output, PASS rate and average cycle time against each station's own ideal. The station view adds the ideal cycle time and theoretical capacity, station details, each PLC's live status, last successful read and latest tag values, and output by PLC.
+
+Charts (custom SVG, no extra dependency; each has a hover/keyboard readout and a table view):
+
+- **Hourly production:** PASS and FAIL columns per hour.
+- **Cycle time:** measured hourly average; at station level against the configured ideal (dashed). Hours without measurements leave gaps.
+- **PASS / FAIL split:** overall share plus a split per plant, line, station or PLC.
+- **Station comparison** (or output by PLC on the station view).
+
+The page polls every 4 seconds while visible. A new refresh never starts while the previous one is outstanding, changing filters cancels the outstanding refresh, and requests time out after 15 seconds. The header shows the last successful refresh. After 12 seconds without one the page says updates are paused and keeps the last figures on screen. Empty periods show an explanation instead of empty charts. Signing in is required; PLC IP addresses, tag memory addresses and table names are shown to superusers only.
+
+## Analytics API
+
+All endpoints are `GET`, require an authenticated session (or HTTP Basic, as for the rest of the API) and accept the scope parameters `plant_id`, `line_id` or `station_id` (database ids; the most specific one wins and they must belong together) plus `date_from` / `date_to` (`YYYY-MM-DD`, local reporting dates, default today, at most `DASHBOARD_MAX_RANGE_DAYS`). Invalid parameters return 400; unknown ids return 404.
+
+| Endpoint | Returns |
+|---|---|
+| `/api/v1/dashboard/hierarchy/` | Active plants → lines → stations with ideal cycle time and PLC counts; reporting timezone and today's date |
+| `/api/v1/dashboard/summary/` | Totals, PASS/FAIL, PASS rate, cycle-time average/min/max, ideal and capacity (station scope), asset counts, PLC connectivity by status, collector status, breakdown by the next level, per-station performance |
+| `/api/v1/dashboard/hourly/` | Every hour bucket of the period (zero-filled) with totals, PASS/FAIL and average cycle time |
+| `/api/v1/dashboard/station-live/` | Active PLCs in scope with effective status (including `STALE`), last read times, last error and latest tag values |
+| `/api/v1/dashboard/recent-events/` | Latest events in scope and period; `limit` 1–100 (default 20); tag values at station scope |
+
+Ideal cycle time: `GET`/`PATCH /api/v1/config/stations/<id>/` (superuser, CSRF token required for session requests). `GET /api/v1/config/stations/?line_id=` and `POST /api/v1/config/stations/` also return and accept `ideal_cycle_time_seconds`.
+
+## Upgrading an existing installation
+
+```powershell
+cd backend
+python manage.py migrate
+python manage.py sync_station_tables --backfill
+```
+
+`migrate` adds the new columns and models and back-fills hour buckets for existing `ProductionEvent` rows (their cycle time stays empty because it was never measured). `sync_station_tables --backfill` creates each station's table and copies the existing ledger events into it; it skips events that are already there, so it can be re-run.
 
 ## Authentication and access
 
@@ -337,18 +450,39 @@ Run backend tests from the `backend` directory:
 
 ```powershell
 python manage.py check
+python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
+
+The tests use SQLite by default. To run them against PostgreSQL, set `DB_ENGINE=postgresql` and the `DB_*` variables in `.env` (the database user needs permission to create the test database).
 
 Run frontend checks from the `frontend` directory:
 
 ```powershell
 npm install
-npm test
+npm test -- --watch=false
 npm run build
 ```
 
-The backend test suite covers API behavior, PLC Excel validation/replacement, collector event detection, persistence/retry behavior, adapters, and runtime controls. A passing automated test suite does not replace hardware-in-the-loop testing or production security review.
+The backend suite covers API behavior, PLC Excel validation/replacement, collector event detection, cycle timing, dual persistence and duplicate prevention, station table creation/extension, live snapshots, hour buckets including midnight and hour boundaries, plant/line/station aggregation, date filtering, and API authorization. The frontend suite covers hierarchy loading, cascading filters, API integration, chart rendering, polling, empty states and error handling. A passing automated test suite does not replace hardware-in-the-loop testing or production security review.
+
+### Mock PLC testing
+
+1. Set `COLLECTION_ENABLED=true` and `PLC_MODE=mock` in `.env`, then start `python manage.py runserver 127.0.0.1:8000`.
+2. Open the dashboard and select a station. Each PLC should show **Connected** with values updating every poll and a recent *Last successful read*.
+3. Stop Django: after 12 seconds the dashboard says live updates are paused and keeps the last figures on screen.
+4. Start Django again with `COLLECTION_ENABLED=false`: the PLCs show **Disconnected** (the collector marked them on shutdown), and PLCs whose last reading is older than the stale threshold show **No recent reading**.
+
+The mock adapter holds every tag at 0 and does not simulate production, so no production events appear in mock mode. The full idle → processing → PASS/FAIL path, cycle timing and both persistence targets are exercised by the automated tests (`collector/tests/test_live_snapshots.py`, `test_cycle_time.py`, `test_event_persistence.py`).
+
+### Siemens PLC testing
+
+Only after the station, addresses, trigger tag and network access have been reviewed:
+
+1. Set `PLC_MODE=siemens` and `COLLECTION_ENABLED=true`, start Django and watch the log for `Starting collector for station …`.
+2. Confirm on the station dashboard that each PLC is **Connected** and that the latest values match the PLC (for example in TIA Portal watch tables).
+3. Run one real unit: the result tag must go 0 → 3 → 1 or 2. A new row should appear under *Recent production* with a cycle time close to the observed processing time, the hour chart should increase, and the station's `production_station_*` table should contain the row.
+4. Disconnect one PLC's network cable: only that PLC should change to **Connection error**; reconnecting should restore it after the reconnect interval.
 
 ## Troubleshooting
 
@@ -398,7 +532,7 @@ Ensure the workbook has a worksheet named `PLC_Tags` and includes all ten requir
 ## Repository
 
 - **Repository:** https://github.com/avviiiral/Live-PLC-Dashboard
-- **Active development branch:** `feature/json-driven-iiot-architecture`
+- **Default branch:** `main`
 
 ---
 
