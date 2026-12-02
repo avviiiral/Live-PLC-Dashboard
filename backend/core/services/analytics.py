@@ -236,7 +236,7 @@ def _failure_reasons(tag_values: dict | None) -> list[dict]:
             continue
         normalized = re.sub(r"[^a-z0-9]", "", str(raw_name).lower())
         for code, label in FAILURE_TESTS:
-            if normalized.startswith(code):
+            if normalized.startswith(code.replace("_", "")):
                 reasons[code] = {"code": code, "name": label}
                 break
     return list(reasons.values())
