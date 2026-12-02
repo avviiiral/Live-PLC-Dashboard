@@ -86,13 +86,15 @@ class PlantListView(SuperuserAPIView):
         ])
 
     def post(self, request):
-        plant_id = str(request.data.get("plant_id", "")).strip()
         name = str(request.data.get("name", "")).strip()
-        if not plant_id or not name:
-            return Response({"detail": "plant_id and name are required."}, status=400)
-        if Plant.objects.filter(plant_id__iexact=plant_id).exists():
-            return Response({"detail": "A Plant ID with this value already exists."}, status=400)
-        item = Plant.objects.create(plant_id=plant_id, name=name)
+        if not name:
+            return Response({"detail": "name is required."}, status=400)
+        if Plant.objects.filter(name__iexact=name).exists():
+            return Response({"detail": "A Plant with this name already exists."}, status=400)
+        try:
+            item = Plant.objects.create(name=name)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
         return Response({"id": item.pk, "plant_id": item.plant_id, "name": item.name}, status=201)
 
 
@@ -110,17 +112,19 @@ class LineListView(SuperuserAPIView):
 
     def post(self, request):
         plant_id = request.data.get("plant_id")
-        line_id = str(request.data.get("line_id", "")).strip()
         name = str(request.data.get("name", "")).strip()
-        if not plant_id or not line_id or not name:
-            return Response({"detail": "plant_id, line_id and name are required."}, status=400)
+        if not plant_id or not name:
+            return Response({"detail": "plant_id and name are required."}, status=400)
         try:
             plant = Plant.objects.get(pk=plant_id, is_active=True)
         except (Plant.DoesNotExist, ValueError, TypeError):
             return Response({"detail": "Selected Plant does not exist or is inactive."}, status=404)
-        if ProductionLine.objects.filter(plant=plant, line_id__iexact=line_id).exists():
-            return Response({"detail": "This Line ID already exists in the selected Plant."}, status=400)
-        item = ProductionLine.objects.create(plant=plant, line_id=line_id, name=name)
+        if ProductionLine.objects.filter(plant=plant, name__iexact=name).exists():
+            return Response({"detail": "A Line with this name already exists in the selected Plant."}, status=400)
+        try:
+            item = ProductionLine.objects.create(plant=plant, name=name)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
         return Response({"id": item.pk, "line_id": item.line_id, "name": item.name}, status=201)
 
 
@@ -140,25 +144,27 @@ class StationListView(SuperuserAPIView):
 
     def post(self, request):
         line_id = request.data.get("line_id")
-        station_id = str(request.data.get("station_id", "")).strip()
         name = str(request.data.get("name", "")).strip()
-        if not line_id or not station_id or not name:
-            return Response({"detail": "line_id, station_id and name are required."}, status=400)
+        if not line_id or not name:
+            return Response({"detail": "line_id and name are required."}, status=400)
         try:
             line = ProductionLine.objects.get(pk=line_id, plant__is_active=True, is_active=True)
         except (ProductionLine.DoesNotExist, ValueError, TypeError):
             return Response({"detail": "Selected Line does not exist or is inactive."}, status=404)
-        if Station.objects.filter(production_line=line, station_id__iexact=station_id).exists():
-            return Response({"detail": "This Station ID already exists in the selected Line."}, status=400)
-        item = Station.objects.create(
-            production_line=line, station_id=station_id, name=name,
+        if Station.objects.filter(production_line=line, name__iexact=name).exists():
+            return Response({"detail": "A Station with this name already exists in the selected Line."}, status=400)
+        try:
+            item = Station.objects.create(
+            production_line=line, name=name,
             event_detection_config={
                 "trigger_tag": "Result_MW3112", "active_values": [1, 2],
                 "rearm_value": 0, "processing_value": 3,
                 "result_mapping": {"1": "PASS", "2": "FAIL"},
                 "require_processing": True,
-            },
-        )
+                },
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
         return Response({
             "id": item.pk, "station_id": item.station_id, "name": item.name,
             "polling_interval_ms": item.polling_interval_ms,

@@ -29,9 +29,9 @@ export class ConfigurationService {
   plants() { return firstValueFrom(this.http.get<PlantOption[]>(`${apiBase()}/config/plants/`, { withCredentials: true })); }
   lines(plantId: number) { return firstValueFrom(this.http.get<LineOption[]>(`${apiBase()}/config/lines/`, { params: { plant_id: plantId }, withCredentials: true })); }
   stations(lineId: number) { return firstValueFrom(this.http.get<StationOption[]>(`${apiBase()}/config/stations/`, { params: { line_id: lineId }, withCredentials: true })); }
-  createPlant(plant_id: string, name: string) { return firstValueFrom(this.http.post<PlantOption>(`${apiBase()}/config/plants/`, { plant_id: plant_id.trim(), name: name.trim() }, { withCredentials: true })); }
-  createLine(plant_id: number, line_id: string, name: string) { return firstValueFrom(this.http.post<LineOption>(`${apiBase()}/config/lines/`, { plant_id, line_id: line_id.trim(), name: name.trim() }, { withCredentials: true })); }
-  createStation(line_id: number, station_id: string, name: string) { return firstValueFrom(this.http.post<StationOption>(`${apiBase()}/config/stations/`, { line_id, station_id: station_id.trim(), name: name.trim() }, { withCredentials: true })); }
+  createPlant(name: string) { return firstValueFrom(this.http.post<PlantOption>(`${apiBase()}/config/plants/`, { name: name.trim() }, { withCredentials: true })); }
+  createLine(plant_id: number, name: string) { return firstValueFrom(this.http.post<LineOption>(`${apiBase()}/config/lines/`, { plant_id, name: name.trim() }, { withCredentials: true })); }
+  createStation(line_id: number, name: string) { return firstValueFrom(this.http.post<StationOption>(`${apiBase()}/config/stations/`, { line_id, name: name.trim() }, { withCredentials: true })); }
   plcs(stationId: number) { return firstValueFrom(this.http.get<PLCPreview[]>(`${apiBase()}/config/stations/${stationId}/plcs/`, { withCredentials: true })); }
   preview(stationId: number, file: File) { const body = new FormData(); body.set('station_id', String(stationId)); body.set('file', file); return firstValueFrom(this.http.post<ImportPreview>(`${apiBase()}/config/plc-import/preview/`, body, { withCredentials: true })); }
   confirm(stationId: number, file: File) { const body = new FormData(); body.set('station_id', String(stationId)); body.set('file', file); return firstValueFrom(this.http.post<ImportResult>(`${apiBase()}/config/plc-import/confirm/`, body, { withCredentials: true })); }

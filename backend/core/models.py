@@ -4,6 +4,18 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
+import re
+import unicodedata
+
+
+def slug_id(value: str) -> str:
+    """Generate a readable, stable identifier from an entity name."""
+    normalized = unicodedata.normalize("NFKD", value)
+    ascii_value = normalized.encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^A-Z0-9]+", "-", ascii_value.upper()).strip("-")
+    if not slug:
+        raise ValueError("Name must contain at least one letter or number.")
+    return slug[:64].rstrip("-")
 
 
 class Plant(models.Model):
@@ -15,6 +27,14 @@ class Plant(models.Model):
 
     class Meta:
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(models.functions.Lower("name"), name="unique_plant_name_ci")
+        ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.plant_id:
+            self.plant_id = slug_id(self.name)
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
@@ -31,8 +51,14 @@ class ProductionLine(models.Model):
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(fields=["plant", "line_id"], name="unique_line_per_plant")
+            models.UniqueConstraint(fields=["plant", "line_id"], name="unique_line_per_plant"),
+            models.UniqueConstraint("plant", models.functions.Lower("name"), name="unique_line_name_ci_per_plant"),
         ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.line_id:
+            self.line_id = slug_id(self.name)
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.plant.name} / {self.name}"
@@ -52,8 +78,14 @@ class Station(models.Model):
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(fields=["production_line", "station_id"], name="unique_station_per_line")
+            models.UniqueConstraint(fields=["production_line", "station_id"], name="unique_station_per_line"),
+            models.UniqueConstraint("production_line", models.functions.Lower("name"), name="unique_station_name_ci_per_line"),
         ]
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.station_id:
+            self.station_id = slug_id(self.name)
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.production_line.name} / {self.name}"

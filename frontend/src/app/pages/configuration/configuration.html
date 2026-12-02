@@ -44,16 +44,16 @@
       <form class="create-form" (ngSubmit)="createSelected()">
         <strong>Add {{ createType() }}</strong>
         @if (createType() === 'plant') {
-          <label>Plant ID<input name="plantId" [(ngModel)]="draftPlantId" required maxlength="64"></label>
           <label>Plant name<input name="plantName" [(ngModel)]="draftName" required maxlength="150"></label>
+          <small class="id-help">Plant ID is generated automatically from the name.</small>
         }
         @if (createType() === 'line') {
-          <label>Line ID<input name="lineId" [(ngModel)]="draftLineId" required maxlength="64"></label>
           <label>Line name<input name="lineName" [(ngModel)]="draftName" required maxlength="150"></label>
+          <small class="id-help">Line ID is generated automatically from the name.</small>
         }
         @if (createType() === 'station') {
-          <label>Station ID<input name="stationId" [(ngModel)]="draftStationId" required maxlength="64"></label>
           <label>Station name<input name="stationName" [(ngModel)]="draftName" required maxlength="150"></label>
+          <small class="id-help">Station ID is generated automatically from the name.</small>
         }
         <div class="form-actions">
           <button class="primary" type="submit" [disabled]="busy()">Create</button>

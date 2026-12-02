@@ -52,3 +52,5 @@ select:disabled { background:#f5f6f4; color:#a1aaa2; }
 .create-form > strong { grid-column:1/-1; font-size:12px; text-transform:capitalize; }
 .form-actions { display:flex; gap:8px; align-items:end; }
 @media(max-width:540px) { .create-form { grid-template-columns:1fr; } .create-form > strong { grid-column:auto; } .form-actions { flex-wrap:wrap; } }
+
+.id-help { grid-column:1/-1; color:#7c897d; font-size:10px; margin-top:-5px; }

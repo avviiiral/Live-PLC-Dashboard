@@ -33,16 +33,10 @@ export class ConfigurationPage implements OnInit {
   readonly busy = signal(false);
   readonly apiError = signal('');
   readonly createType = signal<'plant' | 'line' | 'station' | null>(null);
-  draftPlantId = '';
-  draftLineId = '';
-  draftStationId = '';
   draftName = '';
 
   showCreate(type: 'plant' | 'line' | 'station') {
     this.createType.set(type);
-    this.draftPlantId = '';
-    this.draftLineId = '';
-    this.draftStationId = '';
     this.draftName = '';
   }
 
@@ -55,8 +49,7 @@ export class ConfigurationPage implements OnInit {
     this.errors.set([]);
     try {
       if (type === 'plant') {
-        if (!this.draftPlantId.trim()) return;
-        const created = await this.api.createPlant(this.draftPlantId, this.draftName);
+        const created = await this.api.createPlant(this.draftName);
         this.plants.set(await this.api.plants());
         this.selectedPlant.set(created.id);
         this.lines.set([]);
@@ -65,16 +58,16 @@ export class ConfigurationPage implements OnInit {
         this.selectedStation.set(null);
       } else if (type === 'line') {
         const plantId = this.selectedPlant();
-        if (!plantId || !this.draftLineId.trim()) return;
-        const created = await this.api.createLine(plantId, this.draftLineId, this.draftName);
+        if (!plantId) return;
+        const created = await this.api.createLine(plantId, this.draftName);
         this.lines.set(await this.api.lines(plantId));
         this.selectedLine.set(created.id);
         this.stations.set([]);
         this.selectedStation.set(null);
       } else {
         const lineId = this.selectedLine();
-        if (!lineId || !this.draftStationId.trim()) return;
-        const created = await this.api.createStation(lineId, this.draftStationId, this.draftName);
+        if (!lineId) return;
+        const created = await this.api.createStation(lineId, this.draftName);
         this.stations.set(await this.api.stations(lineId));
         this.selectedStation.set(created.id);
         this.currentPlcs.set([]);
