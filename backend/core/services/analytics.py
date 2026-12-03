@@ -477,10 +477,24 @@ def hourly(scope: Scope, period: Period) -> dict:
             **_production(rows.get(start)),
         })
     ideal = scope.station.ideal_cycle_time_seconds if scope.station else None
+    target_stations = (
+        Station.objects.filter(
+            scope.station_filter(), is_active=True,
+            production_line__is_active=True, production_line__plant__is_active=True,
+        )
+        .annotate(active_plc_count=Count("plcs", filter=Q(plcs__is_active=True)))
+        .values_list("ideal_cycle_time_seconds", "active_plc_count")
+    )
+    target_units_per_hour = sum(
+        3600 / float(cycle_time) * plc_count
+        for cycle_time, plc_count in target_stations
+        if cycle_time is not None and cycle_time > 0 and plc_count > 0
+    )
     return {
         "scope": scope.describe(),
         "period": period.describe(),
         "ideal_cycle_time_seconds": _ideal(ideal),
+        "target_units_per_hour": round(target_units_per_hour, 2) if target_units_per_hour > 0 else None,
         "mixed_stations": scope.station is None,
         "buckets": buckets,
         "generated_at": now.isoformat(),
