@@ -192,6 +192,7 @@ class DashboardAPITests(TestCase):
         self.assertTrue(by_label["13:00"]["is_future"])
         self.assertEqual(sum(bucket["total"] for bucket in buckets), 4)
         self.assertEqual(data["ideal_cycle_time_seconds"], 12.0)
+        self.assertEqual(data["target_units_per_hour"], 600.0)
         self.assertFalse(data["mixed_stations"])
 
     def test_hourly_midnight_edges(self):
@@ -206,6 +207,8 @@ class DashboardAPITests(TestCase):
         self.assertEqual(sum(bucket["total"] for bucket in plant["buckets"]), 7)
         self.assertTrue(plant["mixed_stations"])
         self.assertIsNone(plant["ideal_cycle_time_seconds"])
+        self.assertGreater(line["target_units_per_hour"], 0)
+        self.assertGreater(plant["target_units_per_hour"], 0)
 
     # Scope validation ------------------------------------------------------
 
