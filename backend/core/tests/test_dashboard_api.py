@@ -152,7 +152,7 @@ class DashboardAPITests(TestCase):
         self.assertEqual((data["production"]["min_cycle_time_seconds"], data["production"]["max_cycle_time_seconds"]), (12.0, 14.0))
         self.assertEqual(data["ideal"]["ideal_cycle_time_seconds"], 12.0)
         self.assertTrue(data["ideal"]["configured"])
-        self.assertEqual(data["ideal"]["capacity"], {"per_plc_per_hour": 300.0, "per_hour": 600.0})
+        self.assertEqual(data["ideal"]["capacity"], {"per_hour": 300.0})
         self.assertEqual(data["breakdown"]["level"], "plc")
         self.assertEqual({item["code"]: item["total"] for item in data["breakdown"]["items"]}, {"PLC_01": 2, "PLC_02": 2})
 
@@ -160,7 +160,7 @@ class DashboardAPITests(TestCase):
         data = self.get("summary", station_id=self.winding.pk)
         self.assertFalse(data["ideal"]["configured"])
         self.assertIsNone(data["ideal"]["ideal_cycle_time_seconds"])
-        self.assertEqual(data["ideal"]["capacity"], {"per_plc_per_hour": None, "per_hour": None})
+        self.assertEqual(data["ideal"]["capacity"], {"per_hour": None})
 
     # Dates and hourly buckets ----------------------------------------------
 
@@ -192,7 +192,7 @@ class DashboardAPITests(TestCase):
         self.assertTrue(by_label["13:00"]["is_future"])
         self.assertEqual(sum(bucket["total"] for bucket in buckets), 4)
         self.assertEqual(data["ideal_cycle_time_seconds"], 12.0)
-        self.assertEqual(data["target_units_per_hour"], 600.0)
+        self.assertEqual(data["target_units_per_hour"], 300.0)
         self.assertFalse(data["mixed_stations"])
 
     def test_hourly_midnight_edges(self):
@@ -207,8 +207,10 @@ class DashboardAPITests(TestCase):
         self.assertEqual(sum(bucket["total"] for bucket in plant["buckets"]), 7)
         self.assertTrue(plant["mixed_stations"])
         self.assertIsNone(plant["ideal_cycle_time_seconds"])
-        self.assertGreater(line["target_units_per_hour"], 0)
-        self.assertGreater(plant["target_units_per_hour"], 0)
+        # Middle Testing has two PLCs but one station-level 12s cycle time:
+        # 300 units/hour. Final Testing contributes 3600 / 9.5 = 378.95.
+        self.assertEqual(line["target_units_per_hour"], 678.95)
+        self.assertEqual(plant["target_units_per_hour"], 678.95)
 
     # Scope validation ------------------------------------------------------
 
