@@ -142,7 +142,7 @@
         <div class="figure">
           <span class="label">Capacity at ideal</span>
           <span class="value">{{ s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—' }}</span>
-          <span class="sub">{{ s.ideal.configured ? count(s.ideal.capacity?.per_plc_per_hour) + '/h per PLC' : 'Set an ideal cycle time' }}</span>
+          <span class="sub">{{ s.ideal.configured ? 'Based on station ideal cycle time' : 'Set an ideal cycle time' }}</span>
         </div>
       }
       <div class="figure">
