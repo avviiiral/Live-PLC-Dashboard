@@ -213,10 +213,9 @@ def _production(row: dict | None) -> dict:
 
 
 
-# Nine configured tests are included, including Diode Test.
+# Eight configured tests are included. Diode Test is intentionally excluded.
 # Names with PLC memory suffixes (e.g. _MW3008) map to the same reason.
 FAILURE_TESTS = (
-    ("diode_test", "Diode Test"),
     ("coil_short", "Coil Short"),
     ("continuity_on", "Continuity ON"),
     ("aging_test", "Aging Test"),
