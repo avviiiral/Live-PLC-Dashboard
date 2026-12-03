@@ -30,6 +30,7 @@ interface HourBar {
       <div class="viz-legend" aria-label="Legend">
         <span><i class="viz-swatch pass"></i>PASS</span>
         <span><i class="viz-swatch fail"></i>FAIL</span>
+        @if (target() !== null && target()! > 0) { <span><i class="viz-swatch target"></i>Target / hour</span> }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
         {{ showTable() ? 'Chart view' : 'Table view' }}
@@ -43,12 +44,12 @@ interface HourBar {
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Total</th><th scope="col">PASS</th><th scope="col">FAIL</th><th scope="col">PASS rate</th><th scope="col">Avg cycle</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">Total</th><th scope="col">PASS</th><th scope="col">FAIL</th><th scope="col">PASS rate</th><th scope="col">Avg cycle</th><th scope="col">Target / hour</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.total">
                 <th scope="row">{{ bucket.label }}</th><td>{{ count(bucket.total) }}</td><td>{{ count(bucket.pass) }}</td>
-                <td>{{ count(bucket.fail) }}</td><td>{{ percent(bucket.pass_rate) }}</td><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td>
+                <td>{{ count(bucket.fail) }}</td><td>{{ percent(bucket.pass_rate) }}</td><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td><td>{{ target() === null ? "—" : count(target()) }}</td>
               </tr>
             }
           </tbody>
@@ -61,6 +62,9 @@ interface HourBar {
           @for (tick of ticks(); track tick.value) {
             <line class="viz-grid" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
             <text class="viz-tick" [attr.x]="margin.left - 8" [attr.y]="tick.y + 3.5" text-anchor="end">{{ tick.label }}</text>
+          }
+          @if (target() !== null && target()! > 0) {
+            <line class="viz-target" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="targetY()" [attr.y2]="targetY()" />
           }
           @for (bar of bars(); track bar.bucket.hour_start) {
             @if (bar.bucket.is_current) {
@@ -83,6 +87,7 @@ interface HourBar {
             <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.pass) }}</strong><span><i class="viz-key pass"></i>PASS</span></div>
             <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.fail) }}</strong><span><i class="viz-key fail"></i>FAIL</span></div>
             <div class="viz-tooltip-row"><strong>{{ seconds(bar.bucket.avg_cycle_time_seconds) }}</strong><span>avg cycle</span></div>
+            @if (target() !== null) { <div class="viz-tooltip-row"><strong>{{ count(target()) }}</strong><span>target / hour</span></div> }
           </div>
         }
       </div>
@@ -91,12 +96,14 @@ interface HourBar {
   styles: [`
     :host { display:block; min-width:0; }
     .now-band { fill:#f2f5ef; }
+    .viz-target { stroke:#d28a22; stroke-width:2.5; stroke-dasharray:7 4; vector-effect:non-scaling-stroke; }
     .dim { opacity:.45; }
   `],
 })
 export class HourlyChart {
   readonly buckets = input.required<HourlyBucket[]>();
   readonly emptyMessage = input('PASS and FAIL results appear here as the collector records completed cycles.');
+  readonly target = input<number | null>(null);
 
   protected readonly margin = MARGIN;
   protected readonly height = CHART_HEIGHT;
@@ -108,7 +115,7 @@ export class HourlyChart {
   protected readonly percent = formatPercent;
   protected readonly seconds = formatSeconds;
 
-  protected readonly hasProduction = computed(() => this.buckets().some((bucket) => bucket.total > 0));
+  protected readonly hasProduction = computed(() => this.buckets().some((bucket) => bucket.total > 0) || (this.target() !== null && this.target()! > 0));
   protected readonly plotHeight = computed(() => CHART_HEIGHT - MARGIN.top - MARGIN.bottom);
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
   protected readonly band = computed(() => {
@@ -116,8 +123,9 @@ export class HourlyChart {
     return Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / count);
   });
   private readonly tickValues = computed(() =>
-    niceTicks(Math.max(...this.buckets().map((bucket) => bucket.total), 1), 4, true));
+    niceTicks(Math.max(...this.buckets().map((bucket) => bucket.total), this.target() ?? 0, 1), 4, true));
   private readonly yMax = computed(() => this.tickValues()[this.tickValues().length - 1]);
+  protected readonly targetY = computed(() => this.target() === null ? this.baseline() : this.y(this.target()!));
   protected readonly ticks = computed(() => this.tickValues().map((value) => ({
     value, label: formatTick(value), y: this.y(value),
   })));
