@@ -2,6 +2,7 @@ from django.db import transaction
 
 from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag
 from core.services.plc_config import load_plc_config
+from core.services.station_tables import ensure_station_table
 
 
 def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
@@ -14,6 +15,7 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
     stats = {f"{kind}_{action}": 0 for kind in
              ("plants", "lines", "stations", "plcs", "tags")
              for action in ("created", "updated")}
+    stats["station_tables_synced"] = 0
 
     with transaction.atomic():
         for plant_config in config["plants"]:
@@ -70,6 +72,9 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                                 )
                                 created_tag = True
                             stats[f"tags_{'created' if created_tag else 'updated'}"] += 1
+                    # Rolled back together with everything else on --dry-run.
+                    ensure_station_table(station)
+                    stats["station_tables_synced"] += 1
         if dry_run:
             transaction.set_rollback(True)
     return stats

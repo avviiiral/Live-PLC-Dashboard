@@ -1,184 +1,288 @@
-﻿import { Component } from '@angular/core';
+﻿import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
+import {
+  BehaviorSubject, EMPTY, catchError, distinctUntilChanged, exhaustMap, filter, interval, map, of, switchMap, timeout,
+  timer,
+} from 'rxjs';
+import { AuthService } from '../../services/auth.service';
+import {
+  DashboardFilters, DashboardService, DashboardSnapshot, Hierarchy, LivePlc, PlcStatus,
+} from '../../services/dashboard.service';
+import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
+import { CycleTimeChart } from './charts/cycle-time-chart';
+import { DistributionChart } from './charts/distribution-chart';
+import { HourlyChart } from './charts/hourly-chart';
+import {
+  ALL_FILTERS, findLine, findPlant, findStation, sameFilters, sanitizeFilters, withLine, withPlant, withStation,
+} from './dashboard-state';
+import {
+  formatClock, formatCount, formatDay, formatPercent, formatSeconds, relativeAge,
+} from './format';
+
+export const POLL_INTERVAL_MS = 4000;
+export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
+export const HIERARCHY_REFRESH_MS = 60000;
+export const REQUEST_TIMEOUT_MS = 15000;
+
+type PollResult =
+  | { filters: DashboardFilters; data: DashboardSnapshot; error: null }
+  | { filters: DashboardFilters; data: null; error: unknown };
+
+const STATUS_TEXT: Record<PlcStatus, string> = {
+  CONNECTED: 'Connected',
+  STALE: 'No recent reading',
+  ERROR: 'Connection error',
+  DISCONNECTED: 'Disconnected',
+  UNKNOWN: 'Not polled yet',
+};
+const CHILD_LABEL = { plant: 'Plant', line: 'Line', station: 'Station', plc: 'PLC' } as const;
+
+function isAuthError(error: unknown): boolean {
+  return error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
+}
+
+function pageVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+}
 
 @Component({
   selector: 'app-overview',
   standalone: true,
-  template: `
-    <section class="page-heading">
-      <div>
-        <div class="eyebrow">PLANT MONITORING / BGLIIN</div>
-        <h1>Production Overview</h1>
-        <p class="page-description">
-          Monitor your production infrastructure and station configuration.
-        </p>
-      </div>
-
-      <div class="preview-label">
-        <span></span>
-        PREVIEW DATA
-      </div>
-    </section>
-
-    <section class="context-banner">
-      <div class="context-icon">i</div>
-      <div>
-        <strong>Development environment</strong>
-        <p>
-          The dashboard currently uses configured project information.
-          Live production metrics will appear after API integration.
-        </p>
-      </div>
-    </section>
-
-    <section class="section-block">
-      <div class="section-heading">
-        <div>
-          <h2>Infrastructure summary</h2>
-          <p>Configured assets in the active plant</p>
-        </div>
-        <span class="section-meta">BGLIIN</span>
-      </div>
-
-      <div class="metric-grid">
-
-        <article class="metric-card">
-          <div class="metric-top">
-            <span class="metric-label">Plants</span>
-            <span class="metric-icon plant-icon">⌂</span>
-          </div>
-          <div class="metric-value">01</div>
-          <div class="metric-caption">Configured plant</div>
-        </article>
-
-        <article class="metric-card">
-          <div class="metric-top">
-            <span class="metric-label">Production lines</span>
-            <span class="metric-icon line-icon">▤</span>
-          </div>
-          <div class="metric-value">01</div>
-          <div class="metric-caption">Configured production line</div>
-        </article>
-
-        <article class="metric-card">
-          <div class="metric-top">
-            <span class="metric-label">Stations</span>
-            <span class="metric-icon station-icon">▦</span>
-          </div>
-          <div class="metric-value">01</div>
-          <div class="metric-caption">Configured station</div>
-        </article>
-
-        <article class="metric-card">
-          <div class="metric-top">
-            <span class="metric-label">PLC devices</span>
-            <span class="metric-icon plc-icon">⌘</span>
-          </div>
-          <div class="metric-value">02</div>
-          <div class="metric-caption">Configured PLC devices</div>
-        </article>
-
-      </div>
-    </section>
-
-    <section class="section-block">
-      <div class="section-heading">
-        <div>
-          <h2>Production infrastructure</h2>
-          <p>Plant → Line → Station → PLC devices</p>
-        </div>
-        <button class="text-action">View configuration ↗</button>
-      </div>
-
-      <div class="table-container">
-        <table>
-          <thead>
-            <tr>
-              <th>PRODUCTION LINE</th>
-              <th>STATION</th>
-              <th>PLC DEVICES</th>
-              <th>COLLECTOR MODE</th>
-              <th>DATA SOURCE</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            <tr>
-              <td>
-                <div class="table-primary">20 Amp Manual</div>
-                <div class="table-secondary">20-AMP-MANUAL</div>
-              </td>
-              <td>
-                <div class="table-primary">Middle Testing</div>
-                <div class="table-secondary">MIDDLE-TESTING</div>
-              </td>
-              <td>
-                <span class="device-count">02 devices</span>
-              </td>
-              <td>
-                <span class="mode-badge">
-                  <span></span>
-                  MOCK
-                </span>
-              </td>
-              <td>
-                <span class="source-label">Local simulation</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="bottom-grid">
-
-      <article class="information-card">
-        <div class="card-heading">
-          <div>
-            <h2>PLC configuration</h2>
-            <p>Devices registered for Middle Testing</p>
-          </div>
-          <span class="count-tag">02</span>
-        </div>
-
-        <div class="device-row">
-          <div class="device-symbol">PLC</div>
-          <div class="device-details">
-            <strong>PLC 1 · EtherLink1</strong>
-            <small>Siemens S7 · 192.168.0.1</small>
-          </div>
-          <span class="device-state">SIMULATED</span>
-        </div>
-
-        <div class="device-row">
-          <div class="device-symbol">PLC</div>
-          <div class="device-details">
-            <strong>PLC 2 · EtherLink2</strong>
-            <small>Siemens S7 · 192.168.0.5</small>
-          </div>
-          <span class="device-state">SIMULATED</span>
-        </div>
-      </article>
-
-      <article class="information-card activity-card">
-        <div class="card-heading">
-          <div>
-            <h2>Production activity</h2>
-            <p>Latest production events</p>
-          </div>
-        </div>
-
-        <div class="empty-state">
-          <div class="empty-icon">◷</div>
-          <strong>No production events to display</strong>
-          <p>
-            Production events will appear here when the collector
-            records PASS or FAIL results.
-          </p>
-        </div>
-      </article>
-
-    </section>
-  `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, HourlyChart, CycleTimeChart, DistributionChart, ComparisonChart],
+  templateUrl: './overview.html',
   styleUrl: './overview.scss',
 })
-export class Overview {}
+export class Overview {
+  private readonly api = inject(DashboardService);
+  protected readonly auth = inject(AuthService);
+
+  readonly hierarchy = signal<Hierarchy | null>(null);
+  readonly filters = signal<DashboardFilters>(ALL_FILTERS);
+  readonly snapshot = signal<DashboardSnapshot | null>(null);
+  /** Filters the displayed snapshot was loaded for (differs from `filters` while switching). */
+  readonly snapshotFilters = signal<DashboardFilters | null>(null);
+  readonly lastSuccessAt = signal<number | null>(null);
+  readonly lastFailureAt = signal<number | null>(null);
+  readonly failureMessage = signal('');
+  readonly authRequired = signal(false);
+  readonly now = signal(Date.now());
+  readonly expandedEvent = signal<string | null>(null);
+
+  private readonly filters$ = new BehaviorSubject<DashboardFilters>(ALL_FILTERS);
+
+  protected readonly count = formatCount;
+  protected readonly percent = formatPercent;
+  protected readonly seconds = formatSeconds;
+  protected readonly day = formatDay;
+  protected readonly statusText = STATUS_TEXT;
+  protected readonly pollSeconds = POLL_INTERVAL_MS / 1000;
+
+  readonly timezone = computed(() => this.hierarchy()?.timezone ?? 'Asia/Kolkata');
+  readonly today = computed(() => this.hierarchy()?.today ?? '');
+  readonly plants = computed(() => this.hierarchy()?.plants ?? []);
+  readonly lines = computed(() => findPlant(this.hierarchy(), this.filters().plantId)?.lines ?? []);
+  readonly stations = computed(() => {
+    const { plantId, lineId } = this.filters();
+    return findLine(this.hierarchy(), plantId, lineId)?.stations ?? [];
+  });
+  readonly selectedPlant = computed(() => findPlant(this.hierarchy(), this.filters().plantId));
+  readonly selectedLine = computed(() => findLine(this.hierarchy(), this.filters().plantId, this.filters().lineId));
+  readonly selectedStation = computed(() => {
+    const { plantId, lineId, stationId } = this.filters();
+    return findStation(this.hierarchy(), plantId, lineId, stationId);
+  });
+  readonly level = computed(() => this.snapshot()?.summary.scope.level ?? 'all');
+
+  readonly switching = computed(() => {
+    const loaded = this.snapshotFilters();
+    return loaded !== null && !sameFilters(loaded, this.filters());
+  });
+  /** No successful refresh for three polling intervals (failed, hung or paused requests). */
+  readonly stale = computed(() => {
+    const last = this.lastSuccessAt();
+    return last !== null && this.now() - last > STALE_AFTER_MS;
+  });
+  readonly unreachable = computed(() => this.snapshot() === null && this.lastFailureAt() !== null && !this.authRequired());
+  readonly lastUpdatedText = computed(() => {
+    const last = this.lastSuccessAt();
+    return last === null ? '' : formatClock(new Date(last).toISOString(), this.timezone());
+  });
+
+  readonly failurePieBackground = computed(() => {
+    const reasons = this.summary()?.failure_analysis.reasons ?? [];
+    const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
+    if (!total) return 'conic-gradient(#e8ece7 0% 100%)';
+    const palette = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86'];
+    let cursor = 0;
+    const slices = reasons.filter((reason) => reason.count > 0).map((reason) => {
+      const start = cursor;
+      cursor += (reason.count / total) * 100;
+      return `${palette[reasons.indexOf(reason) % palette.length]} ${start}% ${cursor}%`;
+    });
+    return `conic-gradient(${slices.join(', ')})`;
+  });
+
+  readonly summary = computed(() => this.snapshot()?.summary ?? null);
+  readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
+  readonly live = computed(() => this.snapshot()?.live ?? null);
+  readonly events = computed(() => this.snapshot()?.events.events ?? []);
+  readonly isHistorical = computed(() => {
+    const period = this.summary()?.period;
+    return period ? !period.is_today : this.filters().date !== null;
+  });
+  readonly breakdownLabel = computed(() => CHILD_LABEL[this.summary()?.breakdown.level ?? 'plant']);
+  readonly breakdownNoun = computed(() => {
+    const level = this.summary()?.breakdown.level ?? 'plant';
+    return level === 'plc' ? 'PLC' : level;
+  });
+
+  readonly comparisonRows = computed<ComparisonRow[]>(() => {
+    const summary = this.summary();
+    if (!summary) return [];
+    if (summary.scope.level === 'station') {
+      return summary.breakdown.items.map((item) => ({
+        id: item.id, name: item.name, context: item.code, total: item.total,
+        pass_rate: item.pass_rate, avg_cycle_time_seconds: item.avg_cycle_time_seconds, selectable: false,
+      }));
+    }
+    const showContext = summary.scope.level !== 'line';
+    return summary.stations.map((station) => ({
+      id: station.id, name: station.name, total: station.total, pass_rate: station.pass_rate, selectable: true,
+      avg_cycle_time_seconds: station.avg_cycle_time_seconds,
+      ideal_cycle_time_seconds: station.ideal_cycle_time_seconds,
+      context: showContext ? `${station.plant.name} / ${station.line.name}` : undefined,
+    }));
+  });
+
+  readonly statusRows = computed(() => {
+    const byStatus = this.summary()?.connectivity.by_status ?? {};
+    return (Object.keys(STATUS_TEXT) as PlcStatus[]).map((status) => ({
+      status, label: STATUS_TEXT[status], count: byStatus[status] ?? 0,
+    }));
+  });
+
+  constructor() {
+    timer(0, HIERARCHY_REFRESH_MS).pipe(
+      switchMap(() => this.api.hierarchy().pipe(catchError((error) => {
+        this.recordFailure(error);
+        return EMPTY;
+      }))),
+      takeUntilDestroyed(),
+    ).subscribe((hierarchy) => {
+      this.hierarchy.set(hierarchy);
+      const sanitized = sanitizeFilters(hierarchy, this.filters());
+      if (!sameFilters(sanitized, this.filters())) this.applyFilters(sanitized);
+    });
+
+    // One request set at a time: exhaustMap drops ticks while a refresh is in
+    // flight, switchMap cancels it when the filters change.
+    this.filters$.pipe(
+      distinctUntilChanged(sameFilters),
+      switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
+        filter((tick) => tick === 0 || pageVisible()),
+        exhaustMap(() => this.api.snapshot(filters).pipe(
+          timeout(REQUEST_TIMEOUT_MS),
+          map((data): PollResult => ({ filters, data, error: null })),
+          catchError((error) => of<PollResult>({ filters, data: null, error })),
+        )),
+      )),
+      takeUntilDestroyed(),
+    ).subscribe((result) => this.onResult(result));
+
+    interval(1000).pipe(takeUntilDestroyed()).subscribe(() => this.now.set(Date.now()));
+  }
+
+  private onResult(result: PollResult): void {
+    if (result.error === null) {
+      this.snapshot.set(result.data);
+      this.snapshotFilters.set(result.filters);
+      this.lastSuccessAt.set(Date.now());
+      this.lastFailureAt.set(null);
+      this.failureMessage.set('');
+      this.authRequired.set(false);
+      return;
+    }
+    this.recordFailure(result.error);
+  }
+
+  private recordFailure(error: unknown): void {
+    this.lastFailureAt.set(Date.now());
+    if (isAuthError(error)) {
+      this.authRequired.set(true);
+      this.snapshot.set(null);
+      this.snapshotFilters.set(null);
+      return;
+    }
+    const status = error instanceof HttpErrorResponse ? error.status : 0;
+    const detail = error instanceof HttpErrorResponse ? error.error?.detail : null;
+    this.failureMessage.set(
+      status === 0
+        ? 'The backend did not respond. Check that Django is running on port 8000.'
+        : detail ?? `The backend returned an error (HTTP ${status}).`,
+    );
+    if (error instanceof HttpErrorResponse && error.status === 404) {
+      // The selected plant, line or station was removed: fall back to all plants.
+      this.applyFilters({ ...ALL_FILTERS, date: this.filters().date });
+    }
+  }
+
+  private applyFilters(next: DashboardFilters): void {
+    this.filters.set(next);
+    this.expandedEvent.set(null);
+    this.filters$.next(next);
+  }
+
+  private idOrNull(value: string): number | null {
+    const id = Number(value);
+    return value && Number.isInteger(id) && id > 0 ? id : null;
+  }
+
+  selectPlant(value: string): void { this.applyFilters(withPlant(this.filters(), this.idOrNull(value))); }
+  selectLine(value: string): void { this.applyFilters(withLine(this.filters(), this.idOrNull(value))); }
+  selectStation(value: string): void { this.applyFilters(withStation(this.filters(), this.idOrNull(value))); }
+
+  selectDate(value: string): void {
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(value) && value !== this.today() ? value : null;
+    this.applyFilters({ ...this.filters(), date });
+  }
+
+  showToday(): void { this.applyFilters({ ...this.filters(), date: null }); }
+
+  /** Breadcrumb navigation back up the hierarchy. */
+  goTo(level: 'all' | 'plant' | 'line'): void {
+    const current = this.filters();
+    if (level === 'all') this.applyFilters(withPlant(current, null));
+    else if (level === 'plant') this.applyFilters(withPlant(current, current.plantId));
+    else this.applyFilters(withLine(current, current.lineId));
+  }
+
+  /** Drill down from a station comparison row to that station. */
+  openStation(stationId: number): void {
+    const station = this.summary()?.stations.find((item) => item.id === stationId);
+    if (!station) return;
+    this.applyFilters({
+      plantId: station.plant.id, lineId: station.line.id, stationId: station.id, date: this.filters().date,
+    });
+  }
+
+  toggleEvent(uuid: string): void {
+    this.expandedEvent.set(this.expandedEvent() === uuid ? null : uuid);
+  }
+
+  clock(iso: string | null | undefined, withSeconds = true): string {
+    return formatClock(iso, this.timezone(), withSeconds);
+  }
+
+  age(iso: string | null | undefined): string {
+    return relativeAge(iso, this.now());
+  }
+
+  tagEntries(values: Record<string, number> | undefined): { name: string; value: number }[] {
+    return Object.entries(values ?? {}).map(([name, value]) => ({ name, value }));
+  }
+
+  plcTrack(_: number, plc: LivePlc): number { return plc.id; }
+}

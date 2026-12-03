@@ -45,14 +45,36 @@ class StationRunnerTests(SimpleTestCase):
 
     def test_both_plcs_generate_independent_events(self):
         self.runner.poll_once()
-        for plc_id, result in (("PLC-1", 1), ("PLC-2", 2)):
+        for plc_id in ("PLC-1", "PLC-2"):
             self.runner.adapters[plc_id].set_value("Result_MW3112", 3)
         self.assertEqual(self.runner.poll_once(), [])
         self.runner.adapters["PLC-1"].set_value("Result_MW3112", 1)
         self.runner.adapters["PLC-2"].set_value("Result_MW3112", 2)
         events = self.runner.poll_once()
         self.assertEqual(len(events), 2)
-        self.assertEqual({event.plc_id: event.result for event in events}, {"PLC-1": "PASS", "PLC-2": "FAIL"})
+        self.assertEqual(
+            {event.plc_id: event.result for event in events},
+            {"PLC-1": "PASS", "PLC-2": "FAIL"},
+        )
+
+    def test_direct_result_register_transition_is_saved_without_processing_value(self):
+        self.runner.poll_once()  # Both PLC result registers are observed at idle (0).
+        plc1 = self.runner.adapters["PLC-1"]
+        plc1.set_value("Result_MW3112", 1)
+
+        events = self.runner.poll_once()
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0].plc_id, events[0].result), ("PLC-1", "PASS"))
+        self.assertIsNone(events[0].cycle_time_seconds)
+
+        # A held result cannot produce another row until that PLC returns to idle.
+        self.assertEqual(self.runner.poll_once(), [])
+        plc1.set_value("Result_MW3112", 0)
+        self.assertEqual(self.runner.poll_once(), [])
+        plc1.set_value("Result_MW3112", 2)
+        events = self.runner.poll_once()
+        self.assertEqual([(event.plc_id, event.result) for event in events], [("PLC-1", "FAIL")])
 
     def test_repeated_values_do_not_generate_duplicate_events(self):
         self.runner.poll_once()

@@ -1,0 +1,124 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Type } from '@angular/core';
+import { bucket, summaryFor } from '../../../../testing/dashboard-fixtures';
+import { ComparisonChart } from './comparison-chart';
+import { CycleTimeChart } from './cycle-time-chart';
+import { DistributionChart } from './distribution-chart';
+import { HourlyChart } from './hourly-chart';
+
+function render<T>(component: Type<T>, inputs: Record<string, unknown>): ComponentFixture<T> {
+  const fixture = TestBed.createComponent(component);
+  for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+  fixture.detectChanges();
+  return fixture;
+}
+
+const text = (fixture: ComponentFixture<unknown>) => (fixture.nativeElement as HTMLElement).textContent ?? '';
+const all = (fixture: ComponentFixture<unknown>, selector: string) =>
+  Array.from((fixture.nativeElement as HTMLElement).querySelectorAll(selector));
+
+describe('HourlyChart', () => {
+  const buckets = [bucket(8), bucket(9, 40, 2, 12.1), bucket(10, 0, 3, 13), bucket(11)];
+
+  it('draws one stacked column per hour with PASS and FAIL segments', () => {
+    const fixture = render(HourlyChart, { buckets });
+    const pass = all(fixture, 'path.viz-pass').filter((path) => path.getAttribute('d'));
+    const fail = all(fixture, 'path.viz-fail').filter((path) => path.getAttribute('d'));
+    expect(all(fixture, 'rect.viz-hit').length).toBe(4);
+    expect(pass.length).toBe(1);
+    expect(fail.length).toBe(2);
+    expect(text(fixture)).toContain('PASS');
+  });
+
+  it('shows the hour readout on hover and has a table view', () => {
+    const fixture = render(HourlyChart, { buckets });
+    all(fixture, 'rect.viz-hit')[1].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('09:00–10:00');
+    expect(text(fixture)).toContain('42');
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(all(fixture, 'tbody tr').length).toBe(4);
+  });
+
+  it('supports keyboard reading', () => {
+    const fixture = render(HourlyChart, { buckets });
+    const plot = fixture.nativeElement.querySelector('.viz-plot') as HTMLElement;
+    plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.viz-tooltip-title').textContent).toContain('09:00');
+  });
+
+  it('shows an empty state instead of an empty chart', () => {
+    const fixture = render(HourlyChart, { buckets: [bucket(8), bucket(9)], emptyMessage: 'Nothing today.' });
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(fixture)).toContain('No production in this period');
+    expect(text(fixture)).toContain('Nothing today.');
+  });
+});
+
+describe('CycleTimeChart', () => {
+  it('breaks the measured line across hours without data and draws the ideal', () => {
+    const fixture = render(CycleTimeChart, {
+      buckets: [bucket(8, 5, 0, 11), bucket(9, 5, 0, 12), bucket(10), bucket(11, 5, 0, 14)], ideal: 12,
+    });
+    const path = fixture.nativeElement.querySelector('path.viz-line').getAttribute('d') as string;
+    expect(path.match(/M/g)?.length).toBe(2);
+    expect(path.match(/L/g)?.length).toBe(1);
+    expect(fixture.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
+    expect(text(fixture)).toContain('Ideal 12.0 s');
+    expect(text(fixture)).toContain('Ideal (configured)');
+  });
+
+  it('omits the ideal when none is configured and explains missing measurements', () => {
+    const withoutIdeal = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, 12)], ideal: null });
+    expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
+    const empty = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
+    expect(text(empty)).toContain('No measured cycle times in this period');
+  });
+});
+
+describe('DistributionChart', () => {
+  it('splits PASS and FAIL with counts and percentages', () => {
+    const summary = summaryFor('line');
+    const fixture = render(DistributionChart, { production: summary.production, items: summary.breakdown.items, itemLabel: 'Station' });
+    const blocks = all(fixture, '.tall .block');
+    expect(blocks.length).toBe(2);
+    expect(blocks[0].textContent).toContain('96.0%');
+    expect(text(fixture)).toContain('PASS 96');
+    expect(text(fixture)).toContain('FAIL 4');
+    expect(all(fixture, '.rows li').length).toBe(2);
+  });
+
+  it('renders an empty state when nothing was produced', () => {
+    const fixture = render(DistributionChart, { production: summaryFor('all', false).production });
+    expect(all(fixture, '.tall').length).toBe(0);
+    expect(text(fixture)).toContain('No results to split yet');
+  });
+});
+
+describe('ComparisonChart', () => {
+  const rows = [
+    { id: 1, name: 'Slow', total: 10, pass_rate: 90, avg_cycle_time_seconds: 13.2, ideal_cycle_time_seconds: 12, selectable: true },
+    { id: 2, name: 'Busy', total: 50, pass_rate: 98, avg_cycle_time_seconds: 9, ideal_cycle_time_seconds: 10, selectable: true },
+    { id: 3, name: 'New', total: 0, pass_rate: null, avg_cycle_time_seconds: null, ideal_cycle_time_seconds: null, selectable: true },
+  ];
+
+  it('ranks by output and compares cycle time with each ideal', () => {
+    const fixture = render(ComparisonChart, { rows, showIdeal: true });
+    const names = all(fixture, '.row .name strong').map((element) => element.textContent?.trim());
+    expect(names).toEqual(['Busy', 'Slow', 'New']);
+    expect(text(fixture)).toContain('10.0% below');
+    expect(text(fixture)).toContain('10.0% above');
+    expect(text(fixture)).toContain('Not set');
+  });
+
+  it('emits the station to open', () => {
+    const fixture = render(ComparisonChart, { rows });
+    const opened: number[] = [];
+    fixture.componentInstance.rowSelected.subscribe((id) => opened.push(id));
+    (all(fixture, 'button.open')[1] as HTMLButtonElement).click();
+    expect(opened).toEqual([1]);
+  });
+});

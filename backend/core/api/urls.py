@@ -1,5 +1,9 @@
 from django.urls import path
 
+from core.api.dashboard import (
+    DashboardHierarchyView, DashboardSummaryView, DashboardHourlyView,
+    DashboardStationLiveView, DashboardRecentEventsView,
+)
 from core.api.views import (
     CsrfCookieView, CurrentUserView, SessionLoginView, SessionLogoutView,
     PlantListView, LineListView, StationListView, StationPLCListView,
@@ -20,4 +24,9 @@ urlpatterns = [
     path("config/plc-import/template/", PLCImportTemplateView.as_view(), name="plc-import-template"),
     path("config/plc-import/preview/", PLCImportPreviewView.as_view(), name="plc-import-preview"),
     path("config/plc-import/confirm/", PLCImportConfirmView.as_view(), name="plc-import-confirm"),
+    path("dashboard/hierarchy/", DashboardHierarchyView.as_view(), name="dashboard-hierarchy"),
+    path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
+    path("dashboard/hourly/", DashboardHourlyView.as_view(), name="dashboard-hourly"),
+    path("dashboard/station-live/", DashboardStationLiveView.as_view(), name="dashboard-station-live"),
+    path("dashboard/recent-events/", DashboardRecentEventsView.as_view(), name="dashboard-recent-events"),
 ]

@@ -99,3 +99,28 @@ class PLCImportAPITests(TestCase):
             {"station_id": self.station.pk, "file": make_workbook(self.rows)}, format="multipart")
         self.assertEqual(PLCTag.objects.filter(plc__plc_id="PLC_1", name="Result_MW3112").count(), 2)
         self.assertEqual(PLCTag.objects.filter(plc__plc_id="PLC_1", name="Result_MW3112", is_active=True).count(), 1)
+
+    def test_replacement_extends_station_table_without_dropping_columns(self):
+        from django.db import connection
+        from core.services.station_tables import clear_schema_cache
+
+        clear_schema_cache()
+        self._login(self.admin)
+        response = self.client.post("/api/v1/config/plc-import/confirm/",
+            {"station_id": self.station.pk, "file": make_workbook(self.rows)}, format="multipart")
+        self.assertEqual(response.status_code, 200, response.data)
+        table = response.data["station_table"]
+        self.assertEqual(response.data["station_table_active_columns"], 2)
+        replacement = [
+            ["PLC_2", "PLC Two", "192.168.0.9", "siemens_s7", 0, 1, "Result_MW3112", "MW3112", "int16", "result"],
+            ["PLC_2", "PLC Two", "192.168.0.9", "siemens_s7", 0, 1, "Pull_In_MW422", "MW422", "int16", "measurement"],
+        ]
+        response = self.client.post("/api/v1/config/plc-import/confirm/",
+            {"station_id": self.station.pk, "file": make_workbook(replacement)}, format="multipart")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["station_table"], table)
+        self.assertEqual(response.data["station_table_active_columns"], 2)
+        with connection.cursor() as cursor:
+            columns = {column.name for column in connection.introspection.get_table_description(cursor, table)}
+        self.assertTrue({"plc_1__result_mw3112", "plc_1__coil_short_mw3008",
+                         "plc_2__result_mw3112", "plc_2__pull_in_mw422"} <= columns)

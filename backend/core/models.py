@@ -1,11 +1,13 @@
+import re
+import unicodedata
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
-import re
-import unicodedata
 
 
 def slug_id(value: str) -> str:
@@ -71,6 +73,11 @@ class Station(models.Model):
     polling_interval_ms = models.PositiveIntegerField(default=1000)
     reconnect_interval_ms = models.PositiveIntegerField(default=3000)
     event_detection_config = models.JSONField(default=dict)
+    # Configured per station; never defaulted. NULL means "not configured yet".
+    ideal_cycle_time_seconds = models.DecimalField(
+        max_digits=9, decimal_places=3, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -80,6 +87,10 @@ class Station(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["production_line", "station_id"], name="unique_station_per_line"),
             models.UniqueConstraint("production_line", models.functions.Lower("name"), name="unique_station_name_ci_per_line"),
+            models.CheckConstraint(
+                condition=Q(ideal_cycle_time_seconds__isnull=True) | Q(ideal_cycle_time_seconds__gt=0),
+                name="station_ideal_cycle_time_positive",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -167,6 +178,14 @@ class ProductionEvent(models.Model):
     occurred_at = models.DateTimeField(default=timezone.now)
     received_at = models.DateTimeField(auto_now_add=True)
     tag_values = models.JSONField(default=dict)
+    # Observed processing start and measured duration (monotonic clock).
+    # NULL when the cycle was not fully observed or the measurement is invalid.
+    cycle_start_at = models.DateTimeField(null=True, blank=True)
+    cycle_time_seconds = models.FloatField(null=True, blank=True)
+    # Hour bucket in PRODUCTION_REPORTING_TIMEZONE: [hour_bucket_start, hour_bucket_end).
+    production_date = models.DateField(null=True, blank=True)
+    hour_bucket_start = models.DateTimeField(null=True, blank=True)
+    hour_bucket_end = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["-occurred_at"]
@@ -175,10 +194,108 @@ class ProductionEvent(models.Model):
             models.Index(fields=["station", "occurred_at"], name="event_station_time_idx"),
             models.Index(fields=["plc", "occurred_at"], name="event_plc_time_idx"),
             models.Index(fields=["result", "occurred_at"], name="event_result_time_idx"),
+            models.Index(fields=["production_line", "occurred_at"], name="event_line_time_idx"),
+            models.Index(fields=["occurred_at"], name="event_time_idx"),
+            models.Index(fields=["hour_bucket_start"], name="event_hour_bucket_idx"),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(cycle_time_seconds__isnull=True) | Q(cycle_time_seconds__gte=0),
+                name="event_cycle_time_non_negative",
+            ),
+        ]
+
+    def assign_hour_bucket(self):
+        from core.services.time_buckets import hour_bucket_for
+
+        bucket = hour_bucket_for(self.occurred_at)
+        self.production_date = bucket.production_date
+        self.hour_bucket_start = bucket.start
+        self.hour_bucket_end = bucket.end
+
+    def save(self, *args, **kwargs):
+        if self.occurred_at and (self.hour_bucket_start is None or self.production_date is None):
+            self.assign_hour_bucket()
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = set(update_fields) | {
+                    "production_date", "hour_bucket_start", "hour_bucket_end",
+                }
+        return super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.station.name} / {self.result} / {self.occurred_at}"
+
+
+class StationDataTable(models.Model):
+    """Registry of the physical per-station production table.
+
+    The table name is fixed when the table is first created and is never
+    renamed or dropped, even if the station is renamed or deactivated.
+    """
+
+    station = models.OneToOneField(Station, on_delete=models.PROTECT, related_name="data_table")
+    table_name = models.CharField(max_length=63, unique=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["table_name"]
+
+    def __str__(self):
+        return self.table_name
+
+
+class StationDataColumn(models.Model):
+    """Mapping of one configured PLC tag to a typed column of a station table.
+
+    Columns are never dropped. When a tag is removed from the active
+    configuration the column is marked inactive and its history is retained.
+    """
+
+    data_table = models.ForeignKey(StationDataTable, on_delete=models.PROTECT, related_name="columns")
+    plc = models.ForeignKey(PLCDevice, on_delete=models.PROTECT, related_name="data_columns")
+    tag_name = models.CharField(max_length=150)
+    data_type = models.CharField(max_length=20)
+    column_name = models.CharField(max_length=63)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(fields=["data_table", "column_name"], name="unique_station_data_column_name"),
+            models.UniqueConstraint(
+                fields=["data_table", "plc", "tag_name", "data_type"],
+                name="unique_station_data_column_tag",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.data_table.table_name}.{self.column_name}"
+
+
+class PLCLiveSnapshot(models.Model):
+    """Latest reading for one PLC. Updated in place on every collector poll."""
+
+    plc = models.OneToOneField(PLCDevice, on_delete=models.CASCADE, related_name="live_snapshot")
+    connection_status = models.CharField(
+        max_length=20, choices=PLCDevice.ConnectionStatus.choices,
+        default=PLCDevice.ConnectionStatus.UNKNOWN,
+    )
+    tag_values = models.JSONField(default=dict)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["plc_id"]
+
+    def __str__(self):
+        return f"{self.plc} / {self.connection_status}"
 
 
 class Role(models.Model):

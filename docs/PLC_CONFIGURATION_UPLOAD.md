@@ -45,6 +45,11 @@ The preview endpoint validates the workbook without writing data. The confirm en
 - PLC and tag rows are not deleted.
 - Production events are not deleted. The PLC foreign key uses PROTECT, retaining the PLC row preserves historical event relationships.
 - The collector reloads from committed database configuration when the local runserver collector runtime is active.
+- The station's physical production table (`production_station_..._s<id>`) is extended in the same transaction: new tags get new nullable columns, and columns of omitted tags are kept with their history.
+
+## Ideal cycle time
+
+After selecting a station, the *Production analytics* panel shows the station's table name and lets a superuser set the ideal cycle time in seconds (the expected time for one unit on one PLC, from processing start to PASS/FAIL). Leave it empty if it is not known; the dashboard then reports that it is not configured instead of assuming a value.
 
 A failed validation or database write does not apply a partial replacement.
 
