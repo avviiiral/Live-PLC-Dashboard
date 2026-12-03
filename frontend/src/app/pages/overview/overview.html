@@ -157,7 +157,7 @@
     <div class="grid">
       <section class="panel span-8">
         <header><h2>Hourly production</h2><p>PASS and FAIL units per hour, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
-        <app-hourly-chart [buckets]="hourly()?.buckets ?? []"
+        <app-hourly-chart [buckets]="hourly()?.buckets ?? []" [target]="hourly()?.target_units_per_hour ?? null"
           [emptyMessage]="isHistorical() ? 'No completed cycles were recorded on this date.' : 'PASS and FAIL results appear here as the collector records completed cycles today.'" />
       </section>
 
