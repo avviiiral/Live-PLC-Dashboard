@@ -37,7 +37,7 @@ export interface ProductionFigures {
   avg_cycle_time_seconds: number | null;
   cycle_time_samples: number;
 }
-export interface Capacity { per_plc_per_hour: number | null; per_hour: number | null; }
+export interface Capacity { per_hour: number | null; }
 export interface BreakdownItem extends ProductionFigures {
   id: number;
   code: string;
