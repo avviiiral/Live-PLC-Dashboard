@@ -63,9 +63,6 @@ interface HourBar {
             <line class="viz-grid" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
             <text class="viz-tick" [attr.x]="margin.left - 8" [attr.y]="tick.y + 3.5" text-anchor="end">{{ tick.label }}</text>
           }
-          @if (target() !== null && target()! > 0) {
-            <line class="viz-target" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="targetY()" [attr.y2]="targetY()" />
-          }
           @for (bar of bars(); track bar.bucket.hour_start) {
             @if (bar.bucket.is_current) {
               <rect class="now-band" [attr.x]="bar.bandX" [attr.y]="margin.top" [attr.width]="band()" [attr.height]="plotHeight()" />
@@ -77,6 +74,9 @@ interface HourBar {
             }
             <rect class="viz-hit" [attr.x]="bar.bandX" [attr.y]="margin.top" [attr.width]="band()" [attr.height]="plotHeight()"
                   (pointerenter)="active.set(bar.index)" />
+          }
+          @if (target() !== null && target()! > 0) {
+            <line class="viz-target" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="targetY()" [attr.y2]="targetY()" />
           }
           <line class="viz-axis" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="baseline()" [attr.y2]="baseline()" />
         </svg>
@@ -97,6 +97,7 @@ interface HourBar {
     :host { display:block; min-width:0; }
     .now-band { fill:#f2f5ef; }
     .viz-target { stroke:#d28a22; stroke-width:2.5; stroke-dasharray:7 4; vector-effect:non-scaling-stroke; }
+    .viz-legend .viz-swatch.target { display:inline-block; height:3px; border-radius:0; background:#d28a22; }
     .dim { opacity:.45; }
   `],
 })
