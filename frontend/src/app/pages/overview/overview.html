@@ -171,15 +171,26 @@
         @if (!s.failure_analysis.failed_events) {
           <div class="viz-empty compact"><strong>No failed products</strong><span>Failure reasons appear when a product is recorded as NG.</span></div>
         } @else {
-          <div class="failure-list">
-            @for (reason of s.failure_analysis.reasons; track reason.code) {
-              <div class="failure-item">
-                <div class="failure-label"><span>{{ reason.name }}</span><b>{{ count(reason.count) }} <small>{{ percent(reason.percentage) }}</small></b></div>
-                <div class="failure-track"><span [style.width.%]="reason.percentage > 100 ? 100 : reason.percentage"></span></div>
+          <div class="failure-pie-layout">
+            <div class="failure-pie" role="img"
+              [style.background]="failurePieBackground()"
+              [attr.aria-label]="'Failure reason distribution across ' + count(s.failure_analysis.failed_events) + ' failed products.'">
+              <div class="failure-pie-hole">
+                <strong>{{ count(s.failure_analysis.failed_events) }}</strong>
+                <span>Failed</span>
               </div>
-            }
+            </div>
+            <ul class="failure-legend">
+              @for (reason of s.failure_analysis.reasons; track reason.code; let i = $index) {
+                <li>
+                  <i class="failure-dot" [attr.data-index]="i"></i>
+                  <span class="failure-name">{{ reason.name }}</span>
+                  <b>{{ count(reason.count) }}</b>
+                </li>
+              }
+            </ul>
           </div>
-          <p class="fine">Percentages are of failed products. A product may contribute to multiple reasons, so totals can exceed 100%.</p>
+          <p class="fine">Pie slices show each test's share of all recorded failure reasons. A product can contribute to multiple reasons.</p>
           @if (s.failure_analysis.unclassified_failed_events) {
             <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured test tag recorded as NG.</p>
           }

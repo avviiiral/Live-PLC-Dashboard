@@ -111,6 +111,20 @@ export class Overview {
     return last === null ? '' : formatClock(new Date(last).toISOString(), this.timezone());
   });
 
+  readonly failurePieBackground = computed(() => {
+    const reasons = this.summary()?.failure_analysis.reasons ?? [];
+    const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
+    if (!total) return 'conic-gradient(#e8ece7 0% 100%)';
+    const palette = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86'];
+    let cursor = 0;
+    const slices = reasons.filter((reason) => reason.count > 0).map((reason) => {
+      const start = cursor;
+      cursor += (reason.count / total) * 100;
+      return `${palette[reasons.indexOf(reason) % palette.length]} ${start}% ${cursor}%`;
+    });
+    return `conic-gradient(${slices.join(', ')})`;
+  });
+
   readonly summary = computed(() => this.snapshot()?.summary ?? null);
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
   readonly live = computed(() => this.snapshot()?.live ?? null);
