@@ -274,15 +274,11 @@ def _ideal(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
 
-def _capacity(ideal: Decimal | None, plc_count: int) -> dict:
-    """Theoretical units/hour at the ideal cycle time; each PLC is one cycle stream."""
+def _capacity(ideal: Decimal | None) -> dict:
+    """Theoretical station units/hour from its configured ideal cycle time."""
     if ideal is None or ideal <= 0:
-        return {"per_plc_per_hour": None, "per_hour": None}
-    per_plc = 3600 / float(ideal)
-    return {
-        "per_plc_per_hour": round(per_plc, 2),
-        "per_hour": round(per_plc * plc_count, 2) if plc_count else None,
-    }
+        return {"per_hour": None}
+    return {"per_hour": round(3600 / float(ideal), 2)}
 
 
 def _stale_after_seconds(polling_interval_ms: int) -> float:
@@ -387,7 +383,7 @@ def _station_performance(scope: Scope, period: Period) -> list[dict]:
             "active_plcs": station.active_plc_count,
             **production,
             "ideal_cycle_time_seconds": _ideal(ideal),
-            "capacity": _capacity(ideal, station.active_plc_count),
+            "capacity": _capacity(ideal),
         })
     return result
 
@@ -438,7 +434,7 @@ def summary(scope: Scope, period: Period) -> dict:
         ideal_block.update({
             "ideal_cycle_time_seconds": _ideal(ideal),
             "configured": ideal is not None,
-            "capacity": station_row["capacity"] if station_row else _capacity(ideal, 0),
+            "capacity": station_row["capacity"] if station_row else _capacity(ideal),
         })
     return {
         "scope": scope.describe(),
@@ -482,13 +478,12 @@ def hourly(scope: Scope, period: Period) -> dict:
             scope.station_filter(), is_active=True,
             production_line__is_active=True, production_line__plant__is_active=True,
         )
-        .annotate(active_plc_count=Count("plcs", filter=Q(plcs__is_active=True)))
-        .values_list("ideal_cycle_time_seconds", "active_plc_count")
+        .values_list("ideal_cycle_time_seconds", flat=True)
     )
     target_units_per_hour = sum(
-        3600 / float(cycle_time) * plc_count
-        for cycle_time, plc_count in target_stations
-        if cycle_time is not None and cycle_time > 0 and plc_count > 0
+        3600 / float(cycle_time)
+        for cycle_time in target_stations
+        if cycle_time is not None and cycle_time > 0
     )
     return {
         "scope": scope.describe(),
