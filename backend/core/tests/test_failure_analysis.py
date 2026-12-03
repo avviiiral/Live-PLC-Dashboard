@@ -19,7 +19,7 @@ class FailureReasonAnalysisTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(user)
 
-    def test_summary_counts_all_ng_reasons_including_diode_test(self):
+    def test_summary_counts_all_ng_reasons_and_excludes_diode_test(self):
         make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
             "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Continuity_ON_MW412": 1,
             "Diode_Test_MW5026": 2, "Pull_In": 2, "Coil_Resistance_MW426": 0,
@@ -40,12 +40,11 @@ class FailureReasonAnalysisTests(TestCase):
         self.assertEqual(analysis["unclassified_failed_events"], 0)
         self.assertEqual(analysis["multiple_reason_events"], 2)
         reasons = {item["code"]: item for item in analysis["reasons"]}
-        self.assertEqual(reasons["diode_test"]["count"], 2)
         self.assertEqual(reasons["coil_short"]["count"], 2)
         self.assertEqual(reasons["continuity_on"]["count"], 1)
         self.assertEqual(reasons["pull_in"]["count"], 1)
         self.assertEqual(reasons["coil_resistance"]["count"], 0)
-        self.assertEqual(reasons["diode_test"]["percentage"], 100.0)
+        self.assertNotIn("diode_test", reasons)
         self.assertEqual(reasons["coil_short"]["percentage"], 100.0)
 
     def test_recent_failed_event_includes_all_reasons(self):
@@ -57,7 +56,6 @@ class FailureReasonAnalysisTests(TestCase):
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["events"][0]["failure_reasons"], [
-            {"code": "diode_test", "name": "Diode Test"},
             {"code": "coil_short", "name": "Coil Short"},
             {"code": "pull_in", "name": "Pull-In"},
         ])
