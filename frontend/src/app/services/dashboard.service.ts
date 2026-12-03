@@ -97,6 +97,7 @@ export interface Hourly {
   scope: ScopeInfo;
   period: Period;
   ideal_cycle_time_seconds: number | null;
+  target_units_per_hour: number | null;
   mixed_stations: boolean;
   buckets: HourlyBucket[];
   generated_at: string;
