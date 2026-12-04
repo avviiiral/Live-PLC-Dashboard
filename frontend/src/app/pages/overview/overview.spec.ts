@@ -138,32 +138,13 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('98 / 100 cycles measured');
   });
 
-  it('shows failure reason details on pie hover and keyboard focus', () => {
+  it('renders hourly failure reasons from the hourly API response', () => {
     start();
     respond('all');
-
-    const pie = element().querySelector('.failure-pie') as HTMLElement;
-    vi.spyOn(pie, 'getBoundingClientRect').mockReturnValue({
-      x: 0, y: 0, top: 0, right: 176, bottom: 176, left: 0, width: 176, height: 176,
-      toJSON: () => ({}),
-    } as DOMRect);
-    const pointerMove = new Event('pointermove', { bubbles: true });
-    Object.defineProperties(pointerMove, {
-      clientX: { value: 176 },
-      clientY: { value: 88 },
-    });
-    pie.dispatchEvent(pointerMove);
-    fixture.detectChanges();
-    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('Coil Short');
-
-    const reason = element().querySelector('.failure-legend li') as HTMLElement;
-    reason.dispatchEvent(new Event('pointerenter'));
-    fixture.detectChanges();
-    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('3');
-
-    reason.dispatchEvent(new Event('focusin', { bubbles: true }));
-    fixture.detectChanges();
-    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('Coil Short');
+    expect(element().querySelector('app-hourly-failure-chart')).not.toBeNull();
+    expect(element().querySelector('.failure-pie')).toBeNull();
+    expect(text()).toContain('Hourly failures by reason');
+    expect(element().querySelectorAll('app-hourly-failure-chart path[tabindex="0"]').length).toBeGreaterThan(0);
   });
 
   it('polls every few seconds without overlapping requests', () => {
