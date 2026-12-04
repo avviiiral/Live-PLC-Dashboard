@@ -95,7 +95,7 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
       ],
     },
     ideal: level === 'station'
-      ? { ideal_cycle_time_seconds: 12, configured: true, capacity: { per_plc_per_hour: 300, per_hour: 600 }, stations_missing_ideal: 0 }
+      ? { ideal_cycle_time_seconds: 12, configured: true, capacity: { per_hour: 600 }, stations_missing_ideal: 0 }
       : { ideal_cycle_time_seconds: null, configured: null, capacity: null, stations_missing_ideal: 1 },
     connectivity: { active_plcs: 3, connected: 2, disconnected: 1, by_status: { CONNECTED: 2, STALE: 1, ERROR: 0, DISCONNECTED: 0, UNKNOWN: 0 } },
     collector: { enabled: true, running_in_this_process: true, mode: 'mock' },
@@ -107,12 +107,12 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
       {
         ...item(101, 'Middle Testing', produced ? 70 : 0, produced ? 3 : 0), line: { id: 11, name: '20 Amp Manual' },
         plant: { id: 1, name: 'BGLIIN' }, active_plcs: 2, ideal_cycle_time_seconds: 12,
-        capacity: { per_plc_per_hour: 300, per_hour: 600 },
+        capacity: { per_hour: 600 },
       },
       {
         ...item(102, 'Final Testing', produced ? 26 : 0, produced ? 1 : 0), line: { id: 11, name: '20 Amp Manual' },
         plant: { id: 1, name: 'BGLIIN' }, active_plcs: 1, ideal_cycle_time_seconds: null,
-        capacity: { per_plc_per_hour: null, per_hour: null },
+        capacity: { per_hour: null },
       },
     ],
     generated_at: '2026-12-02T06:30:00+00:00',
@@ -123,6 +123,7 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
 export function hourlyFor(level: ScopeInfo['level'], produced = true): Hourly {
   return {
     scope: SCOPES[level], period: PERIOD, ideal_cycle_time_seconds: level === 'station' ? 12 : null,
+    target_units_per_hour: level === 'station' ? 600 : null,
     mixed_stations: level !== 'station',
     buckets: Array.from({ length: 24 }, (_, hour) =>
       produced && hour >= 9 && hour <= 11 ? bucket(hour, 30 + hour, hour === 10 ? 4 : 0, 12 + hour / 10) : bucket(hour)),
@@ -134,7 +135,8 @@ export function eventsFor(produced = true): RecentEvents {
   return {
     generated_at: '2026-12-02T06:30:00+00:00',
     events: produced ? [{
-      event_uuid: 'e1', occurred_at: '2026-12-02T06:29:58+00:00', result: 'FAIL', cycle_time_seconds: 13.4,
+      event_uuid: 'e1', occurred_at: '2026-12-02T06:29:58+00:00', result: 'FAIL',
+      failure_reasons: [{ code: 'coil_short', name: 'Coil Short' }], cycle_time_seconds: 13.4,
       cycle_start_at: '2026-12-02T06:29:45+00:00', hour_bucket_start: '2026-12-02T06:30:00+00:00',
       plc: { id: 1, code: 'PLC_01', name: 'Tester 1' }, station: { id: 101, name: 'Middle Testing' },
       line: { id: 11, name: '20 Amp Manual' }, plant: { id: 1, name: 'BGLIIN' },
