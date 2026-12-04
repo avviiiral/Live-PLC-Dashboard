@@ -138,13 +138,27 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('98 / 100 cycles measured');
   });
 
-  it('shows failure reason details when a reason is hovered or focused', () => {
+  it('shows failure reason details when a pie slice or reason label is hovered', () => {
     start();
     respond('all');
+
+    const pie = element().querySelector('.failure-pie') as HTMLElement;
+    vi.spyOn(pie, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, top: 0, right: 176, bottom: 176, left: 0, width: 176, height: 176,
+      toJSON: () => ({}),
+    } as DOMRect);
+    const pointerMove = new Event('pointermove', { bubbles: true });
+    Object.defineProperties(pointerMove, {
+      clientX: { value: 176 },
+      clientY: { value: 88 },
+    });
+    pie.dispatchEvent(pointerMove);
+    fixture.detectChanges();
+    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('Coil Short');
+
     const reason = element().querySelector('.failure-legend li') as HTMLElement;
     reason.dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
-    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('Coil Short');
     expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('3');
   });
 
