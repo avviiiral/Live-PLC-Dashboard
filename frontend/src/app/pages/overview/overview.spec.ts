@@ -142,8 +142,9 @@ describe('Overview dashboard', () => {
     start();
     respond('all');
     expect(element().querySelector('app-hourly-failure-chart')).not.toBeNull();
-    expect(element().querySelector('.failure-pie')).toBeNull();
+    expect(element().querySelector('.failure-pie')).not.toBeNull();
     expect(text()).toContain('Hourly failures by reason');
+    expect(text()).toContain('Failure reason split');
     expect(element().querySelectorAll('app-hourly-failure-chart path[tabindex="0"]').length).toBeGreaterThan(0);
   });
 
