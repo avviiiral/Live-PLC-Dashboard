@@ -270,6 +270,42 @@ def failure_analysis(events) -> dict:
     }
 
 
+
+def hourly_failure_reasons(events) -> dict:
+    """Count configured NG test reasons by the event's reporting-hour bucket."""
+    counts_by_hour = {}
+    unclassified_by_hour = {}
+    rows = (
+        events.filter(result=FAIL, hour_bucket_start__isnull=False)
+        .values_list("hour_bucket_start", "tag_values")
+        .iterator(chunk_size=500)
+    )
+    for hour_start, tag_values in rows:
+        reasons = _failure_reasons(tag_values)
+        counts = counts_by_hour.setdefault(hour_start, {})
+        for reason in reasons:
+            counts[reason["code"]] = counts.get(reason["code"], 0) + 1
+        if not reasons:
+            unclassified_by_hour[hour_start] = unclassified_by_hour.get(hour_start, 0) + 1
+
+    result = {}
+    for hour_start, counts in counts_by_hour.items():
+        result[hour_start] = [
+            {"code": code, "name": label, "count": counts[code]}
+            for code, label in FAILURE_TESTS if counts.get(code, 0)
+        ]
+    for hour_start, count in unclassified_by_hour.items():
+        result.setdefault(hour_start, [])
+    return {
+        hour_start: {
+            "failure_reasons": result.get(hour_start, []),
+            "unclassified_failures": unclassified_by_hour.get(hour_start, 0),
+        }
+        for hour_start in set(result) | set(unclassified_by_hour)
+    }
+
+
+
 def _ideal(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
@@ -457,6 +493,7 @@ def hourly(scope: Scope, period: Period) -> dict:
         for row in _events(scope, period).exclude(hour_bucket_start__isnull=True)
         .values("hour_bucket_start").annotate(**PRODUCTION_AGGREGATES).order_by("hour_bucket_start")
     }
+    reason_rows = hourly_failure_reasons(_events(scope, period))
     tz = reporting_timezone()
     now = timezone.now()
     buckets = []
@@ -471,6 +508,7 @@ def hourly(scope: Scope, period: Period) -> dict:
             "is_current": start <= now < end,
             "is_future": start > now,
             **_production(rows.get(start)),
+            **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
     ideal = scope.station.ideal_cycle_time_seconds if scope.station else None
     target_stations = (
