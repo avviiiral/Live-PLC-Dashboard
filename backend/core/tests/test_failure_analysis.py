@@ -47,6 +47,30 @@ class FailureReasonAnalysisTests(TestCase):
         self.assertNotIn("diode_test", reasons)
         self.assertEqual(reasons["coil_short"]["percentage"], 100.0)
 
+    def test_hourly_endpoint_groups_failure_reasons_by_reporting_hour(self):
+        make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
+            "Result_MW3112": 2, "Coil_Short_MW3008": 2,
+        })
+        make_event(self.station, ist(2026, 12, 2, 9, 20), result="FAIL", tag_values={
+            "Result_MW3112": 2, "Continuity_ON_MW412": 2,
+        })
+        make_event(self.station, ist(2026, 12, 2, 10, 10), result="FAIL", tag_values={
+            "Result_MW3112": 2,
+        })
+        response = self.client.get("/api/v1/dashboard/hourly/", {
+            "station_id": self.station.pk, "date_from": "2026-12-02", "date_to": "2026-12-02",
+        })
+        self.assertEqual(response.status_code, 200, response.data)
+        buckets = {item["label"][:5]: item for item in response.data["buckets"]}
+        self.assertEqual(buckets["09:00"]["fail"], 2)
+        self.assertEqual(buckets["09:00"]["failure_reasons"], [
+            {"code": "coil_short", "name": "Coil Short", "count": 1},
+            {"code": "continuity_on", "name": "Continuity ON", "count": 1},
+        ])
+        self.assertEqual(buckets["10:00"]["fail"], 1)
+        self.assertEqual(buckets["10:00"]["failure_reasons"], [])
+        self.assertEqual(buckets["10:00"]["unclassified_failures"], 1)
+
     def test_recent_failed_event_includes_all_reasons(self):
         make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
             "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Pull_In": 2, "Diode_Test": 2,
