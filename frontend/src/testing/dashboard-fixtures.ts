@@ -53,6 +53,8 @@ export function bucket(hour: number, pass = 0, fail = 0, avg: number | null = nu
     date: '2026-12-02', label: `${pad(hour)}:00–${pad((hour + 1) % 24)}:00`, is_current: hour === 12, is_future: hour > 12,
     total, pass, fail, pass_rate: total ? Math.round((pass * 10000) / total) / 100 : null,
     avg_cycle_time_seconds: avg, cycle_time_samples: avg === null ? 0 : total,
+    failure_reasons: fail ? [{ code: 'coil_short', name: 'Coil Short', count: fail }] : [],
+    unclassified_failures: 0,
   };
 }
 
