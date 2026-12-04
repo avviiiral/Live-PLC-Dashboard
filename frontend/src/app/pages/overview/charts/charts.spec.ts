@@ -5,6 +5,7 @@ import { ComparisonChart } from './comparison-chart';
 import { CycleTimeChart } from './cycle-time-chart';
 import { DistributionChart } from './distribution-chart';
 import { HourlyChart } from './hourly-chart';
+import { HourlyFailureChart } from './hourly-failure-chart';
 
 function render<T>(component: Type<T>, inputs: Record<string, unknown>): ComponentFixture<T> {
   const fixture = TestBed.createComponent(component);
@@ -55,6 +56,33 @@ describe('HourlyChart', () => {
     expect(fixture.nativeElement.querySelector('svg')).toBeNull();
     expect(text(fixture)).toContain('No production in this period');
     expect(text(fixture)).toContain('Nothing today.');
+  });
+});
+
+describe('HourlyFailureChart', () => {
+  it('shows hourly reason segments and details on hover', () => {
+    const fixture = render(HourlyFailureChart, { buckets: [bucket(9, 0, 2), bucket(10, 0, 1), bucket(11)] });
+    const segments = all(fixture, 'path[tabindex="0"]');
+    expect(segments.length).toBe(2);
+    segments[0].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Coil Short');
+    expect(text(fixture)).toContain('09:00–10:00');
+    expect(text(fixture)).toContain('Failed products this hour');
+  });
+
+  it('shows hourly reason counts in the table view', () => {
+    const fixture = render(HourlyFailureChart, { buckets: [bucket(9, 0, 2)] });
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Coil Short');
+    expect(all(fixture, 'tbody tr').length).toBe(1);
+  });
+
+  it('shows an empty state when there are no failures', () => {
+    const fixture = render(HourlyFailureChart, { buckets: [bucket(9)] });
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(fixture)).toContain('No failed products in this period');
   });
 });
 
