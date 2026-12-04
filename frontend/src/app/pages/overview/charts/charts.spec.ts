@@ -69,6 +69,10 @@ describe('CycleTimeChart', () => {
     expect(fixture.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
     expect(text(fixture)).toContain('Ideal 12.0 s');
     expect(text(fixture)).toContain('Ideal (configured)');
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('5 / 5');
+    expect(text(fixture)).toContain('Measured / total');
   });
 
   it('omits the ideal when none is configured and explains missing measurements', () => {

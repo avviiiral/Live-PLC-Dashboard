@@ -77,6 +77,23 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
       avg_cycle_time_seconds: produced ? 12.8 : null, cycle_time_samples: produced ? 98 : 0,
       min_cycle_time_seconds: produced ? 11 : null, max_cycle_time_seconds: produced ? 15 : null,
     },
+    failure_analysis: {
+      failed_events: fail,
+      classified_failed_events: produced ? 3 : 0,
+      unclassified_failed_events: produced ? 1 : 0,
+      multiple_reason_events: produced ? 1 : 0,
+      percentage_basis: 'failed_events',
+      reasons: [
+        { code: 'coil_short', name: 'Coil Short', count: produced ? 3 : 0, percentage: produced ? 75 : 0 },
+        { code: 'continuity_on', name: 'Continuity ON', count: produced ? 1 : 0, percentage: produced ? 25 : 0 },
+        { code: 'aging_test', name: 'Aging Test', count: 0, percentage: 0 },
+        { code: 'coil_to_cont_com', name: 'Coil to Cont COM', count: 0, percentage: 0 },
+        { code: 'coil_to_cont_no', name: 'Coil to Cont NO', count: 0, percentage: 0 },
+        { code: 'pull_in', name: 'Pull-In', count: 0, percentage: 0 },
+        { code: 'drop_out_v', name: 'Drop-Out V', count: 0, percentage: 0 },
+        { code: 'coil_resistance', name: 'Coil Resistance', count: 0, percentage: 0 },
+      ],
+    },
     ideal: level === 'station'
       ? { ideal_cycle_time_seconds: 12, configured: true, capacity: { per_plc_per_hour: 300, per_hour: 600 }, stations_missing_ideal: 0 }
       : { ideal_cycle_time_seconds: null, configured: null, capacity: null, stations_missing_ideal: 1 },

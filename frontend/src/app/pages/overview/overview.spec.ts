@@ -135,6 +135,17 @@ describe('Overview dashboard', () => {
     expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(2);
     expect(text()).toContain('Recent production');
     expect(text()).toContain('FAIL');
+    expect(text()).toContain('98 / 100 cycles measured');
+  });
+
+  it('shows failure reason details when a reason is hovered or focused', () => {
+    start();
+    respond('all');
+    const reason = element().querySelector('.failure-legend li') as HTMLElement;
+    reason.dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('Coil Short');
+    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('3');
   });
 
   it('polls every few seconds without overlapping requests', () => {

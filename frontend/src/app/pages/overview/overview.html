@@ -130,11 +130,11 @@
       <div class="figure">
         <span class="label">Average cycle time</span>
         <span class="value">{{ seconds(s.production.avg_cycle_time_seconds) }}</span>
-        <span class="sub">
+        <span class="sub"
+              [attr.title]="'Average uses ' + count(s.production.cycle_time_samples) + ' valid measured durations from ' + count(s.production.total) + ' completed cycles.'">
+          {{ count(s.production.cycle_time_samples) }} / {{ count(s.production.total) }} cycles measured
           @if (s.scope.level === 'station') {
-            {{ s.ideal.configured ? 'Ideal ' + seconds(s.ideal.ideal_cycle_time_seconds) : 'Ideal not configured' }}
-          } @else {
-            {{ count(s.production.cycle_time_samples) }} cycles measured
+            · {{ s.ideal.configured ? 'Ideal ' + seconds(s.ideal.ideal_cycle_time_seconds) : 'Ideal not configured' }}
           }
         </span>
       </div>
@@ -174,7 +174,9 @@
           <div class="failure-pie-layout">
             <div class="failure-pie" role="img"
               [style.background]="failurePieBackground()"
-              [attr.aria-label]="'Failure reason distribution across ' + count(s.failure_analysis.failed_events) + ' failed products.'">
+              [attr.aria-label]="'Failure reason distribution across ' + count(s.failure_analysis.failed_events) + ' failed products. Hover a slice or focus a reason label for details.'"
+              (pointermove)="onFailurePiePointer($event)"
+              (pointerleave)="clearActiveFailureReason()">
               <div class="failure-pie-hole">
                 <strong>{{ count(s.failure_analysis.failed_events) }}</strong>
                 <span>Failed</span>
@@ -182,7 +184,13 @@
             </div>
             <ul class="failure-legend">
               @for (reason of s.failure_analysis.reasons; track reason.code; let i = $index) {
-                <li>
+                <li tabindex="0"
+                    [class.active]="activeFailureReason()?.code === reason.code"
+                    [attr.title]="reason.name + ': ' + count(reason.count) + ' failed product(s)'"
+                    (pointerenter)="setActiveFailureReason(reason.code)"
+                    (pointerleave)="clearActiveFailureReason()"
+                    (focusin)="setActiveFailureReason(reason.code)"
+                    (focusout)="clearActiveFailureReason()">
                   <i class="failure-dot" [attr.data-index]="i"></i>
                   <span class="failure-name">{{ reason.name }}</span>
                   <b>{{ count(reason.count) }}</b>
@@ -190,6 +198,12 @@
               }
             </ul>
           </div>
+          @if (activeFailureReason(); as reason) {
+            <div class="failure-hover-detail" role="status">
+              <strong>{{ reason.name }}</strong>
+              <span>{{ count(reason.count) }} failed product(s) · {{ percent(reason.percentage) }} of failed products</span>
+            </div>
+          }
           <p class="fine">Pie slices show each test's share of all recorded failure reasons. A product can contribute to multiple reasons.</p>
           @if (s.failure_analysis.unclassified_failed_events) {
             <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured test tag recorded as NG.</p>
