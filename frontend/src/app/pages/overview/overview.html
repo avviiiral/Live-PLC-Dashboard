@@ -166,12 +166,7 @@
         <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
       </section>
 
-      <section class="panel span-8">
-        <header><h2>Hourly failures by reason</h2><p>NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
-        <app-hourly-failure-chart [buckets]="hourly()?.buckets ?? []" />
-      </section>
-
-      <section class="panel span-4 failure-panel">
+      <section class="panel span-8 failure-panel">
         <header><h2>Failure reason split</h2><p>{{ count(s.failure_analysis.failed_events) }} failed products · {{ day(s.period.date_from) }}</p></header>
         @if (!s.failure_analysis.failed_events) {
           <div class="viz-empty compact"><strong>No failed products</strong><span>Failure reasons appear when a product is recorded as NG.</span></div>
@@ -210,6 +205,11 @@
             <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured NG test tag recorded.</p>
           }
         }
+      </section>
+
+      <section class="panel span-4">
+        <header><h2>Hourly failures by reason</h2><p>NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <app-hourly-failure-chart [buckets]="hourly()?.buckets ?? []" />
       </section>
 
       <section class="panel span-8">
