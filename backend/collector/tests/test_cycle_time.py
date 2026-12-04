@@ -82,9 +82,13 @@ class DetectorCycleTimeTests(SimpleTestCase):
         self.assertIsNone(result.cycle_time_seconds)
         self.assertIsNone(result.cycle_started_at)
 
-    def test_result_without_observed_processing_is_ignored(self):
+    def test_result_without_observed_processing_is_recorded_without_cycle_time(self):
         self.detector.observe(0, 1.0)
-        self.assertIsNone(self.detector.observe(1, 2.0))
+        result = self.detector.observe(1, 2.0)
+        self.assertEqual(result.result, "PASS")
+        self.assertEqual(result.raw_value, 1)
+        self.assertIsNone(result.cycle_started_at)
+        self.assertIsNone(result.cycle_time_seconds)
 
 
 class RunnerCycleTimeTests(SimpleTestCase):
