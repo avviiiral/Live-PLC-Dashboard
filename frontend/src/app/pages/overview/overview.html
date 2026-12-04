@@ -166,52 +166,9 @@
         <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
       </section>
 
-      <section class="panel span-4 failure-panel">
-        <header><h2>Failure reason analysis</h2><p>NG test breakdown · {{ count(s.failure_analysis.failed_events) }} failed products</p></header>
-        @if (!s.failure_analysis.failed_events) {
-          <div class="viz-empty compact"><strong>No failed products</strong><span>Failure reasons appear when a product is recorded as NG.</span></div>
-        } @else {
-          <div class="failure-pie-layout">
-            <div class="failure-pie" role="img"
-              [style.background]="failurePieBackground()"
-              [attr.aria-label]="'Failure reason distribution across ' + count(s.failure_analysis.failed_events) + ' failed products. Hover a slice or focus a reason label for details.'"
-              (pointermove)="onFailurePiePointer($event)"
-              (pointerleave)="clearActiveFailureReason()">
-              <div class="failure-pie-hole">
-                <strong>{{ count(s.failure_analysis.failed_events) }}</strong>
-                <span>Failed</span>
-              </div>
-            </div>
-            <ul class="failure-legend">
-              @for (reason of s.failure_analysis.reasons; track reason.code; let i = $index) {
-                <li tabindex="0"
-                    [class.active]="activeFailureReason()?.code === reason.code"
-                    [attr.title]="reason.name + ': ' + count(reason.count) + ' failed product(s)'"
-                    (pointerenter)="setActiveFailureReason(reason.code)"
-                    (pointerleave)="clearActiveFailureReason()"
-                    (focusin)="setActiveFailureReason(reason.code)"
-                    (focusout)="clearActiveFailureReason()">
-                  <i class="failure-dot" [attr.data-index]="i"></i>
-                  <span class="failure-name">{{ reason.name }}</span>
-                  <b>{{ count(reason.count) }}</b>
-                </li>
-              }
-            </ul>
-          </div>
-          @if (activeFailureReason(); as reason) {
-            <div class="failure-hover-detail" role="status">
-              <strong>{{ reason.name }}</strong>
-              <span>{{ count(reason.count) }} failed product(s) · {{ percent(reason.percentage) }} of failed products</span>
-            </div>
-          }
-          <p class="fine">Pie slices show each test's share of all recorded failure reasons. A product can contribute to multiple reasons.</p>
-          @if (s.failure_analysis.unclassified_failed_events) {
-            <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured test tag recorded as NG.</p>
-          }
-          @if (s.failure_analysis.multiple_reason_events) {
-            <p class="fine">{{ count(s.failure_analysis.multiple_reason_events) }} product(s) have multiple failed tests.</p>
-          }
-        }
+      <section class="panel span-8">
+        <header><h2>Hourly failures by reason</h2><p>NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <app-hourly-failure-chart [buckets]="hourly()?.buckets ?? []" />
       </section>
 
       <section class="panel span-8">
