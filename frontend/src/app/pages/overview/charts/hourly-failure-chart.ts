@@ -82,7 +82,7 @@ interface FailureBar {
             }
             @for (segment of bar.segments; track segment.code) {
               <path [attr.d]="segment.path" [attr.fill]="segment.color"
-                [class.dim]="active()?.hour !== bar.index || active()?.code !== segment.code"
+                [class.dim]="active() !== null && (active()?.hour !== bar.index || active()?.code !== segment.code)"
                 (pointerenter)="active.set({ hour: bar.index, code: segment.code })"
                 [attr.aria-label]="bar.bucket.label + ', ' + segment.name + ': ' + count(segment.count)"
                 tabindex="0" (focus)="active.set({ hour: bar.index, code: segment.code })" />
