@@ -138,7 +138,7 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('98 / 100 cycles measured');
   });
 
-  it('shows failure reason details when a pie slice or reason label is hovered', () => {
+  it('shows failure reason details on pie hover and keyboard focus', () => {
     start();
     respond('all');
 
@@ -160,6 +160,10 @@ describe('Overview dashboard', () => {
     reason.dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
     expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('3');
+
+    reason.dispatchEvent(new Event('focusin', { bubbles: true }));
+    fixture.detectChanges();
+    expect(element().querySelector('.failure-hover-detail')?.textContent).toContain('Coil Short');
   });
 
   it('polls every few seconds without overlapping requests', () => {
