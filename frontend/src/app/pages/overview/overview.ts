@@ -113,20 +113,18 @@ export class Overview {
   });
 
   readonly failurePieBackground = computed(() => {
-    const reasons = this.summary()?.failure_analysis.reasons ?? [];
-    const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
+    const reasons = this.failureReasons();
+    const total = this.failureReasonTotal();
     if (!total) return 'conic-gradient(#e8ece7 0% 100%)';
     const palette = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86'];
     let cursor = 0;
-    const slices = reasons.filter((reason) => reason.count > 0).map((reason) => {
+    const slices = reasons.map((reason, index) => {
       const start = cursor;
       cursor += (reason.count / total) * 100;
-      return `${palette[reasons.indexOf(reason) % palette.length]} ${start}% ${cursor}%`;
+      return `${palette[index % palette.length]} ${start}% ${cursor}%`;
     });
     return `conic-gradient(${slices.join(', ')})`;
-  });
-
-  readonly summary = computed(() => this.snapshot()?.summary ?? null);
+  });  readonly summary = computed(() => this.snapshot()?.summary ?? null);
   readonly activeFailureReasonCode = signal<string | null>(null);
   readonly failureReasons = computed(() =>
     this.summary()?.failure_analysis.reasons.filter((reason) => reason.count > 0) ?? []
@@ -139,6 +137,7 @@ export class Overview {
   readonly activeFailureReason = computed(() =>
     this.failureReasons().find((reason) => reason.code === this.activeFailureReasonCode()) ?? null
   );
+  readonly failureReasonTotal = computed(() => this.summary()?.failure_analysis.failed_test_occurrences ?? 0);
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
   readonly live = computed(() => this.snapshot()?.live ?? null);
   readonly events = computed(() => this.snapshot()?.events.events ?? []);
@@ -290,7 +289,7 @@ export class Overview {
 
   onFailurePiePointer(event: PointerEvent): void {
     const reasons = this.failureReasons();
-    const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
+    const total = this.failureReasonTotal();
     const element = event.currentTarget as HTMLElement;
     const rect = element.getBoundingClientRect();
     if (!total || !rect.width || !rect.height) {
