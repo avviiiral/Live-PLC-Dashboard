@@ -577,8 +577,8 @@ def hourly(scope: Scope, period: Period) -> dict:
             "is_current": start <= now < end,
             "is_future": start > now,
             **_production(rows.get(start)),
-            **cycle_metrics.get(start, {"avg_cycle_time": None, "cycle_time_samples": 0}),
             "avg_cycle_time_seconds": _round(cycle_metrics.get(start, {}).get("avg_cycle_time")),
+            "cycle_time_samples": cycle_metrics.get(start, {}).get("cycle_time_samples", 0),
             **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
     ideal = scope.station.ideal_cycle_time_seconds if scope.station else None

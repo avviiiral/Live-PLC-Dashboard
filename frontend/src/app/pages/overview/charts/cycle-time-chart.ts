@@ -9,7 +9,7 @@ const MARGIN = { top: 16, right: 64, bottom: 30, left: 52 };
 
 interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
 
-/** Measured average cycle time per hour, against the configured ideal for one station. */
+/** Hourly average cycle time, against the configured ideal for one station. */
 @Component({
   selector: 'app-cycle-time-chart',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -78,10 +78,10 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
           <div class="viz-tooltip" [style.left.px]="tooltipLeft()" [class.flip]="tooltipFlip()">
             <div class="viz-tooltip-title">{{ bucket.label }}</div>
             @if (bucket.cycle_time_samples) {
-              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.avg_cycle_time_seconds) }}</strong><span><i class="viz-line-key measure"></i>measured average</span></div>
+              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.avg_cycle_time_seconds) }}</strong><span><i class="viz-line-key measure"></i>average cycle time</span></div>
               <div class="viz-tooltip-row"><strong>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</strong><span>valid cycle-time samples</span></div>
             } @else {
-              <div class="viz-tooltip-row"><span>No measured cycles</span></div>
+              <div class="viz-tooltip-row"><span>No valid cycle-time samples</span></div>
             }
             @if (ideal() !== null) {
               <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>ideal</span></div>
