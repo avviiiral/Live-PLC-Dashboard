@@ -60,11 +60,12 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                                 plc=plc, name=tag_config["name"], is_active=True
                             ).first()
                             if tag:
-                                for key in ("address", "data_type", "role", "include_in_failure_analysis"):
-                                    if key == "include_in_failure_analysis":
-                                        setattr(tag, key, tag_config.get(key, True))
-                                    else:
-                                        setattr(tag, key, tag_config[key])
+                                for key in ("address", "data_type", "role"):
+                                    setattr(tag, key, tag_config[key])
+                                # Older private JSON files omit this option. Preserve an
+                                # existing operator choice unless the config explicitly sets it.
+                                if "include_in_failure_analysis" in tag_config:
+                                    tag.include_in_failure_analysis = tag_config["include_in_failure_analysis"]
                                 tag.save()
                                 created_tag = False
                             else:
