@@ -38,10 +38,19 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                             "polling_interval_ms": station_config["polling_interval_ms"],
                             "reconnect_interval_ms": station_config["reconnect_interval_ms"],
                             "event_detection_config": station_config["event_detection"],
-                            "tag_state_mapping": station_config.get("tag_state_mapping", {}),
                             "is_active": True,
                         },
                     )
+                    # Missing mappings in older private JSON preserve the
+                    # database value; an explicit mapping remains authoritative.
+                    if "tag_state_mapping" in station_config:
+                        station.tag_state_mapping = station_config["tag_state_mapping"]
+                        station.save(update_fields=["tag_state_mapping", "updated_at"])
+                    elif created:
+                        station.tag_state_mapping = {
+                            "0": "NOT_TESTED", "1": "PASS", "2": "FAIL",
+                        }
+                        station.save(update_fields=["tag_state_mapping", "updated_at"])
                     stats[f"stations_{'created' if created else 'updated'}"] += 1
                     for plc_config in station_config["plcs"]:
                         plc, created = PLCDevice.objects.update_or_create(
