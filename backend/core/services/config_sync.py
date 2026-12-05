@@ -60,7 +60,11 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                                 plc=plc, name=tag_config["name"], is_active=True
                             ).first()
                             if tag:
-                                for key in ("address", "data_type", "role"):
+                                for key in ("address", "data_type", "role", "include_in_failure_analysis"):
+                                    if key == "include_in_failure_analysis":
+                                        setattr(tag, key, tag_config.get(key, True))
+                                    else:
+                                        setattr(tag, key, tag_config[key])
                                     setattr(tag, key, tag_config[key])
                                 tag.save()
                                 created_tag = False
@@ -69,7 +73,9 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                                     plc=plc, name=tag_config["name"],
                                     address=tag_config["address"],
                                     data_type=tag_config["data_type"],
-                                    role=tag_config["role"], is_active=True,
+                                    role=tag_config["role"],
+                                    include_in_failure_analysis=tag_config.get("include_in_failure_analysis", True),
+                                    is_active=True,
                                 )
                                 created_tag = True
                             stats[f"tags_{'created' if created_tag else 'updated'}"] += 1
