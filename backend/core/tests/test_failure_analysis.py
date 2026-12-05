@@ -16,7 +16,7 @@ class FailureReasonAnalysisTests(TestCase):
             ("Pull_In", "MW422", "measurement"),
             ("Coil_Resistance_MW426", "MW426", "measurement"),
         ))
-        self.station.tag_state_mapping = {"2": "FAIL"}
+        self.station.tag_state_mapping = {"0": "NOT_TESTED", "1": "PASS", "2": "FAIL"}
         self.station.save(update_fields=["tag_state_mapping"])
         # Diode Test is a diagnostic measurement, not a production failure reason.
         PLCTag.objects.filter(
@@ -44,6 +44,8 @@ class FailureReasonAnalysisTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         analysis = response.data["failure_analysis"]
         self.assertEqual(analysis["failed_events"], 2)
+        self.assertEqual(analysis["failed_test_occurrences"], 4)
+        self.assertEqual(analysis["percentage_basis"], "failed_test_occurrences")
         self.assertEqual(analysis["classified_failed_events"], 2)
         self.assertEqual(analysis["unclassified_failed_events"], 0)
         self.assertEqual(analysis["multiple_reason_events"], 2)
@@ -53,7 +55,9 @@ class FailureReasonAnalysisTests(TestCase):
         self.assertEqual(reasons["Pull_In"]["count"], 1)
         self.assertEqual(reasons["Coil_Resistance_MW426"]["count"], 0)
         self.assertNotIn("Diode_Test_MW5026", reasons)
-        self.assertEqual(reasons["Coil_Short_MW3008"]["percentage"], 100.0)
+        self.assertEqual(reasons["Coil_Short_MW3008"]["percentage"], 50.0)
+        self.assertEqual(reasons["Continuity_ON_MW412"]["percentage"], 25.0)
+        self.assertEqual(reasons["Pull_In"]["percentage"], 25.0)
 
     def test_hourly_endpoint_groups_failure_reasons_by_reporting_hour(self):
         make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
