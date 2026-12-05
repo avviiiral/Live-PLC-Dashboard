@@ -206,8 +206,10 @@ class DashboardAPITests(TestCase):
         self.assertEqual(by_label["08:00"]["avg_cycle_time_seconds"], 600.0)
 
         summary = self.get("summary", station_id=self.middle.pk)
-        self.assertEqual(summary["production"]["cycle_time_samples"], 8)
-        self.assertGreater(summary["production"]["avg_cycle_time_seconds"], 12.0)
+        # Three PLC-measured samples plus one valid 10-minute fallback interval.
+        # Do not double-count an interval when a PLC-measured duration is present.
+        self.assertEqual(summary["production"]["cycle_time_samples"], 4)
+        self.assertEqual(summary["production"]["avg_cycle_time_seconds"], 159.75)
 
     def test_hourly_midnight_edges(self):
         buckets = self.get("hourly", station_id=self.final.pk)["buckets"]

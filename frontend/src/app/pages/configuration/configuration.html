@@ -70,12 +70,12 @@
         @if (detail.table_name) { <small>Station table <code>{{ detail.table_name }}</code></small> }
       </div>
       <form class="ideal-form" (ngSubmit)="saveIdealCycleTime()">
-        <label>Ideal cycle time (seconds)
+        <label>Configured cycle time (seconds)
           <input name="idealCycleTime" type="number" min="0.001" step="0.001" inputmode="decimal"
                  [(ngModel)]="idealDraft" placeholder="Not configured">
         </label>
-        <button class="primary" type="submit" [disabled]="savingIdeal()">{{ savingIdeal() ? 'Saving…' : 'Save ideal cycle time' }}</button>
-        <p>The time one unit should take on one PLC of this station, from processing start to PASS/FAIL. The dashboard compares measured cycle times against it. Leave empty if it is not known yet.</p>
+        <button class="primary" type="submit" [disabled]="savingIdeal()">{{ savingIdeal() ? 'Saving…' : 'Save configured cycle time' }}</button>
+        <p>The station's configured target, stored in the backend and shown as a reference line in the Cycle time chart. Actual PLC cycle-time averages are plotted separately. Leave empty if it is not known yet.</p>
       </form>
       @if (idealMessage()) { <div class="notice success">{{ idealMessage() }}</div> }
       @if (idealError()) { <div class="notice error">{{ idealError() }}</div> }

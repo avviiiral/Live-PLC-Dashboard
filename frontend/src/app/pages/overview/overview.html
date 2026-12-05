@@ -220,7 +220,7 @@
           <h2>Cycle time</h2>
           <p>
             @if (s.scope.level === 'station') {
-              Measured average per hour against this station's ideal
+              Actual average per hour against the configured backend cycle time
             } @else {
               Average across {{ count(s.hierarchy.stations) }} stations; ideals differ per station, so compare them below
             }

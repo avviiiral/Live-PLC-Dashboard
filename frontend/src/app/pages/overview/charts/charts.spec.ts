@@ -95,19 +95,21 @@ describe('CycleTimeChart', () => {
     expect(path.match(/M/g)?.length).toBe(2);
     expect(path.match(/L/g)?.length).toBe(1);
     expect(fixture.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
-    expect(text(fixture)).toContain('Ideal 12.0 s');
-    expect(text(fixture)).toContain('Ideal (configured)');
+    expect(text(fixture)).toContain('Configured 12.0 s');
+    expect(text(fixture)).toContain('Configured cycle time (backend)');
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(text(fixture)).toContain('5 / 5');
-    expect(text(fixture)).toContain('Measured / total');
+    expect(text(fixture)).toContain('Samples / total');
   });
 
   it('omits the ideal when none is configured and explains missing measurements', () => {
     const withoutIdeal = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, 12)], ideal: null });
     expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
-    const empty = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
-    expect(text(empty)).toContain('No measured cycle times in this period');
+    const configuredOnly = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
+    expect(configuredOnly.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
+    expect(text(configuredOnly)).toContain('Showing the configured backend value only.');
+    expect(configuredOnly.nativeElement.querySelector('path.viz-line').getAttribute('d')).toBe('');
   });
 });
 

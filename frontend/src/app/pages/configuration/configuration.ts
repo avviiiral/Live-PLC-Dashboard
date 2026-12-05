@@ -186,7 +186,7 @@ export class ConfigurationPage implements OnInit {
       const detail = await this.api.updateIdealCycleTime(stationId, seconds);
       this.stationDetail.set(detail);
       this.idealDraft = detail.ideal_cycle_time_seconds === null ? '' : String(detail.ideal_cycle_time_seconds);
-      this.idealMessage.set(detail.ideal_cycle_time_seconds === null ? 'Ideal cycle time cleared.' : 'Ideal cycle time saved.');
+      this.idealMessage.set(detail.ideal_cycle_time_seconds === null ? 'Configured cycle time cleared.' : 'Configured cycle time saved.');
     } catch (error: any) {
       this.idealError.set(error?.error?.detail ?? 'Could not save the ideal cycle time.');
     } finally {

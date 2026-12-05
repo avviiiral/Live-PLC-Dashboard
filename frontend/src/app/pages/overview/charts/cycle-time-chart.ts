@@ -17,21 +17,21 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
     <div class="viz-toolbar">
       <div class="viz-legend" aria-label="Legend">
         <span><i class="viz-line-key measure"></i>Average cycle time</span>
-        @if (ideal() !== null) { <span><i class="viz-line-key ideal"></i>Ideal (configured)</span> }
+        @if (ideal() !== null) { <span><i class="viz-line-key ideal"></i>Configured cycle time (backend)</span> }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
         {{ showTable() ? 'Chart view' : 'Table view' }}
       </button>
     </div>
-    @if (!points().length) {
+    @if (!points().length && ideal() === null) {
       <div class="viz-empty" role="status">
-        <strong>No measured cycle times in this period</strong>
-        <span>Uses PLC-measured processing duration when available; otherwise estimates the interval between consecutive completed results from the same PLC. Gaps over one hour are excluded.</span>
+        <strong>No actual cycle-time samples in this period</strong>
+        <span>PLC-measured processing durations or same-PLC intervals between completed results appear here when available. Gaps over one hour are excluded.</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Average cycle time</th><th scope="col">Samples / total</th><th scope="col">Ideal</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">Average cycle time</th><th scope="col">Samples / total</th><th scope="col">Configured cycle time</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.cycle_time_samples">
@@ -43,6 +43,9 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
         </table>
       </div>
     } @else {
+      @if (!points().length) {
+        <p class="viz-empty-note" role="status">No actual cycle-time samples in this period. Showing the configured backend value only.</p>
+      }
       <div class="viz-plot" tabindex="0" role="img" [attr.aria-label]="ariaLabel()"
            (keydown)="onKey($event)" (blur)="active.set(null)" (pointerleave)="active.set(null)">
         <svg [attr.width]="width()" [attr.height]="height" [attr.viewBox]="'0 0 ' + width() + ' ' + height" aria-hidden="true">
@@ -56,7 +59,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
           <line class="viz-axis" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="baseline()" [attr.y2]="baseline()" />
           @if (idealY() !== null) {
             <line class="ideal-line" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="idealY()" [attr.y2]="idealY()" />
-            <text class="viz-tick ideal-label" [attr.x]="width() - margin.right + 6" [attr.y]="idealY()! + 3.5">Ideal {{ seconds(ideal()) }}</text>
+            <text class="viz-tick ideal-label" [attr.x]="width() - margin.right + 6" [attr.y]="idealY()! + 3.5">Configured {{ seconds(ideal()) }}</text>
           }
           @if (activePoint(); as point) {
             <line class="viz-crosshair" [attr.x1]="point.x" [attr.x2]="point.x" [attr.y1]="margin.top" [attr.y2]="baseline()" />
@@ -84,7 +87,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
               <div class="viz-tooltip-row"><span>No valid cycle-time samples</span></div>
             }
             @if (ideal() !== null) {
-              <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>ideal</span></div>
+              <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>configured cycle time</span></div>
             }
           </div>
         }
@@ -95,6 +98,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
     :host { display:block; min-width:0; }
     .ideal-line { stroke:#5d685f; stroke-width:1.5; stroke-dasharray:5 4; }
     .ideal-label { fill:#4f5a52; font-weight:600; }
+    .viz-empty-note { margin:0 0 8px; color:var(--viz-muted); font-size:12px; }
   `],
 })
 export class CycleTimeChart {
@@ -167,7 +171,7 @@ export class CycleTimeChart {
   protected readonly tooltipFlip = computed(() => this.tooltipLeft() > this.width() - 200);
   protected readonly ariaLabel = computed(() => {
     const ideal = this.ideal();
-    return `Average cycle time per hour${ideal !== null ? `, ideal ${formatSeconds(ideal)}` : ''}. `
+    return `Average cycle time per hour${ideal !== null ? `, configured cycle time ${formatSeconds(ideal)}` : ''}. `
       + 'Cycle time uses measured PLC durations or same-PLC event intervals up to one hour. Use arrow keys to read each hour, or switch to the table view.';
   });
 
