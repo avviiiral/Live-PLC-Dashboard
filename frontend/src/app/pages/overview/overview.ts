@@ -124,7 +124,9 @@ export class Overview {
       return `${palette[index % palette.length]} ${start}% ${cursor}%`;
     });
     return `conic-gradient(${slices.join(', ')})`;
-  });  readonly summary = computed(() => this.snapshot()?.summary ?? null);
+  });
+
+  readonly summary = computed(() => this.snapshot()?.summary ?? null);
   readonly activeFailureReasonCode = signal<string | null>(null);
   readonly failureReasons = computed(() =>
     this.summary()?.failure_analysis.reasons.filter((reason) => reason.count > 0) ?? []
