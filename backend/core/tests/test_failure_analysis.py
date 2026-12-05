@@ -27,7 +27,8 @@ class FailureReasonAnalysisTests(TestCase):
             "Diode_Test_MW5026": 2, "Pull_In": 2, "Coil_Resistance_MW426": 0,
         })
         make_event(self.station, ist(2026, 12, 2, 9, 20), result="FAIL", tag_values={
-            "Result_MW3112": 2, "Coil_Short": 2, "Continuity_ON": 2, "Diode_Test": 2, "Pull_In": 1,
+            "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Continuity_ON_MW412": 2,
+            "Diode_Test_MW5026": 2, "Pull_In": 1,
         })
         make_event(self.station, ist(2026, 12, 2, 9, 30), result="PASS", tag_values={
             "Result_MW3112": 1, "Coil_Resistance_MW426": 2,
@@ -47,7 +48,7 @@ class FailureReasonAnalysisTests(TestCase):
         self.assertEqual(reasons["Pull_In"]["count"], 1)
         self.assertEqual(reasons["Coil_Resistance_MW426"]["count"], 0)
         self.assertNotIn("Diode_Test_MW5026", reasons)
-        self.assertEqual(reasons["coil_short"]["percentage"], 100.0)
+        self.assertEqual(reasons["Coil_Short_MW3008"]["percentage"], 100.0)
 
     def test_hourly_endpoint_groups_failure_reasons_by_reporting_hour(self):
         make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
