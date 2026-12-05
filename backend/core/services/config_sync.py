@@ -38,6 +38,7 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                             "polling_interval_ms": station_config["polling_interval_ms"],
                             "reconnect_interval_ms": station_config["reconnect_interval_ms"],
                             "event_detection_config": station_config["event_detection"],
+                            "tag_state_mapping": station_config.get("tag_state_mapping", {}),
                             "is_active": True,
                         },
                     )
