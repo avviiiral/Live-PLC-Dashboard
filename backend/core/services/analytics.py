@@ -214,7 +214,7 @@ def _production(row: dict | None) -> dict:
 
 
 def _failure_reasons(tag_values, state_mapping, configured_names):
-    """Return configured test tags whose station-defined state label is FAIL."""
+    """Return configured measurement tests whose recorded state is FAIL."""
     values = tag_values if isinstance(tag_values, dict) else {}
     mapping = state_mapping if isinstance(state_mapping, dict) else {}
     reasons = []
@@ -229,6 +229,7 @@ def _failure_reasons(tag_values, state_mapping, configured_names):
 
 
 def _failure_metadata(events):
+    """Resolve eligible measurement tag names per station and emitting PLC."""
     station_ids = set(events.values_list("station_id", flat=True).distinct())
     stations = {
         station.pk: station.tag_state_mapping
@@ -236,43 +237,48 @@ def _failure_metadata(events):
     }
     tags = PLCTag.objects.filter(
         plc__station_id__in=station_ids, plc__is_active=True, is_active=True,
-        include_in_failure_analysis=True,
-    ).exclude(role=PLCTag.TagRole.RESULT).values_list("plc__station_id", "name")
-    names = {}
-    for station_id, name in tags:
-        names.setdefault(station_id, set()).add(name)
-    return stations, names
+        include_in_failure_analysis=True, role=PLCTag.TagRole.MEASUREMENT,
+    ).values_list("plc_id", "name")
+    names_by_plc = {}
+    for plc_id, name in tags:
+        names_by_plc.setdefault(plc_id, set()).add(name)
+    return stations, names_by_plc
 
 
 def failure_analysis(events) -> dict:
     """Aggregate failed test tags using only station-configured names and state encodings."""
-    mappings, names = _failure_metadata(events)
-    # Keep every configured measurement tag visible, including tags that have
-    # no FAIL occurrences in the selected period. This distinguishes a true
-    # zero from a missing/unconfigured tag in dashboard analytics.
-    configured_names = set().union(*names.values()) if names else set()
+    mappings, names_by_plc = _failure_metadata(events)
+    configured_names = set().union(*names_by_plc.values()) if names_by_plc else set()
     counts = {name: 0 for name in configured_names}
     failed_events = classified_events = multiple_reason_events = 0
-    rows = events.filter(result=FAIL).values_list("station_id", "tag_values").iterator(chunk_size=500)
-    for station_id, tag_values in rows:
+    failed_test_occurrences = 0
+    rows = events.filter(result=FAIL).values_list(
+        "station_id", "plc_id", "tag_values"
+    ).iterator(chunk_size=500)
+    for station_id, plc_id, tag_values in rows:
         failed_events += 1
-        reasons = _failure_reasons(tag_values, mappings.get(station_id, {}), names.get(station_id, set()))
+        reasons = _failure_reasons(
+            tag_values, mappings.get(station_id, {}), names_by_plc.get(plc_id, set())
+        )
         if reasons:
             classified_events += 1
         if len(reasons) > 1:
             multiple_reason_events += 1
+        failed_test_occurrences += len(reasons)
         for reason in reasons:
             code = reason["code"]
             counts[code] = counts.get(code, 0) + 1
     return {
         "failed_events": failed_events,
+        "failed_test_occurrences": failed_test_occurrences,
         "classified_failed_events": classified_events,
         "unclassified_failed_events": failed_events - classified_events,
         "multiple_reason_events": multiple_reason_events,
-        "percentage_basis": "failed_events",
+        "percentage_basis": "failed_test_occurrences",
         "reasons": [
             {"code": name, "name": name, "count": count,
-             "percentage": round(count * 100 / failed_events, 2) if failed_events else 0.0}
+             "percentage": round(count * 100 / failed_test_occurrences, 2)
+             if failed_test_occurrences else 0.0}
             for name, count in sorted(counts.items())
         ],
     }
@@ -280,14 +286,16 @@ def failure_analysis(events) -> dict:
 
 def hourly_failure_reasons(events) -> dict:
     """Count station-configured failed test tags by reporting-hour bucket."""
-    mappings, names = _failure_metadata(events)
+    mappings, names_by_plc = _failure_metadata(events)
     counts_by_hour = {}
     unclassified_by_hour = {}
     rows = events.filter(result=FAIL, hour_bucket_start__isnull=False).values_list(
-        "station_id", "hour_bucket_start", "tag_values"
+        "station_id", "plc_id", "hour_bucket_start", "tag_values"
     ).iterator(chunk_size=500)
-    for station_id, hour_start, tag_values in rows:
-        reasons = _failure_reasons(tag_values, mappings.get(station_id, {}), names.get(station_id, set()))
+    for station_id, plc_id, hour_start, tag_values in rows:
+        reasons = _failure_reasons(
+            tag_values, mappings.get(station_id, {}), names_by_plc.get(plc_id, set())
+        )
         counts = counts_by_hour.setdefault(hour_start, {})
         for reason in reasons:
             name = reason["code"]
