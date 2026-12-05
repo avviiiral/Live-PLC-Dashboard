@@ -285,7 +285,7 @@ class PLCImportTemplateView(SuperuserAPIView):
         sample = workbook.create_sheet("Sample_Data")
         sample.append([
             "PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
-            "Tag_Name", "Address", "Data_Type", "Role",
+            "Tag_Name", "Address", "Data_Type", "Role", "Include_In_Failure_Analysis",
         ])
         sample_tags = [
             ("Coil_Short_MW3008", "MW3008", "measurement", True),
@@ -325,7 +325,7 @@ class PLCImportTemplateView(SuperuserAPIView):
         help_sheet.column_dimensions["A"].width = 120
         for column, width in {
             "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
-            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16,
+            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16, "K": 30,
         }.items():
             sheet.column_dimensions[column].width = width
         output = BytesIO()
