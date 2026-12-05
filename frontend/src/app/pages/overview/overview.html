@@ -113,7 +113,7 @@
 
     <section class="readout" aria-label="Production figures">
       <div class="figure hero">
-        <span class="label">Units produced</span>
+        <span class="label">Total Cycle</span>
         <span class="value">{{ count(s.production.total) }}</span>
         <span class="sub">{{ isHistorical() ? day(s.period.date_from) : 'Today so far' }}</span>
       </div>
@@ -146,11 +146,14 @@
         </div>
       }
       <div class="figure">
-        <span class="label">PLCs connected</span>
-        <span class="value">{{ count(s.connectivity.connected) }}<small> / {{ count(s.connectivity.active_plcs) }}</small></span>
-        <span class="sub" [class.alert]="s.connectivity.disconnected > 0">
-          {{ s.connectivity.disconnected ? count(s.connectivity.disconnected) + ' not connected' : 'All reporting' }}
-        </span>
+        <span class="label">Top Not OK Reason</span>
+        @if (topNotOkReason(); as reason) {
+          <span class="value reason-value">{{ reason.name }}</span>
+          <span class="sub">{{ count(reason.count) }} occurrence(s) in this period</span>
+        } @else {
+          <span class="value">—</span>
+          <span class="sub">No classified failure reason</span>
+        }
       </div>
     </section>
 
