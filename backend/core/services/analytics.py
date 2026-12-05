@@ -192,6 +192,57 @@ PRODUCTION_AGGREGATES = {
 }
 
 
+def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
+    """Build hourly/station cycle metrics, using PLC event intervals when no measured duration exists.
+
+    A fallback sample is the interval between consecutive completed results from the
+    same PLC. Intervals over one hour are ignored to avoid treating long idle periods
+    as a production cycle. A PLC-measured processing duration always takes precedence.
+    """
+    by_hour = {}
+    by_station = {}
+    all_values = []
+    previous_by_plc = {}
+    events = (
+        ProductionEvent.objects.filter(
+            scope.event_filter(),
+            occurred_at__gte=period.start - timedelta(hours=1),
+            occurred_at__lt=period.end,
+        )
+        .order_by("plc_id", "occurred_at", "id")
+        .values_list("plc_id", "station_id", "occurred_at", "cycle_time_seconds", "hour_bucket_start")
+    )
+    for plc_id, station_id, occurred_at, measured_seconds, hour_start in events.iterator(chunk_size=1000):
+        previous = previous_by_plc.get(plc_id)
+        sample = None
+        if measured_seconds is not None and float(measured_seconds) > 0:
+            sample = float(measured_seconds)
+        elif previous is not None:
+            interval = (occurred_at - previous).total_seconds()
+            if 0 < interval <= 3600:
+                sample = interval
+
+        if occurred_at >= period.start and sample is not None and hour_start is not None:
+            all_values.append(sample)
+            by_station.setdefault(station_id, []).append(sample)
+            by_hour.setdefault(hour_start, []).append(sample)
+        previous_by_plc[plc_id] = occurred_at
+
+    def aggregate(values):
+        return {
+            "avg_cycle_time": sum(values) / len(values) if values else None,
+            "cycle_time_samples": len(values),
+            "min_cycle_time": min(values) if values else None,
+            "max_cycle_time": max(values) if values else None,
+        }
+
+    return {
+        "all": aggregate(all_values),
+        "by_station": {key: aggregate(values) for key, values in by_station.items()},
+        "by_hour": {key: aggregate(values) for key, values in by_hour.items()},
+    }
+
+
 def _round(value, digits=3):
     if value is None:
         return None
@@ -403,7 +454,7 @@ def _hierarchy_counts(scope: Scope) -> dict:
     }
 
 
-def _station_performance(scope: Scope, period: Period) -> list[dict]:
+def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | None = None) -> list[dict]:
     """Per-station production and cycle time vs. ideal, for every station in scope."""
     rows = {
         row["station"]: row
@@ -420,6 +471,11 @@ def _station_performance(scope: Scope, period: Period) -> list[dict]:
     for station in stations:
         ideal = station.ideal_cycle_time_seconds
         production = _production(rows.get(station.pk))
+        if cycle_metrics is not None:
+            production.update(cycle_metrics["by_station"].get(station.pk, {
+                "avg_cycle_time": None, "cycle_time_samples": 0,
+            }))
+            production["avg_cycle_time_seconds"] = _round(production.pop("avg_cycle_time"))
         result.append({
             "id": station.pk, "code": station.station_id, "name": station.name,
             "line": {"id": station.production_line.pk, "name": station.production_line.name},
@@ -465,10 +521,13 @@ def summary(scope: Scope, period: Period) -> dict:
         **PRODUCTION_AGGREGATES,
         min_cycle_time=Min("cycle_time_seconds"), max_cycle_time=Max("cycle_time_seconds"),
     )
+    cycle_metrics = _cycle_time_metrics(scope, period)
     production = _production(totals)
-    production["min_cycle_time_seconds"] = _round(totals.get("min_cycle_time"))
-    production["max_cycle_time_seconds"] = _round(totals.get("max_cycle_time"))
-    stations = _station_performance(scope, period)
+    production.update(cycle_metrics["all"])
+    production["avg_cycle_time_seconds"] = _round(production.pop("avg_cycle_time"))
+    production["min_cycle_time_seconds"] = _round(production.pop("min_cycle_time"))
+    production["max_cycle_time_seconds"] = _round(production.pop("max_cycle_time"))
+    stations = _station_performance(scope, period, cycle_metrics)
     ideal_block = {"ideal_cycle_time_seconds": None, "configured": None, "capacity": None,
                    "stations_missing_ideal": sum(
                        1 for item in stations if item["is_active"] and item["ideal_cycle_time_seconds"] is None
@@ -503,6 +562,7 @@ def hourly(scope: Scope, period: Period) -> dict:
         .values("hour_bucket_start").annotate(**PRODUCTION_AGGREGATES).order_by("hour_bucket_start")
     }
     reason_rows = hourly_failure_reasons(_events(scope, period))
+    cycle_metrics = _cycle_time_metrics(scope, period)["by_hour"]
     tz = reporting_timezone()
     now = timezone.now()
     buckets = []
@@ -517,6 +577,8 @@ def hourly(scope: Scope, period: Period) -> dict:
             "is_current": start <= now < end,
             "is_future": start > now,
             **_production(rows.get(start)),
+            **cycle_metrics.get(start, {"avg_cycle_time": None, "cycle_time_samples": 0}),
+            "avg_cycle_time_seconds": _round(cycle_metrics.get(start, {}).get("avg_cycle_time")),
             **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
     ideal = scope.station.ideal_cycle_time_seconds if scope.station else None

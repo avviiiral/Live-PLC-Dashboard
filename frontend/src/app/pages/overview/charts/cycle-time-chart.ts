@@ -16,7 +16,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
   template: `
     <div class="viz-toolbar">
       <div class="viz-legend" aria-label="Legend">
-        <span><i class="viz-line-key measure"></i>Measured average</span>
+        <span><i class="viz-line-key measure"></i>Average cycle time</span>
         @if (ideal() !== null) { <span><i class="viz-line-key ideal"></i>Ideal (configured)</span> }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
@@ -26,12 +26,12 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
     @if (!points().length) {
       <div class="viz-empty" role="status">
         <strong>No measured cycle times in this period</strong>
-        <span>A measured duration requires the same PLC to be observed in the idle → processing → PASS/FAIL sequence. Result-only transitions still count as production, but no duration is invented.</span>
+        <span>Uses PLC-measured processing duration when available; otherwise estimates the interval between consecutive completed results from the same PLC. Gaps over one hour are excluded.</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Measured average</th><th scope="col">Measured / total</th><th scope="col">Ideal</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">Average cycle time</th><th scope="col">Samples / total</th><th scope="col">Ideal</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.cycle_time_samples">
@@ -79,7 +79,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
             <div class="viz-tooltip-title">{{ bucket.label }}</div>
             @if (bucket.cycle_time_samples) {
               <div class="viz-tooltip-row"><strong>{{ seconds(bucket.avg_cycle_time_seconds) }}</strong><span><i class="viz-line-key measure"></i>measured average</span></div>
-              <div class="viz-tooltip-row"><strong>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</strong><span>cycles measured</span></div>
+              <div class="viz-tooltip-row"><strong>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</strong><span>valid cycle-time samples</span></div>
             } @else {
               <div class="viz-tooltip-row"><span>No measured cycles</span></div>
             }
@@ -168,7 +168,7 @@ export class CycleTimeChart {
   protected readonly ariaLabel = computed(() => {
     const ideal = this.ideal();
     return `Average cycle time per hour${ideal !== null ? `, ideal ${formatSeconds(ideal)}` : ''}. `
-      + 'Use the arrow keys to read each hour, or switch to the table view.';
+      + 'Cycle time uses measured PLC durations or same-PLC event intervals up to one hour. Use arrow keys to read each hour, or switch to the table view.';
   });
 
   constructor() {

@@ -115,9 +115,8 @@ describe('DistributionChart', () => {
   it('splits PASS and FAIL with counts and percentages', () => {
     const summary = summaryFor('line');
     const fixture = render(DistributionChart, { production: summary.production, items: summary.breakdown.items, itemLabel: 'Station' });
-    const blocks = all(fixture, '.tall .block');
-    expect(blocks.length).toBe(2);
-    expect(blocks[0].textContent).toContain('96.0%');
+    expect(all(fixture, '.pie').length).toBe(1);
+    expect((fixture.nativeElement.querySelector('.pie') as HTMLElement).style.background).toContain('conic-gradient');
     expect(text(fixture)).toContain('PASS 96');
     expect(text(fixture)).toContain('FAIL 4');
     expect(all(fixture, '.rows li').length).toBe(2);
@@ -125,7 +124,7 @@ describe('DistributionChart', () => {
 
   it('renders an empty state when nothing was produced', () => {
     const fixture = render(DistributionChart, { production: summaryFor('all', false).production });
-    expect(all(fixture, '.tall').length).toBe(0);
+    expect(all(fixture, '.pie').length).toBe(0);
     expect(text(fixture)).toContain('No results to split yet');
   });
 });
