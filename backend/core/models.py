@@ -151,6 +151,7 @@ class PLCTag(models.Model):
     address = models.CharField(max_length=32)
     data_type = models.CharField(max_length=20, choices=DataType.choices, default=DataType.INT16)
     role = models.CharField(max_length=20, choices=TagRole.choices, default=TagRole.MEASUREMENT)
+    include_in_failure_analysis = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
