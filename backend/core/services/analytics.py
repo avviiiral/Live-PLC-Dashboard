@@ -236,6 +236,7 @@ def _failure_metadata(events):
     }
     tags = PLCTag.objects.filter(
         plc__station_id__in=station_ids, plc__is_active=True, is_active=True,
+        include_in_failure_analysis=True,
     ).exclude(role=PLCTag.TagRole.RESULT).values_list("plc__station_id", "name")
     names = {}
     for station_id, name in tags:
