@@ -28,8 +28,12 @@ class DatabasePLCConfigurationTests(TestCase):
         )
 
     def test_loader_uses_only_active_database_records(self):
+        self.station.tag_state_mapping = {"0": "NOT_TESTED", "1": "PASS", "2": "FAIL"}
+        self.station.save(update_fields=["tag_state_mapping"])
         config = load_database_plc_config()
-        self.assertEqual(config["plants"][0]["lines"][0]["stations"][0]["plcs"][0]["ip_address"], "192.168.0.1")
+        station_config = config["plants"][0]["lines"][0]["stations"][0]
+        self.assertEqual(station_config["plcs"][0]["ip_address"], "192.168.0.1")
+        self.assertEqual(station_config["tag_state_mapping"], self.station.tag_state_mapping)
         self.plc.tags.filter(name="Coil_Short_MW3008").update(is_active=False)
         config = load_database_plc_config()
         names = [tag["name"] for tag in config["plants"][0]["lines"][0]["stations"][0]["plcs"][0]["tags"]]
