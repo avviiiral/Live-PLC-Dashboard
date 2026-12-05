@@ -100,6 +100,18 @@ def parse_plc_workbook(upload, station):
             address = _text(record["Address"]).upper()
             data_type = _text(record["Data_Type"]).lower()
             role = _text(record["Role"]).lower()
+            raw_include = values[headers.index("INCLUDE_IN_FAILURE_ANALYSIS")] if "INCLUDE_IN_FAILURE_ANALYSIS" in headers and headers.index("INCLUDE_IN_FAILURE_ANALYSIS") < len(values) else None
+            if raw_include is None or _text(raw_include) == "":
+                include_in_failure_analysis = True
+            elif isinstance(raw_include, bool):
+                include_in_failure_analysis = raw_include
+            elif _text(raw_include).casefold() in {"true", "yes", "1"}:
+                include_in_failure_analysis = True
+            elif _text(raw_include).casefold() in {"false", "no", "0"}:
+                include_in_failure_analysis = False
+            else:
+                errors.append({"row": row_number, "field": "Include_In_Failure_Analysis", "message": "Use TRUE or FALSE."})
+                continue
             if not plc_id or not plc_name or not raw_ip or not tag_name or not address:
                 errors.append({"row": row_number, "field": "required", "message": "PLC_ID, PLC_Name, PLC_IP, Tag_Name and Address are required."})
                 continue
@@ -139,7 +151,7 @@ def parse_plc_workbook(upload, station):
                 errors.append({"row": row_number, "field": "Address", "message": f"Duplicate address {address} for {plc_id}."})
             plc["_names"].add(tag_name)
             plc["_addresses"].add(address)
-            plc["tags"].append({"name": tag_name, "address": address, "data_type": data_type, "role": role})
+            plc["tags"].append({"name": tag_name, "address": address, "data_type": data_type, "role": role, "include_in_failure_analysis": include_in_failure_analysis})
 
         if not plcs:
             errors.append({"row": 0, "field": "data", "message": "No valid PLC tag rows were found."})
