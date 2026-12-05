@@ -219,7 +219,8 @@ class StationPLCListView(SuperuserAPIView):
             "ip_address": plc.ip_address, "protocol": plc.protocol,
             "rack": plc.rack, "slot": plc.slot,
             "tags": [{"id": tag.pk, "name": tag.name, "address": tag.address,
-                      "data_type": tag.data_type, "role": tag.role}
+                      "data_type": tag.data_type, "role": tag.role,
+                      "include_in_failure_analysis": tag.include_in_failure_analysis}
                      for tag in plc.tags.all()],
         } for plc in plcs])
 
@@ -276,43 +277,43 @@ class PLCImportTemplateView(SuperuserAPIView):
         sheet.title = "PLC_Tags"
         sheet.append([
             "PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
-            "Tag_Name", "Address", "Data_Type", "Role",
+            "Tag_Name", "Address", "Data_Type", "Role", "Include_In_Failure_Analysis",
         ])
         sheet.freeze_panes = "A2"
-        sheet.auto_filter.ref = "A1:J1"
+        sheet.auto_filter.ref = "A1:K1"
 
         sample = workbook.create_sheet("Sample_Data")
         sample.append([
             "PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
-            "Tag_Name", "Address", "Data_Type", "Role",
+            "Tag_Name", "Address", "Data_Type", "Role", "Include_In_Failure_Analysis",
         ])
         sample_tags = [
-            ("Coil_Short_MW3008", "MW3008", "measurement"),
-            ("Continuity_ON_MW412", "MW412", "measurement"),
-            ("Aging_Test_MW410", "MW410", "measurement"),
-            ("Coil_to_Cont_COM_MW4004", "MW4004", "measurement"),
-            ("Coil_to_Cont_NO_MW4002", "MW4002", "measurement"),
-            ("Diode_Test_MW5026", "MW5026", "measurement"),
-            ("Start_Time_MW438", "MW438", "measurement"),
-            ("Pull_In_MW422", "MW422", "measurement"),
-            ("Drop_Out_V_MW424", "MW424", "measurement"),
-            ("Coil_Resistance_MW426", "MW426", "measurement"),
-            ("Result_MW3112", "MW3112", "result"),
+            ("Coil_Short_MW3008", "MW3008", "measurement", True),
+            ("Continuity_ON_MW412", "MW412", "measurement", True),
+            ("Aging_Test_MW410", "MW410", "measurement", True),
+            ("Coil_to_Cont_COM_MW4004", "MW4004", "measurement", True),
+            ("Coil_to_Cont_NO_MW4002", "MW4002", "measurement", True),
+            ("Diode_Test_MW5026", "MW5026", "measurement", False),
+            ("Start_Time_MW438", "MW438", "measurement", False),
+            ("Pull_In_MW422", "MW422", "measurement", True),
+            ("Drop_Out_V_MW424", "MW424", "measurement", True),
+            ("Coil_Resistance_MW426", "MW426", "measurement", True),
+            ("Result_MW3112", "MW3112", "result", False),
         ]
         for plc_id, plc_name, example_ip in (
             ("PLC_01", "Example PLC 1", "192.0.2.10"),
             ("PLC_02", "Example PLC 2", "192.0.2.11"),
         ):
-            for tag_name, address, role in sample_tags:
+            for tag_name, address, role, include_in_failure_analysis in sample_tags:
                 sample.append([
                     plc_id, plc_name, example_ip, "siemens_s7", 0, 1,
-                    tag_name, address, "int16", role,
+                    tag_name, address, "int16", role, include_in_failure_analysis,
                 ])
         sample.freeze_panes = "A2"
-        sample.auto_filter.ref = f"A1:J{sample.max_row}"
+        sample.auto_filter.ref = f"A1:K{sample.max_row}"
         for column, width in {
             "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
-            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16,
+            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16, "K": 30,
         }.items():
             sample.column_dimensions[column].width = width
         help_sheet = workbook.create_sheet("Instructions")
@@ -320,11 +321,13 @@ class PLCImportTemplateView(SuperuserAPIView):
         help_sheet.append(["PLC_Tags is the import sheet. Replace its contents with real PLC configuration before importing."])
         help_sheet.append(["Sample_Data is illustrative only. 192.0.2.10 and 192.0.2.11 are documentation IPs, not real PLC addresses."])
         help_sheet.append(["Only siemens_s7 is supported. Rack 0 and Slot 1 are the S7-1200 example defaults."])
+        help_sheet.append(["Set Include_In_Failure_Analysis to TRUE for production failure reasons and FALSE for diagnostic/non-failure tags. Blank values default to TRUE."])
+        help_sheet.append(["Result-role tags are always excluded from failure-reason classification, regardless of this setting."])
         help_sheet.append(["Import the workbook against one selected Station in the administration page."])
         help_sheet.column_dimensions["A"].width = 120
         for column, width in {
             "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
-            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16,
+            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16, "K": 30,
         }.items():
             sheet.column_dimensions[column].width = width
         output = BytesIO()
@@ -434,7 +437,8 @@ class PLCImportConfirmView(PLCImportBaseView):
             stats["tags_deactivated"] += plc.tags.filter(is_active=True).update(is_active=False)
             PLCTag.objects.bulk_create([
                 PLCTag(plc=plc, name=tag["name"], address=tag["address"],
-                       data_type=tag["data_type"], role=tag["role"], is_active=True)
+                       data_type=tag["data_type"], role=tag["role"],
+                       include_in_failure_analysis=tag["include_in_failure_analysis"], is_active=True)
                 for tag in config["tags"]
             ])
             stats["tags_created"] += len(config["tags"])

@@ -213,60 +213,105 @@ def _production(row: dict | None) -> dict:
 
 
 
-# Eight configured tests are included. Diode Test is intentionally excluded.
-# Names with PLC memory suffixes (e.g. _MW3008) map to the same reason.
-FAILURE_TESTS = (
-    ("coil_short", "Coil Short"),
-    ("continuity_on", "Continuity ON"),
-    ("aging_test", "Aging Test"),
-    ("coil_to_cont_com", "Coil to Cont COM"),
-    ("coil_to_cont_no", "Coil to Cont NO"),
-    ("pull_in", "Pull-In"),
-    ("drop_out_v", "Drop-Out V"),
-    ("coil_resistance", "Coil Resistance"),
-)
-
-
-def _failure_reasons(tag_values: dict | None) -> list[dict]:
-    """Return every configured test recorded as NG (2) for one product."""
+def _failure_reasons(tag_values, state_mapping, configured_names):
+    """Return configured measurement tests whose recorded state is FAIL."""
     values = tag_values if isinstance(tag_values, dict) else {}
-    reasons = {}
-    for raw_name, raw_value in values.items():
-        if isinstance(raw_value, bool) or raw_value != 2:
+    mapping = state_mapping if isinstance(state_mapping, dict) else {}
+    reasons = []
+    for name in sorted(configured_names):
+        raw_value = values.get(name)
+        if name not in values or isinstance(raw_value, bool):
             continue
-        normalized = re.sub(r"[^a-z0-9]", "", str(raw_name).lower())
-        for code, label in FAILURE_TESTS:
-            if normalized.startswith(code.replace("_", "")):
-                reasons[code] = {"code": code, "name": label}
-                break
-    return list(reasons.values())
+        label = mapping.get(str(raw_value))
+        if isinstance(label, str) and label.strip().casefold() == "fail":
+            reasons.append({"code": name, "name": name})
+    return reasons
+
+
+def _failure_metadata(events):
+    """Resolve eligible measurement tag names per station and emitting PLC."""
+    station_ids = set(events.values_list("station_id", flat=True).distinct())
+    stations = {
+        station.pk: station.tag_state_mapping
+        for station in Station.objects.filter(pk__in=station_ids).only("id", "tag_state_mapping")
+    }
+    tags = PLCTag.objects.filter(
+        plc__station_id__in=station_ids, plc__is_active=True, is_active=True,
+        include_in_failure_analysis=True, role=PLCTag.TagRole.MEASUREMENT,
+    ).values_list("plc_id", "name")
+    names_by_plc = {}
+    for plc_id, name in tags:
+        names_by_plc.setdefault(plc_id, set()).add(name)
+    return stations, names_by_plc
 
 
 def failure_analysis(events) -> dict:
-    """Aggregate NG reasons for the current scope/date; multi-fail products count per reason."""
-    counts = {code: 0 for code, _ in FAILURE_TESTS}
+    """Aggregate failed test tags using only station-configured names and state encodings."""
+    mappings, names_by_plc = _failure_metadata(events)
+    configured_names = set().union(*names_by_plc.values()) if names_by_plc else set()
+    counts = {name: 0 for name in configured_names}
     failed_events = classified_events = multiple_reason_events = 0
-    values = events.filter(result=FAIL).values_list("tag_values", flat=True).iterator(chunk_size=500)
-    for tag_values in values:
+    failed_test_occurrences = 0
+    rows = events.filter(result=FAIL).values_list(
+        "station_id", "plc_id", "tag_values"
+    ).iterator(chunk_size=500)
+    for station_id, plc_id, tag_values in rows:
         failed_events += 1
-        reasons = _failure_reasons(tag_values)
+        reasons = _failure_reasons(
+            tag_values, mappings.get(station_id, {}), names_by_plc.get(plc_id, set())
+        )
         if reasons:
             classified_events += 1
         if len(reasons) > 1:
             multiple_reason_events += 1
+        failed_test_occurrences += len(reasons)
         for reason in reasons:
-            counts[reason["code"]] += 1
+            code = reason["code"]
+            counts[code] = counts.get(code, 0) + 1
     return {
         "failed_events": failed_events,
+        "failed_test_occurrences": failed_test_occurrences,
         "classified_failed_events": classified_events,
         "unclassified_failed_events": failed_events - classified_events,
         "multiple_reason_events": multiple_reason_events,
-        "percentage_basis": "failed_events",
+        "percentage_basis": "failed_test_occurrences",
         "reasons": [
-            {"code": code, "name": label, "count": counts[code],
-             "percentage": round(counts[code] * 100 / failed_events, 2) if failed_events else 0.0}
-            for code, label in FAILURE_TESTS
+            {"code": name, "name": name, "count": count,
+             "percentage": round(count * 100 / failed_test_occurrences, 2)
+             if failed_test_occurrences else 0.0}
+            for name, count in sorted(counts.items())
         ],
+    }
+
+
+def hourly_failure_reasons(events) -> dict:
+    """Count station-configured failed test tags by reporting-hour bucket."""
+    mappings, names_by_plc = _failure_metadata(events)
+    counts_by_hour = {}
+    unclassified_by_hour = {}
+    rows = events.filter(result=FAIL, hour_bucket_start__isnull=False).values_list(
+        "station_id", "plc_id", "hour_bucket_start", "tag_values"
+    ).iterator(chunk_size=500)
+    for station_id, plc_id, hour_start, tag_values in rows:
+        reasons = _failure_reasons(
+            tag_values, mappings.get(station_id, {}), names_by_plc.get(plc_id, set())
+        )
+        counts = counts_by_hour.setdefault(hour_start, {})
+        for reason in reasons:
+            name = reason["code"]
+            counts[name] = counts.get(name, 0) + 1
+        if not reasons:
+            unclassified_by_hour[hour_start] = unclassified_by_hour.get(hour_start, 0) + 1
+    result = {
+        hour: [{"code": name, "name": name, "count": count} for name, count in sorted(counts.items())]
+        for hour, counts in counts_by_hour.items()
+    }
+    for hour in unclassified_by_hour:
+        result.setdefault(hour, [])
+    return {
+        hour: {"failure_reasons": result.get(hour, []),
+               "unclassified_failures": unclassified_by_hour.get(hour, 0)}
+        for hour in set(result) | set(unclassified_by_hour)
     }
 
 
@@ -457,6 +502,7 @@ def hourly(scope: Scope, period: Period) -> dict:
         for row in _events(scope, period).exclude(hour_bucket_start__isnull=True)
         .values("hour_bucket_start").annotate(**PRODUCTION_AGGREGATES).order_by("hour_bucket_start")
     }
+    reason_rows = hourly_failure_reasons(_events(scope, period))
     tz = reporting_timezone()
     now = timezone.now()
     buckets = []
@@ -471,6 +517,7 @@ def hourly(scope: Scope, period: Period) -> dict:
             "is_current": start <= now < end,
             "is_future": start > now,
             **_production(rows.get(start)),
+            **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
     ideal = scope.station.ideal_cycle_time_seconds if scope.station else None
     target_stations = (
@@ -497,6 +544,7 @@ def hourly(scope: Scope, period: Period) -> dict:
 
 
 def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_values: bool) -> dict:
+    failure_mappings, failure_tag_names = _failure_metadata(_events(scope, period))
     events = (
         _events(scope, period)
         .select_related("plc", "station__production_line__plant")
@@ -508,7 +556,7 @@ def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_v
             "event_uuid": str(event.event_uuid),
             "occurred_at": event.occurred_at.isoformat(),
             "result": event.result,
-            "failure_reasons": _failure_reasons(event.tag_values) if event.result == FAIL else [],
+            "failure_reasons": _failure_reasons(event.tag_values, failure_mappings.get(event.station_id, {}), failure_tag_names.get(event.station_id, set())) if event.result == FAIL else [],
             "cycle_time_seconds": _round(event.cycle_time_seconds),
             "cycle_start_at": event.cycle_start_at.isoformat() if event.cycle_start_at else None,
             "hour_bucket_start": event.hour_bucket_start.isoformat() if event.hour_bucket_start else None,

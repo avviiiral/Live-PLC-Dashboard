@@ -41,6 +41,16 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                             "is_active": True,
                         },
                     )
+                    # Missing mappings in older private JSON preserve the
+                    # database value; an explicit mapping remains authoritative.
+                    if "tag_state_mapping" in station_config:
+                        station.tag_state_mapping = station_config["tag_state_mapping"]
+                        station.save(update_fields=["tag_state_mapping", "updated_at"])
+                    elif created:
+                        station.tag_state_mapping = {
+                            "0": "NOT_TESTED", "1": "PASS", "2": "FAIL",
+                        }
+                        station.save(update_fields=["tag_state_mapping", "updated_at"])
                     stats[f"stations_{'created' if created else 'updated'}"] += 1
                     for plc_config in station_config["plcs"]:
                         plc, created = PLCDevice.objects.update_or_create(
@@ -61,6 +71,10 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                             if tag:
                                 for key in ("address", "data_type", "role"):
                                     setattr(tag, key, tag_config[key])
+                                # Older private JSON files omit this option. Preserve an
+                                # existing operator choice unless the config explicitly sets it.
+                                if "include_in_failure_analysis" in tag_config:
+                                    tag.include_in_failure_analysis = tag_config["include_in_failure_analysis"]
                                 tag.save()
                                 created_tag = False
                             else:
@@ -68,7 +82,9 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                                     plc=plc, name=tag_config["name"],
                                     address=tag_config["address"],
                                     data_type=tag_config["data_type"],
-                                    role=tag_config["role"], is_active=True,
+                                    role=tag_config["role"],
+                                    include_in_failure_analysis=tag_config.get("include_in_failure_analysis", True),
+                                    is_active=True,
                                 )
                                 created_tag = True
                             stats[f"tags_{'created' if created_tag else 'updated'}"] += 1

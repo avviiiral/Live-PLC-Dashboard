@@ -135,6 +135,17 @@ describe('Overview dashboard', () => {
     expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(2);
     expect(text()).toContain('Recent production');
     expect(text()).toContain('FAIL');
+    expect(text()).toContain('98 / 100 cycles measured');
+  });
+
+  it('renders hourly failure reasons from the hourly API response', () => {
+    start();
+    respond('all');
+    expect(element().querySelector('app-hourly-failure-chart')).not.toBeNull();
+    expect(element().querySelector('.failure-pie')).not.toBeNull();
+    expect(text()).toContain('Hourly failures by reason');
+    expect(text()).toContain('Failure reason split');
+    expect(element().querySelectorAll('app-hourly-failure-chart path[tabindex="0"]').length).toBeGreaterThan(0);
   });
 
   it('polls every few seconds without overlapping requests', () => {

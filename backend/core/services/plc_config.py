@@ -207,6 +207,11 @@ def validate_config(config: dict) -> None:
                         role = _require_string(
                             tag, "role", f"tag '{tag_name}'"
                         )
+                        include_in_failure_analysis = tag.get("include_in_failure_analysis", True)
+                        if not isinstance(include_in_failure_analysis, bool):
+                            raise PLCConfigError(
+                                f"'include_in_failure_analysis' must be a boolean for tag '{tag_name}'."
+                            )
 
                         if tag_name in tag_names:
                             raise PLCConfigError(

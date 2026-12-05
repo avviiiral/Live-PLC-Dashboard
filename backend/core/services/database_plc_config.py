@@ -62,7 +62,8 @@ def load_database_plc_config():
             "station_id": station.station_id, "station_name": station.name,
             "polling_interval_ms": station.polling_interval_ms,
             "reconnect_interval_ms": station.reconnect_interval_ms,
-            "event_detection": detection, "plcs": active_plcs,
+            "event_detection": detection, "tag_state_mapping": station.tag_state_mapping,
+            "plcs": active_plcs,
         })
     config = {"schema_version": 1, "plants": list(plants_by_id.values())}
     if not config["plants"]:

@@ -113,7 +113,7 @@
 
     <section class="readout" aria-label="Production figures">
       <div class="figure hero">
-        <span class="label">Units produced</span>
+        <span class="label">Total Cycle</span>
         <span class="value">{{ count(s.production.total) }}</span>
         <span class="sub">{{ isHistorical() ? day(s.period.date_from) : 'Today so far' }}</span>
       </div>
@@ -130,11 +130,11 @@
       <div class="figure">
         <span class="label">Average cycle time</span>
         <span class="value">{{ seconds(s.production.avg_cycle_time_seconds) }}</span>
-        <span class="sub">
+        <span class="sub"
+              [attr.title]="'Average uses ' + count(s.production.cycle_time_samples) + ' valid measured durations from ' + count(s.production.total) + ' completed cycles.'">
+          {{ count(s.production.cycle_time_samples) }} / {{ count(s.production.total) }} cycles measured
           @if (s.scope.level === 'station') {
-            {{ s.ideal.configured ? 'Ideal ' + seconds(s.ideal.ideal_cycle_time_seconds) : 'Ideal not configured' }}
-          } @else {
-            {{ count(s.production.cycle_time_samples) }} cycles measured
+            · {{ s.ideal.configured ? 'Ideal ' + seconds(s.ideal.ideal_cycle_time_seconds) : 'Ideal not configured' }}
           }
         </span>
       </div>
@@ -146,11 +146,14 @@
         </div>
       }
       <div class="figure">
-        <span class="label">PLCs connected</span>
-        <span class="value">{{ count(s.connectivity.connected) }}<small> / {{ count(s.connectivity.active_plcs) }}</small></span>
-        <span class="sub" [class.alert]="s.connectivity.disconnected > 0">
-          {{ s.connectivity.disconnected ? count(s.connectivity.disconnected) + ' not connected' : 'All reporting' }}
-        </span>
+        <span class="label">Top Not OK Reason</span>
+        @if (topNotOkReason(); as reason) {
+          <span class="value reason-value">{{ reason.name }}</span>
+          <span class="sub">{{ count(reason.count) }} occurrence(s) in this period</span>
+        } @else {
+          <span class="value">—</span>
+          <span class="sub">No classified failure reason</span>
+        }
       </div>
     </section>
 
@@ -167,37 +170,49 @@
       </section>
 
       <section class="panel span-4 failure-panel">
-        <header><h2>Failure reason analysis</h2><p>NG test breakdown · {{ count(s.failure_analysis.failed_events) }} failed products</p></header>
+        <header><h2>Failure reason split</h2><p>{{ count(s.failure_analysis.failed_events) }} failed products · {{ count(s.failure_analysis.failed_test_occurrences) }} test failures · {{ day(s.period.date_from) }}</p></header>
         @if (!s.failure_analysis.failed_events) {
           <div class="viz-empty compact"><strong>No failed products</strong><span>Failure reasons appear when a product is recorded as NG.</span></div>
         } @else {
           <div class="failure-pie-layout">
             <div class="failure-pie" role="img"
               [style.background]="failurePieBackground()"
-              [attr.aria-label]="'Failure reason distribution across ' + count(s.failure_analysis.failed_events) + ' failed products.'">
+              [attr.aria-label]="'Distribution of ' + count(s.failure_analysis.failed_test_occurrences) + ' failed test occurrences. A product may have multiple failed tests.'"
+              (pointermove)="onFailurePiePointer($event)"
+              (pointerleave)="clearActiveFailureReason()">
               <div class="failure-pie-hole">
-                <strong>{{ count(s.failure_analysis.failed_events) }}</strong>
-                <span>Failed</span>
+                <strong>{{ count(s.failure_analysis.failed_test_occurrences) }}</strong>
+                <span>Test failures</span>
               </div>
             </div>
             <ul class="failure-legend">
-              @for (reason of s.failure_analysis.reasons; track reason.code; let i = $index) {
-                <li>
+              @for (reason of failureReasons(); track reason.code; let i = $index) {
+                <li tabindex="0" [class.active]="activeFailureReason()?.code === reason.code"
+                    [attr.title]="reason.name + ': ' + count(reason.count) + ' failed test occurrence(s)'"
+                    (pointerenter)="setActiveFailureReason(reason.code)" (pointerleave)="clearActiveFailureReason()"
+                    (focusin)="setActiveFailureReason(reason.code)" (focusout)="clearActiveFailureReason()">
                   <i class="failure-dot" [attr.data-index]="i"></i>
-                  <span class="failure-name">{{ reason.name }}</span>
-                  <b>{{ count(reason.count) }}</b>
+                  <span class="failure-name">{{ reason.name }}</span><b>{{ count(reason.count) }}</b>
                 </li>
               }
             </ul>
           </div>
-          <p class="fine">Pie slices show each test's share of all recorded failure reasons. A product can contribute to multiple reasons.</p>
-          @if (s.failure_analysis.unclassified_failed_events) {
-            <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured test tag recorded as NG.</p>
+          @if (activeFailureReason(); as reason) {
+            <div class="failure-hover-detail" role="status">
+              <strong>{{ reason.name }}</strong>
+              <span>{{ count(reason.count) }} failed test occurrence(s) · {{ percent(reason.percentage) }} of test failures</span>
+            </div>
           }
-          @if (s.failure_analysis.multiple_reason_events) {
-            <p class="fine">{{ count(s.failure_analysis.multiple_reason_events) }} product(s) have multiple failed tests.</p>
+          <p class="fine">Each failed test is counted once. One product may contribute an occurrence to multiple reasons.</p>
+          @if (s.failure_analysis.unclassified_failed_events) {
+            <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured NG test tag recorded.</p>
           }
         }
+      </section>
+
+      <section class="panel span-8">
+        <header><h2>Hourly failures by reason</h2><p>NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <app-hourly-failure-chart [buckets]="hourly()?.buckets ?? []" />
       </section>
 
       <section class="panel span-8">

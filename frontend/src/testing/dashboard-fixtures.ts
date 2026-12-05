@@ -53,6 +53,8 @@ export function bucket(hour: number, pass = 0, fail = 0, avg: number | null = nu
     date: '2026-12-02', label: `${pad(hour)}:00–${pad((hour + 1) % 24)}:00`, is_current: hour === 12, is_future: hour > 12,
     total, pass, fail, pass_rate: total ? Math.round((pass * 10000) / total) / 100 : null,
     avg_cycle_time_seconds: avg, cycle_time_samples: avg === null ? 0 : total,
+    failure_reasons: fail ? [{ code: 'coil_short', name: 'Coil Short', count: fail }] : [],
+    unclassified_failures: 0,
   };
 }
 
@@ -77,8 +79,26 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
       avg_cycle_time_seconds: produced ? 12.8 : null, cycle_time_samples: produced ? 98 : 0,
       min_cycle_time_seconds: produced ? 11 : null, max_cycle_time_seconds: produced ? 15 : null,
     },
+    failure_analysis: {
+      failed_events: fail,
+      classified_failed_events: produced ? 3 : 0,
+      unclassified_failed_events: produced ? 1 : 0,
+      multiple_reason_events: produced ? 1 : 0,
+      failed_test_occurrences: produced ? 4 : 0,
+      percentage_basis: 'failed_test_occurrences',
+      reasons: [
+        { code: 'coil_short', name: 'Coil Short', count: produced ? 3 : 0, percentage: produced ? 75 : 0 },
+        { code: 'continuity_on', name: 'Continuity ON', count: produced ? 1 : 0, percentage: produced ? 25 : 0 },
+        { code: 'aging_test', name: 'Aging Test', count: 0, percentage: 0 },
+        { code: 'coil_to_cont_com', name: 'Coil to Cont COM', count: 0, percentage: 0 },
+        { code: 'coil_to_cont_no', name: 'Coil to Cont NO', count: 0, percentage: 0 },
+        { code: 'pull_in', name: 'Pull-In', count: 0, percentage: 0 },
+        { code: 'drop_out_v', name: 'Drop-Out V', count: 0, percentage: 0 },
+        { code: 'coil_resistance', name: 'Coil Resistance', count: 0, percentage: 0 },
+      ],
+    },
     ideal: level === 'station'
-      ? { ideal_cycle_time_seconds: 12, configured: true, capacity: { per_plc_per_hour: 300, per_hour: 600 }, stations_missing_ideal: 0 }
+      ? { ideal_cycle_time_seconds: 12, configured: true, capacity: { per_hour: 600 }, stations_missing_ideal: 0 }
       : { ideal_cycle_time_seconds: null, configured: null, capacity: null, stations_missing_ideal: 1 },
     connectivity: { active_plcs: 3, connected: 2, disconnected: 1, by_status: { CONNECTED: 2, STALE: 1, ERROR: 0, DISCONNECTED: 0, UNKNOWN: 0 } },
     collector: { enabled: true, running_in_this_process: true, mode: 'mock' },
@@ -90,12 +110,12 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
       {
         ...item(101, 'Middle Testing', produced ? 70 : 0, produced ? 3 : 0), line: { id: 11, name: '20 Amp Manual' },
         plant: { id: 1, name: 'BGLIIN' }, active_plcs: 2, ideal_cycle_time_seconds: 12,
-        capacity: { per_plc_per_hour: 300, per_hour: 600 },
+        capacity: { per_hour: 600 },
       },
       {
         ...item(102, 'Final Testing', produced ? 26 : 0, produced ? 1 : 0), line: { id: 11, name: '20 Amp Manual' },
         plant: { id: 1, name: 'BGLIIN' }, active_plcs: 1, ideal_cycle_time_seconds: null,
-        capacity: { per_plc_per_hour: null, per_hour: null },
+        capacity: { per_hour: null },
       },
     ],
     generated_at: '2026-12-02T06:30:00+00:00',
@@ -106,6 +126,7 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
 export function hourlyFor(level: ScopeInfo['level'], produced = true): Hourly {
   return {
     scope: SCOPES[level], period: PERIOD, ideal_cycle_time_seconds: level === 'station' ? 12 : null,
+    target_units_per_hour: level === 'station' ? 600 : null,
     mixed_stations: level !== 'station',
     buckets: Array.from({ length: 24 }, (_, hour) =>
       produced && hour >= 9 && hour <= 11 ? bucket(hour, 30 + hour, hour === 10 ? 4 : 0, 12 + hour / 10) : bucket(hour)),
@@ -117,7 +138,8 @@ export function eventsFor(produced = true): RecentEvents {
   return {
     generated_at: '2026-12-02T06:30:00+00:00',
     events: produced ? [{
-      event_uuid: 'e1', occurred_at: '2026-12-02T06:29:58+00:00', result: 'FAIL', cycle_time_seconds: 13.4,
+      event_uuid: 'e1', occurred_at: '2026-12-02T06:29:58+00:00', result: 'FAIL',
+      failure_reasons: [{ code: 'coil_short', name: 'Coil Short' }], cycle_time_seconds: 13.4,
       cycle_start_at: '2026-12-02T06:29:45+00:00', hour_bucket_start: '2026-12-02T06:30:00+00:00',
       plc: { id: 1, code: 'PLC_01', name: 'Tester 1' }, station: { id: 101, name: 'Middle Testing' },
       line: { id: 11, name: '20 Amp Manual' }, plant: { id: 1, name: 'BGLIIN' },

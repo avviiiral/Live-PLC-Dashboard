@@ -26,17 +26,17 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
     @if (!points().length) {
       <div class="viz-empty" role="status">
         <strong>No measured cycle times in this period</strong>
-        <span>A cycle time is recorded when the collector observes idle, processing and a final PASS/FAIL value on the same PLC.</span>
+        <span>A measured duration requires the same PLC to be observed in the idle → processing → PASS/FAIL sequence. Result-only transitions still count as production, but no duration is invented.</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Measured average</th><th scope="col">Cycles measured</th><th scope="col">Ideal</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">Measured average</th><th scope="col">Measured / total</th><th scope="col">Ideal</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.cycle_time_samples">
                 <th scope="row">{{ bucket.label }}</th><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td>
-                <td>{{ bucket.cycle_time_samples }}</td><td>{{ seconds(ideal()) }}</td>
+                <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td>
               </tr>
             }
           </tbody>
@@ -79,7 +79,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
             <div class="viz-tooltip-title">{{ bucket.label }}</div>
             @if (bucket.cycle_time_samples) {
               <div class="viz-tooltip-row"><strong>{{ seconds(bucket.avg_cycle_time_seconds) }}</strong><span><i class="viz-line-key measure"></i>measured average</span></div>
-              <div class="viz-tooltip-row"><strong>{{ bucket.cycle_time_samples }}</strong><span>cycles measured</span></div>
+              <div class="viz-tooltip-row"><strong>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</strong><span>cycles measured</span></div>
             } @else {
               <div class="viz-tooltip-row"><span>No measured cycles</span></div>
             }

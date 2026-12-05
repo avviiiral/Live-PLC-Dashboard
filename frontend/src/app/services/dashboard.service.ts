@@ -64,7 +64,8 @@ export interface FailureAnalysis {
   classified_failed_events: number;
   unclassified_failed_events: number;
   multiple_reason_events: number;
-  percentage_basis: 'failed_events';
+  failed_test_occurrences: number;
+  percentage_basis: 'failed_test_occurrences';
   reasons: FailureReason[];
 }
 export interface Summary {
@@ -85,6 +86,7 @@ export interface Summary {
   stations: StationPerformance[];
   generated_at: string;
 }
+export interface HourlyFailureReason { code: string; name: string; count: number; }
 export interface HourlyBucket extends ProductionFigures {
   hour_start: string;
   hour_end: string;
@@ -92,6 +94,8 @@ export interface HourlyBucket extends ProductionFigures {
   label: string;
   is_current: boolean;
   is_future: boolean;
+  failure_reasons: HourlyFailureReason[];
+  unclassified_failures: number;
 }
 export interface Hourly {
   scope: ScopeInfo;

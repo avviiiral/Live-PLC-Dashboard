@@ -8,12 +8,13 @@ import {
 } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import {
-  DashboardFilters, DashboardService, DashboardSnapshot, Hierarchy, LivePlc, PlcStatus,
+  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, PlcStatus,
 } from '../../services/dashboard.service';
 import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
 import { DistributionChart } from './charts/distribution-chart';
 import { HourlyChart } from './charts/hourly-chart';
+import { HourlyFailureChart } from './charts/hourly-failure-chart';
 import {
   ALL_FILTERS, findLine, findPlant, findStation, sameFilters, sanitizeFilters, withLine, withPlant, withStation,
 } from './dashboard-state';
@@ -51,7 +52,7 @@ function pageVisible(): boolean {
   selector: 'app-overview',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, HourlyChart, CycleTimeChart, DistributionChart, ComparisonChart],
+  imports: [RouterLink, HourlyChart, HourlyFailureChart, CycleTimeChart, DistributionChart, ComparisonChart],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
 })
@@ -112,20 +113,33 @@ export class Overview {
   });
 
   readonly failurePieBackground = computed(() => {
-    const reasons = this.summary()?.failure_analysis.reasons ?? [];
-    const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
+    const reasons = this.failureReasons();
+    const total = this.failureReasonTotal();
     if (!total) return 'conic-gradient(#e8ece7 0% 100%)';
     const palette = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86'];
     let cursor = 0;
-    const slices = reasons.filter((reason) => reason.count > 0).map((reason) => {
+    const slices = reasons.map((reason, index) => {
       const start = cursor;
       cursor += (reason.count / total) * 100;
-      return `${palette[reasons.indexOf(reason) % palette.length]} ${start}% ${cursor}%`;
+      return `${palette[index % palette.length]} ${start}% ${cursor}%`;
     });
     return `conic-gradient(${slices.join(', ')})`;
   });
 
   readonly summary = computed(() => this.snapshot()?.summary ?? null);
+  readonly activeFailureReasonCode = signal<string | null>(null);
+  readonly failureReasons = computed(() =>
+    this.summary()?.failure_analysis.reasons.filter((reason) => reason.count > 0) ?? []
+  );
+  readonly topNotOkReason = computed(() => {
+    const reasons = this.failureReasons();
+    if (!reasons.length) return null;
+    return [...reasons].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))[0];
+  });
+  readonly activeFailureReason = computed(() =>
+    this.failureReasons().find((reason) => reason.code === this.activeFailureReasonCode()) ?? null
+  );
+  readonly failureReasonTotal = computed(() => this.summary()?.failure_analysis.failed_test_occurrences ?? 0);
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
   readonly live = computed(() => this.snapshot()?.live ?? null);
   readonly events = computed(() => this.snapshot()?.events.events ?? []);
@@ -270,6 +284,40 @@ export class Overview {
 
   toggleEvent(uuid: string): void {
     this.expandedEvent.set(this.expandedEvent() === uuid ? null : uuid);
+  }
+
+  setActiveFailureReason(code: string): void { this.activeFailureReasonCode.set(code); }
+  clearActiveFailureReason(): void { this.activeFailureReasonCode.set(null); }
+
+  onFailurePiePointer(event: PointerEvent): void {
+    const reasons = this.failureReasons();
+    const total = this.failureReasonTotal();
+    const element = event.currentTarget as HTMLElement;
+    const rect = element.getBoundingClientRect();
+    if (!total || !rect.width || !rect.height) {
+      this.clearActiveFailureReason();
+      return;
+    }
+    const radius = Math.min(rect.width, rect.height) / 2;
+    const dx = event.clientX - (rect.left + rect.width / 2);
+    const dy = event.clientY - (rect.top + rect.height / 2);
+    const distance = Math.hypot(dx, dy);
+    if (distance < radius * 0.54 || distance > radius) {
+      this.clearActiveFailureReason();
+      return;
+    }
+    const angle = (Math.atan2(dy, dx) * 180 / Math.PI + 450) % 360;
+    let cursor = 0;
+    let selected: FailureReason | null = null;
+    for (const reason of reasons) {
+      const sweep = (reason.count / total) * 360;
+      if (angle >= cursor && angle < cursor + sweep) {
+        selected = reason;
+        break;
+      }
+      cursor += sweep;
+    }
+    this.activeFailureReasonCode.set(selected?.code ?? null);
   }
 
   clock(iso: string | null | undefined, withSeconds = true): string {

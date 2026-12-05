@@ -73,6 +73,8 @@ class Station(models.Model):
     polling_interval_ms = models.PositiveIntegerField(default=1000)
     reconnect_interval_ms = models.PositiveIntegerField(default=3000)
     event_detection_config = models.JSONField(default=dict)
+    # Raw PLC state values mapped to labels per station; keys are JSON strings.
+    tag_state_mapping = models.JSONField(default=dict, blank=True)
     # Configured per station; never defaulted. NULL means "not configured yet".
     ideal_cycle_time_seconds = models.DecimalField(
         max_digits=9, decimal_places=3, null=True, blank=True,
@@ -149,6 +151,7 @@ class PLCTag(models.Model):
     address = models.CharField(max_length=32)
     data_type = models.CharField(max_length=20, choices=DataType.choices, default=DataType.INT16)
     role = models.CharField(max_length=20, choices=TagRole.choices, default=TagRole.MEASUREMENT)
+    include_in_failure_analysis = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
