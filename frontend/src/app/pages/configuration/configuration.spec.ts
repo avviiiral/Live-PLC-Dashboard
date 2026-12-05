@@ -4,9 +4,18 @@ import { ConfigurationService } from '../../services/configuration.service';
 
 describe('ConfigurationPage station analytics settings', () => {
   const detail = {
-    id: 5, station_id: 'S', name: 'Station', polling_interval_ms: 1000, reconnect_interval_ms: 3000,
-    ideal_cycle_time_seconds: 12, plant: 'P', line: 'L', plc_count: 1, tag_count: 2,
-    table_name: 'production_station_p_l_s_s5', table_columns: 2,
+    id: 5,
+    station_id: 'S',
+    name: 'Station',
+    polling_interval_ms: 1000,
+    reconnect_interval_ms: 3000,
+    ideal_cycle_time_seconds: 12,
+    plant: 'P',
+    line: 'L',
+    plc_count: 1,
+    tag_count: 2,
+    table_name: 'production_station_p_l_s_s5',
+    table_columns: 2,
   };
   let api: Record<string, ReturnType<typeof vi.fn>>;
 
@@ -17,7 +26,10 @@ describe('ConfigurationPage station analytics settings', () => {
       stationDetail: vi.fn().mockResolvedValue(detail),
       updateIdealCycleTime: vi.fn().mockResolvedValue({ ...detail, ideal_cycle_time_seconds: 9.5 }),
       confirm: vi.fn().mockResolvedValue({
-        saved: true, semantics: 'replace', collector_reload: 'not_running', collector_reload_error: null,
+        saved: true,
+        semantics: 'replace',
+        collector_reload: 'not_running',
+        collector_reload_error: null,
         stats: { plcs_created: 1, plcs_updated: 0, plcs_deactivated: 0 },
       }),
     };
@@ -34,7 +46,7 @@ describe('ConfigurationPage station analytics settings', () => {
     page.idealDraft = '9.5';
     await page.saveIdealCycleTime();
     expect(api['updateIdealCycleTime']).toHaveBeenCalledWith(5, 9.5);
-    expect(page.idealMessage()).toBe('Ideal cycle time saved.');
+    expect(page.idealMessage()).toBe('Configured cycle time saved.');
   });
 
   it('rejects non-positive values without calling the API', async () => {
@@ -75,6 +87,8 @@ describe('ConfigurationPage station analytics settings', () => {
     await page.confirmImport();
     expect(page.message()).toContain('Import saved.');
     expect(page.errors()[0].message).toContain('Could not load the station analytics settings');
-    expect(page.errors().some((item: { message: string }) => item.message.includes('Import failed'))).toBe(false);
+    expect(
+      page.errors().some((item: { message: string }) => item.message.includes('Import failed')),
+    ).toBe(false);
   });
 });
