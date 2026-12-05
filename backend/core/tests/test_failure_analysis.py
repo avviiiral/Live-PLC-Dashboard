@@ -15,6 +15,8 @@ class FailureReasonAnalysisTests(TestCase):
             ("Pull_In", "MW422", "measurement"),
             ("Coil_Resistance_MW426", "MW426", "measurement"),
         ))
+        self.station.tag_state_mapping = {"2": "FAIL"}
+        self.station.save(update_fields=["tag_state_mapping"])
         user = get_user_model().objects.create_user("failure-reader", password="pw")
         self.client = APIClient()
         self.client.force_authenticate(user)
@@ -40,11 +42,11 @@ class FailureReasonAnalysisTests(TestCase):
         self.assertEqual(analysis["unclassified_failed_events"], 0)
         self.assertEqual(analysis["multiple_reason_events"], 2)
         reasons = {item["code"]: item for item in analysis["reasons"]}
-        self.assertEqual(reasons["coil_short"]["count"], 2)
-        self.assertEqual(reasons["continuity_on"]["count"], 1)
-        self.assertEqual(reasons["pull_in"]["count"], 1)
-        self.assertEqual(reasons["coil_resistance"]["count"], 0)
-        self.assertNotIn("diode_test", reasons)
+        self.assertEqual(reasons["Coil_Short_MW3008"]["count"], 2)
+        self.assertEqual(reasons["Continuity_ON_MW412"]["count"], 1)
+        self.assertEqual(reasons["Pull_In"]["count"], 1)
+        self.assertEqual(reasons["Coil_Resistance_MW426"]["count"], 0)
+        self.assertNotIn("Diode_Test_MW5026", reasons)
         self.assertEqual(reasons["coil_short"]["percentage"], 100.0)
 
     def test_hourly_endpoint_groups_failure_reasons_by_reporting_hour(self):
@@ -64,8 +66,8 @@ class FailureReasonAnalysisTests(TestCase):
         buckets = {item["label"][:5]: item for item in response.data["buckets"]}
         self.assertEqual(buckets["09:00"]["fail"], 2)
         self.assertEqual(buckets["09:00"]["failure_reasons"], [
-            {"code": "coil_short", "name": "Coil Short", "count": 1},
-            {"code": "continuity_on", "name": "Continuity ON", "count": 1},
+            {"code": "Coil_Short_MW3008", "name": "Coil_Short_MW3008", "count": 1},
+            {"code": "Continuity_ON_MW412", "name": "Continuity_ON_MW412", "count": 1},
         ])
         self.assertEqual(buckets["10:00"]["fail"], 1)
         self.assertEqual(buckets["10:00"]["failure_reasons"], [])
@@ -80,6 +82,6 @@ class FailureReasonAnalysisTests(TestCase):
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["events"][0]["failure_reasons"], [
-            {"code": "coil_short", "name": "Coil Short"},
-            {"code": "pull_in", "name": "Pull-In"},
+            {"code": "Coil_Short_MW3008", "name": "Coil_Short_MW3008"},
+            {"code": "Pull_In", "name": "Pull_In"},
         ])
