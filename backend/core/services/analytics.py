@@ -246,7 +246,11 @@ def _failure_metadata(events):
 def failure_analysis(events) -> dict:
     """Aggregate failed test tags using only station-configured names and state encodings."""
     mappings, names = _failure_metadata(events)
-    counts = {}
+    # Keep every configured measurement tag visible, including tags that have
+    # no FAIL occurrences in the selected period. This distinguishes a true
+    # zero from a missing/unconfigured tag in dashboard analytics.
+    configured_names = set().union(*names.values()) if names else set()
+    counts = {name: 0 for name in configured_names}
     failed_events = classified_events = multiple_reason_events = 0
     rows = events.filter(result=FAIL).values_list("station_id", "tag_values").iterator(chunk_size=500)
     for station_id, tag_values in rows:
