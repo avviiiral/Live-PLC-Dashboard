@@ -64,7 +64,8 @@ export interface FailureAnalysis {
   classified_failed_events: number;
   unclassified_failed_events: number;
   multiple_reason_events: number;
-  percentage_basis: 'failed_events';
+  failed_test_occurrences: number;
+  percentage_basis: 'failed_test_occurrences';
   reasons: FailureReason[];
 }
 export interface Summary {
