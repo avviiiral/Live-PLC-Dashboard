@@ -2,6 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from core.models import PLCTag
 from core.tests.factories import ist, make_event, make_station
 
 
@@ -17,6 +18,10 @@ class FailureReasonAnalysisTests(TestCase):
         ))
         self.station.tag_state_mapping = {"2": "FAIL"}
         self.station.save(update_fields=["tag_state_mapping"])
+        # Diode Test is a diagnostic measurement, not a production failure reason.
+        PLCTag.objects.filter(
+            plc__station=self.station, name="Diode_Test_MW5026"
+        ).update(include_in_failure_analysis=False)
         user = get_user_model().objects.create_user("failure-reader", password="pw")
         self.client = APIClient()
         self.client.force_authenticate(user)
