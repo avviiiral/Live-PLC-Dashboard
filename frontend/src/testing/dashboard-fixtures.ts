@@ -84,7 +84,8 @@ export function summaryFor(level: ScopeInfo['level'], produced = true, overrides
       classified_failed_events: produced ? 3 : 0,
       unclassified_failed_events: produced ? 1 : 0,
       multiple_reason_events: produced ? 1 : 0,
-      percentage_basis: 'failed_events',
+      failed_test_occurrences: produced ? 4 : 0,
+      percentage_basis: 'failed_test_occurrences',
       reasons: [
         { code: 'coil_short', name: 'Coil Short', count: produced ? 3 : 0, percentage: produced ? 75 : 0 },
         { code: 'continuity_on', name: 'Continuity ON', count: produced ? 1 : 0, percentage: produced ? 25 : 0 },
