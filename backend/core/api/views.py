@@ -321,7 +321,7 @@ class PLCImportTemplateView(SuperuserAPIView):
         help_sheet.append(["PLC_Tags is the import sheet. Replace its contents with real PLC configuration before importing."])
         help_sheet.append(["Sample_Data is illustrative only. 192.0.2.10 and 192.0.2.11 are documentation IPs, not real PLC addresses."])
         help_sheet.append(["Only siemens_s7 is supported. Rack 0 and Slot 1 are the S7-1200 example defaults."])
-        help_sheet.append(["Import the workbook against one selected Station in the administration page."])
+        help_sheet.append(["Set Include_In_Failure_Analysis to TRUE for production failure reasons and FALSE for diagnostic/non-failure tags. Blank values default to TRUE."])\n        help_sheet.append(["Result-role tags are always excluded from failure-reason classification, regardless of this setting."])\n        help_sheet.append(["Import the workbook against one selected Station in the administration page."])
         help_sheet.column_dimensions["A"].width = 120
         for column, width in {
             "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
