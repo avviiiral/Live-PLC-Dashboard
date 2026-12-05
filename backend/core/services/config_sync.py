@@ -65,7 +65,6 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                                         setattr(tag, key, tag_config.get(key, True))
                                     else:
                                         setattr(tag, key, tag_config[key])
-                                    setattr(tag, key, tag_config[key])
                                 tag.save()
                                 created_tag = False
                             else:
