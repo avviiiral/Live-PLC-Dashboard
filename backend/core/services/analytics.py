@@ -531,6 +531,7 @@ def hourly(scope: Scope, period: Period) -> dict:
 
 
 def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_values: bool) -> dict:
+    failure_mappings, failure_tag_names = _failure_metadata(_events(scope, period))
     events = (
         _events(scope, period)
         .select_related("plc", "station__production_line__plant")
@@ -542,7 +543,7 @@ def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_v
             "event_uuid": str(event.event_uuid),
             "occurred_at": event.occurred_at.isoformat(),
             "result": event.result,
-            "failure_reasons": _failure_reasons(event.tag_values) if event.result == FAIL else [],
+            "failure_reasons": _failure_reasons(event.tag_values, failure_mappings.get(event.station_id, {}), failure_tag_names.get(event.station_id, set())) if event.result == FAIL else [],
             "cycle_time_seconds": _round(event.cycle_time_seconds),
             "cycle_start_at": event.cycle_start_at.isoformat() if event.cycle_start_at else None,
             "hour_bucket_start": event.hour_bucket_start.isoformat() if event.hour_bucket_start else None,
