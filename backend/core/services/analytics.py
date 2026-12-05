@@ -213,49 +213,52 @@ def _production(row: dict | None) -> dict:
 
 
 
-# Eight configured tests are included. Diode Test is intentionally excluded.
-# Names with PLC memory suffixes (e.g. _MW3008) map to the same reason.
-FAILURE_TESTS = (
-    ("coil_short", "Coil Short"),
-    ("continuity_on", "Continuity ON"),
-    ("aging_test", "Aging Test"),
-    ("coil_to_cont_com", "Coil to Cont COM"),
-    ("coil_to_cont_no", "Coil to Cont NO"),
-    ("pull_in", "Pull-In"),
-    ("drop_out_v", "Drop-Out V"),
-    ("coil_resistance", "Coil Resistance"),
-)
-
-
-def _failure_reasons(tag_values: dict | None) -> list[dict]:
-    """Return every configured test recorded as NG (2) for one product."""
+def _failure_reasons(tag_values, state_mapping, configured_names):
+    """Return configured test tags whose station-defined state label is FAIL."""
     values = tag_values if isinstance(tag_values, dict) else {}
-    reasons = {}
-    for raw_name, raw_value in values.items():
-        if isinstance(raw_value, bool) or raw_value != 2:
+    mapping = state_mapping if isinstance(state_mapping, dict) else {}
+    reasons = []
+    for name in configured_names:
+        raw_value = values.get(name)
+        if name not in values or isinstance(raw_value, bool):
             continue
-        normalized = re.sub(r"[^a-z0-9]", "", str(raw_name).lower())
-        for code, label in FAILURE_TESTS:
-            if normalized.startswith(code.replace("_", "")):
-                reasons[code] = {"code": code, "name": label}
-                break
-    return list(reasons.values())
+        label = mapping.get(str(raw_value))
+        if isinstance(label, str) and label.strip().casefold() == "fail":
+            reasons.append({"code": name, "name": name})
+    return reasons
+
+
+def _failure_metadata(events):
+    station_ids = set(events.values_list("station_id", flat=True).distinct())
+    stations = {
+        station.pk: station.tag_state_mapping
+        for station in Station.objects.filter(pk__in=station_ids).only("id", "tag_state_mapping")
+    }
+    tags = PLCTag.objects.filter(
+        plc__station_id__in=station_ids, plc__is_active=True, is_active=True,
+    ).exclude(role=PLCTag.TagRole.RESULT).values_list("plc__station_id", "name")
+    names = {}
+    for station_id, name in tags:
+        names.setdefault(station_id, set()).add(name)
+    return stations, names
 
 
 def failure_analysis(events) -> dict:
-    """Aggregate NG reasons for the current scope/date; multi-fail products count per reason."""
-    counts = {code: 0 for code, _ in FAILURE_TESTS}
+    """Aggregate failed test tags using only station-configured names and state encodings."""
+    mappings, names = _failure_metadata(events)
+    counts = {}
     failed_events = classified_events = multiple_reason_events = 0
-    values = events.filter(result=FAIL).values_list("tag_values", flat=True).iterator(chunk_size=500)
-    for tag_values in values:
+    rows = events.filter(result=FAIL).values_list("station_id", "tag_values").iterator(chunk_size=500)
+    for station_id, tag_values in rows:
         failed_events += 1
-        reasons = _failure_reasons(tag_values)
+        reasons = _failure_reasons(tag_values, mappings.get(station_id, {}), names.get(station_id, set()))
         if reasons:
             classified_events += 1
         if len(reasons) > 1:
             multiple_reason_events += 1
         for reason in reasons:
-            counts[reason["code"]] += 1
+            code = reason["code"]
+            counts[code] = counts.get(code, 0) + 1
     return {
         "failed_events": failed_events,
         "classified_failed_events": classified_events,
@@ -263,47 +266,40 @@ def failure_analysis(events) -> dict:
         "multiple_reason_events": multiple_reason_events,
         "percentage_basis": "failed_events",
         "reasons": [
-            {"code": code, "name": label, "count": counts[code],
-             "percentage": round(counts[code] * 100 / failed_events, 2) if failed_events else 0.0}
-            for code, label in FAILURE_TESTS
+            {"code": name, "name": name, "count": count,
+             "percentage": round(count * 100 / failed_events, 2) if failed_events else 0.0}
+            for name, count in sorted(counts.items())
         ],
     }
 
 
-
 def hourly_failure_reasons(events) -> dict:
-    """Count configured NG test reasons by the event's reporting-hour bucket."""
+    """Count station-configured failed test tags by reporting-hour bucket."""
+    mappings, names = _failure_metadata(events)
     counts_by_hour = {}
     unclassified_by_hour = {}
-    rows = (
-        events.filter(result=FAIL, hour_bucket_start__isnull=False)
-        .values_list("hour_bucket_start", "tag_values")
-        .iterator(chunk_size=500)
-    )
-    for hour_start, tag_values in rows:
-        reasons = _failure_reasons(tag_values)
+    rows = events.filter(result=FAIL, hour_bucket_start__isnull=False).values_list(
+        "station_id", "hour_bucket_start", "tag_values"
+    ).iterator(chunk_size=500)
+    for station_id, hour_start, tag_values in rows:
+        reasons = _failure_reasons(tag_values, mappings.get(station_id, {}), names.get(station_id, set()))
         counts = counts_by_hour.setdefault(hour_start, {})
         for reason in reasons:
-            counts[reason["code"]] = counts.get(reason["code"], 0) + 1
+            name = reason["code"]
+            counts[name] = counts.get(name, 0) + 1
         if not reasons:
             unclassified_by_hour[hour_start] = unclassified_by_hour.get(hour_start, 0) + 1
-
-    result = {}
-    for hour_start, counts in counts_by_hour.items():
-        result[hour_start] = [
-            {"code": code, "name": label, "count": counts[code]}
-            for code, label in FAILURE_TESTS if counts.get(code, 0)
-        ]
-    for hour_start, count in unclassified_by_hour.items():
-        result.setdefault(hour_start, [])
-    return {
-        hour_start: {
-            "failure_reasons": result.get(hour_start, []),
-            "unclassified_failures": unclassified_by_hour.get(hour_start, 0),
-        }
-        for hour_start in set(result) | set(unclassified_by_hour)
+    result = {
+        hour: [{"code": name, "name": name, "count": count} for name, count in sorted(counts.items())]
+        for hour, counts in counts_by_hour.items()
     }
-
+    for hour in unclassified_by_hour:
+        result.setdefault(hour, [])
+    return {
+        hour: {"failure_reasons": result.get(hour, []),
+               "unclassified_failures": unclassified_by_hour.get(hour, 0)}
+        for hour in set(result) | set(unclassified_by_hour)
+    }
 
 
 def _ideal(value: Decimal | None) -> float | None:
