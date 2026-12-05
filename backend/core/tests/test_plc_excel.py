@@ -74,6 +74,8 @@ class PLCImportAPITests(TestCase):
         rows = [
             [*self.rows[0], False],
             [*self.rows[1], True],
+            ["PLC_1", "PLC One", "192.168.0.1", "siemens_s7", 0, 1,
+             "Diode_Test_MW5026", "MW5026", "int16", "measurement", False],
         ]
         response = self.client.post(
             "/api/v1/config/plc-import/confirm/",
@@ -85,6 +87,8 @@ class PLCImportAPITests(TestCase):
         self.assertFalse(tag.include_in_failure_analysis)
         measurement = PLCTag.objects.get(plc__plc_id="PLC_1", name="Coil_Short_MW3008", is_active=True)
         self.assertTrue(measurement.include_in_failure_analysis)
+        diode = PLCTag.objects.get(plc__plc_id="PLC_1", name="Diode_Test_MW5026", is_active=True)
+        self.assertFalse(diode.include_in_failure_analysis)
 
     def test_replace_deactivates_missing_plc_and_preserves_event(self):
         self._login(self.admin)
