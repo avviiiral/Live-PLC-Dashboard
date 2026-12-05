@@ -131,6 +131,11 @@ export class Overview {
   readonly failureReasons = computed(() =>
     this.summary()?.failure_analysis.reasons.filter((reason) => reason.count > 0) ?? []
   );
+  readonly topNotOkReason = computed(() => {
+    const reasons = this.failureReasons();
+    if (!reasons.length) return null;
+    return [...reasons].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))[0];
+  });
   readonly activeFailureReason = computed(() =>
     this.failureReasons().find((reason) => reason.code === this.activeFailureReasonCode()) ?? null
   );
