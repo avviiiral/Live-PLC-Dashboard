@@ -218,7 +218,7 @@ def _failure_reasons(tag_values, state_mapping, configured_names):
     values = tag_values if isinstance(tag_values, dict) else {}
     mapping = state_mapping if isinstance(state_mapping, dict) else {}
     reasons = []
-    for name in configured_names:
+    for name in sorted(configured_names):
         raw_value = values.get(name)
         if name not in values or isinstance(raw_value, bool):
             continue
