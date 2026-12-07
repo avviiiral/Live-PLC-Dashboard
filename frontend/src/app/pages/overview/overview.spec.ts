@@ -261,9 +261,12 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('Production data could not be loaded');
     expect(text()).toContain('Django is running');
   });
+<<<<<<< HEAD
 readonly inactivityAlerts = signal<
   ProductionInactivityAlert[]
 >([]);
+=======
+>>>>>>> c71dfcbe767f90bc6e7505abf4f7d9e6f21fa869
   it('asks the user to sign in when the API rejects the session', () => {
     fixture = TestBed.createComponent(Overview);
     fixture.detectChanges();

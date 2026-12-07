@@ -266,6 +266,7 @@ class StationConfigurationDetailView(SuperuserAPIView):
             return Response({"detail": f"Unsupported field(s): {', '.join(sorted(unknown))}."}, status=400)
         if not editable & set(request.data):
             return Response(
+<<<<<<< HEAD
     {
         "detail": (
             "At least one editable station configuration field is required."
@@ -273,6 +274,11 @@ class StationConfigurationDetailView(SuperuserAPIView):
     },
     status=400,
 )
+=======
+                {"detail": "At least one editable station configuration field is required."},
+                status=400,
+            )
+>>>>>>> c71dfcbe767f90bc6e7505abf4f7d9e6f21fa869
         updates = {}
         if "ideal_cycle_time_seconds" in request.data:
             ideal, error = parse_ideal_cycle_time(request.data["ideal_cycle_time_seconds"])
@@ -284,6 +290,23 @@ class StationConfigurationDetailView(SuperuserAPIView):
                 updates["machine_state_config"] = parse_machine_state_config(request.data["machine_state_config"]) or {}
             except MachineStateConfigError as exc:
                 return Response({"detail": str(exc)}, status=400)
+        if "no_result_alert_threshold_seconds" in request.data:
+            raw_threshold = request.data["no_result_alert_threshold_seconds"]
+            if raw_threshold is None or raw_threshold == "":
+                updates["no_result_alert_threshold_seconds"] = None
+            else:
+                try:
+                    if isinstance(raw_threshold, bool):
+                        raise ValueError
+                    threshold = int(raw_threshold)
+                    if threshold < 1 or str(raw_threshold).strip() not in {str(threshold), f"+{threshold}"}:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    return Response(
+                        {"detail": "no_result_alert_threshold_seconds must be a positive integer or null."},
+                        status=400,
+                    )
+                updates["no_result_alert_threshold_seconds"] = threshold
         with transaction.atomic():
             try:
                 station = Station.objects.select_for_update().select_related(

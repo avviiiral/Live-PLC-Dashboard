@@ -54,6 +54,10 @@ export class ConfigurationPage implements OnInit {
   readonly stateMessage = signal('');
   readonly stateError = signal('');
   readonly savingState = signal(false);
+  readonly inactivityMessage = signal('');
+  readonly inactivityError = signal('');
+  readonly savingInactivity = signal(false);
+  inactivityThresholdDraft = '';
   draftName = '';
   idealDraft = '';
   runningDraft = '';
@@ -181,6 +185,10 @@ export class ConfigurationPage implements OnInit {
       this.stationDetail.set(detail);
       this.idealDraft = detail.ideal_cycle_time_seconds === null ? '' : String(detail.ideal_cycle_time_seconds);
       this.showMachineState(detail.machine_state_config ?? null);
+      this.inactivityThresholdDraft =
+        detail.no_result_alert_threshold_seconds === null
+          ? ''
+          : String(detail.no_result_alert_threshold_seconds);
     } catch (error: any) {
       this.stationDetail.set(null);
       this.errors.set([{

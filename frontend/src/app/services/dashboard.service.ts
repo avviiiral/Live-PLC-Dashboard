@@ -296,6 +296,21 @@ export class DashboardService {
       machine: this.machineUtilization(filters).pipe(catchError(() => of(null))),
     });
   }
+<<<<<<< HEAD
+=======
+
+  productionInactivity(filters: DashboardFilters): Observable<ProductionInactivityResponse> {
+    return this.http.get<ProductionInactivityResponse>(
+      `${apiBase()}/dashboard/production-inactivity/`,
+      {
+        params: filterParams({ ...filters, date: null }),
+        withCredentials: true,
+      },
+    );
+  }
+}
+
+>>>>>>> c71dfcbe767f90bc6e7505abf4f7d9e6f21fa869
 export interface ProductionInactivityAlert {
   id: string;
 
@@ -324,6 +339,18 @@ export interface ProductionInactivityAlert {
   threshold_seconds: number;
 
   status: 'active';
+<<<<<<< HEAD
+=======
+}
+
+export interface ProductionInactivityResponse {
+  scope: {
+    level: 'all' | 'plant' | 'line' | 'station';
+  };
+
+  alerts: ProductionInactivityAlert[];
+  generated_at: string;
+>>>>>>> c71dfcbe767f90bc6e7505abf4f7d9e6f21fa869
 }
 
 export interface ProductionInactivityResponse {
