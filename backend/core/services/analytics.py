@@ -216,17 +216,17 @@ def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
         .values_list("plc_id", "station_id", "occurred_at", "cycle_time_seconds", "hour_bucket_start")
     )
     for plc_id, station_id, occurred_at, measured_seconds, hour_start in events.iterator(chunk_size=1000):
-        previous = previous_by_plc.get(plc_id)
+        plc_key = (station_id, plc_id)
+        previous = previous_by_plc.get(plc_key)
         sample = None
         idle_seconds = 0.0
+        interval = (occurred_at - previous).total_seconds() if previous is not None else None
+        if interval is not None and interval > idle_threshold:
+            idle_seconds = interval - idle_threshold
         if measured_seconds is not None and float(measured_seconds) > 0:
             sample = float(measured_seconds)
-        elif previous is not None:
-            interval = (occurred_at - previous).total_seconds()
-            if 0 < interval <= idle_threshold:
-                sample = interval
-            elif interval > idle_threshold:
-                idle_seconds = interval - idle_threshold
+        elif interval is not None and 0 < interval <= idle_threshold:
+            sample = interval
 
         if occurred_at >= period.start and hour_start is not None:
             if sample is not None:
@@ -237,7 +237,7 @@ def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
                 all_idle.append(idle_seconds)
                 by_station.setdefault(station_id, {"cycles": [], "idle": []})["idle"].append(idle_seconds)
                 by_hour.setdefault(hour_start, {"cycles": [], "idle": []})["idle"].append(idle_seconds)
-        previous_by_plc[plc_id] = occurred_at
+        previous_by_plc[plc_key] = occurred_at
 
     def aggregate(values, idle_values=None):
         idle_values = idle_values or []
