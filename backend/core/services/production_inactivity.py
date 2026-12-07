@@ -14,9 +14,9 @@ from django.utils import timezone
 
 from core.models import ProductionEvent, Station, PLCDevice, PLCLiveSnapshot
 
-LIVE_THRESHOLD_SECONDS = 60
-FIRST_ALERT_SECONDS = 120
-REPEAT_ALERT_SECONDS = 120
+LIVE_THRESHOLD_SECONDS = settings.STATION_STATUS_LIVE_SECONDS
+FIRST_ALERT_SECONDS = settings.STATION_STATUS_FIRST_ALERT_SECONDS
+REPEAT_ALERT_SECONDS = settings.STATION_STATUS_REPEAT_ALERT_SECONDS
 
 
 def production_inactivity_data(scope, now=None):
