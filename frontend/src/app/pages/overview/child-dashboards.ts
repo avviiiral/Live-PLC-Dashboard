@@ -102,7 +102,7 @@ export class ChildDashboards {
       const filters = this.filters();
       const statuses = this.statuses();
       const level = this.level();
-      if (level === 'station' || !items.length) { this.dashboards.set([]); return; }
+      if (!items.length) { this.dashboards.set([]); return; }
       this.dashboards.set(items.map((item) => ({
         id: item.id, name: item.name, summary: null, hourly: null, machine: null, loading: true,
         error: false, ...this.inactivityFor(item.id, statuses, level),
@@ -111,7 +111,7 @@ export class ChildDashboards {
         switchMap(() => forkJoin(items.map((item) => {
           const childFilters: DashboardFilters = level === 'plant'
             ? { plantId: item.id, lineId: null, stationId: null, date: filters.date }
-            : { plantId: filters.plantId, lineId: item.id, stationId: null, date: filters.date };
+            : level === 'line'\n              ? { plantId: filters.plantId, lineId: item.id, stationId: null, date: filters.date }\n              : { plantId: filters.plantId, lineId: filters.lineId, stationId: item.id, date: filters.date };
           return forkJoin({
             summary: this.api.summary(childFilters),
             hourly: this.api.hourly(childFilters),
@@ -133,14 +133,14 @@ export class ChildDashboards {
     });
   }
 
-  heading(): string { return this.level() === 'all' ? 'Plant-wise production dashboards' : 'Line-wise production dashboards'; }
-  childNoun(): string { return this.level() === 'all' ? 'plants' : 'lines'; }
+  heading(): string { return this.level() === 'plant' ? 'Plant-wise production dashboards' : this.level() === 'line' ? 'Line-wise production dashboards' : 'Station-wise production dashboards'; }
+  childNoun(): string { return this.level() === 'plant' ? 'plants' : this.level() === 'line' ? 'lines' : 'stations'; }
   childContext(id: number): string {
     const item = this.items().find((entry) => entry.id === id);
     return item ? (item.is_active ? 'Active configuration' : 'Inactive configuration · historical production') : '';
   }
   private inactivityFor(id: number, statuses: ProductionInactivityStatus[], level: ChildLevel) {
-    const matched = statuses.filter((status) => level === 'plant' ? status.plant.id === id : status.line.id === id);
+    const matched = statuses.filter((status) => level === 'plant' ? status.plant.id === id : level === 'line' ? status.line.id === id : status.station.id === id);
     const measured = matched.filter((status) => status.elapsed_seconds !== null)
       .sort((a, b) => (b.elapsed_seconds ?? 0) - (a.elapsed_seconds ?? 0))[0];
     return { inactivitySeconds: measured?.elapsed_seconds ?? null, inactivityStation: measured?.station.name ?? null };
