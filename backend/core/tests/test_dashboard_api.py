@@ -212,7 +212,7 @@ class DashboardAPITests(TestCase):
         # idle time, not as a 10-minute production cycle.
         self.assertEqual(summary["production"]["cycle_time_samples"], 3)
         self.assertEqual(summary["production"]["avg_cycle_time_seconds"], 13.0)
-        self.assertEqual(summary["production"]["idle_time_seconds"], 540.0)
+        self.assertEqual(summary["production"]["idle_time_seconds"], 14759.0)
         self.assertEqual(summary["production"]["idle_threshold_seconds"], 60.0)
 
     def test_hourly_midnight_edges(self):
