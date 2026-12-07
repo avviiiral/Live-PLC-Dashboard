@@ -6,6 +6,7 @@ PASS/FAIL event within the last minute.
 """
 from datetime import timedelta
 
+import json
 from django.db.models import Max
 from django.utils import timezone
 
