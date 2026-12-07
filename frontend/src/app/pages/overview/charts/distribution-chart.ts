@@ -2,10 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, signal } from '@an
 import { BreakdownItem, ProductionFigures } from '../../../services/dashboard.service';
 import { formatCount, formatPercent } from '../format';
 
-/** Minimum block width (px at a typical card width) before a share is printed inside. */
-const LABEL_MIN_SHARE = 14;
-
-/** PASS vs FAIL split: one tall segmented bar for the scope, thin bars per child. */
+/** PASS vs FAIL distribution shown as a doughnut chart. */
 @Component({
   selector: 'app-distribution-chart',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,17 +34,14 @@ const LABEL_MIN_SHARE = 14;
         </table>
       </div>
     } @else {
-      <div class="tall" role="img" [attr.aria-label]="ariaLabel()">
-        @if (passShare() > 0) {
-          <div class="block pass" [style.flex-grow]="production().pass" [attr.title]="'PASS ' + count(production().pass)">
-            @if (passShare() >= labelMin) { <span>{{ percent(passShare()) }}</span> }
-          </div>
-        }
-        @if (failShare() > 0) {
-          <div class="block fail" [style.flex-grow]="production().fail" [attr.title]="'FAIL ' + count(production().fail)">
-            @if (failShare() >= labelMin) { <span>{{ percent(failShare()) }}</span> }
-          </div>
-        }
+      <div class="pie-layout">
+        <div class="pie" role="img" [style.background]="pieBackground()" [attr.aria-label]="ariaLabel()">
+          <div class="pie-hole"><strong>{{ count(production().total) }}</strong><span>Total units</span></div>
+        </div>
+        <ul class="pie-values">
+          <li><i class="pass"></i><span>PASS</span><b>{{ count(production().pass) }}</b><small>{{ percent(passShare()) }}</small></li>
+          <li><i class="fail"></i><span>FAIL</span><b>{{ count(production().fail) }}</b><small>{{ percent(failShare()) }}</small></li>
+        </ul>
       </div>
       @if (items().length > 1) {
         <ul class="rows">
@@ -70,10 +64,17 @@ const LABEL_MIN_SHARE = 14;
   `,
   styles: [`
     :host { display:block; }
-    .tall { display:flex; gap:2px; height:28px; margin:6px 0 4px; }
-    .block { min-width:3px; border-radius:4px; display:flex; align-items:center; padding:0 9px; }
-    .block span { color:#0f1a14; font-size:12px; font-weight:700; white-space:nowrap; }
-    .block.pass { background:var(--viz-pass); } .block.fail { background:var(--viz-fail); }
+    .pie-layout { display:flex; align-items:center; justify-content:center; gap:clamp(18px,5vw,42px); min-height:150px; padding:10px 0; }
+    .pie { width:142px; height:142px; flex:0 0 142px; border-radius:50%; display:grid; place-items:center; }
+    .pie-hole { width:88px; height:88px; border-radius:50%; background:var(--viz-panel, #fff); display:flex; flex-direction:column; align-items:center; justify-content:center; }
+    .pie-hole strong { font-size:21px; color:var(--viz-ink); font-variant-numeric:tabular-nums; }
+    .pie-hole span { font-size:10px; color:var(--viz-muted); }
+    .pie-values { list-style:none; margin:0; padding:0; display:grid; gap:13px; min-width:145px; }
+    .pie-values li { display:grid; grid-template-columns:10px 1fr auto auto; align-items:center; gap:8px; font-size:12px; color:var(--viz-ink); }
+    .pie-values i { width:9px; height:9px; border-radius:50%; }
+    .pie-values i.pass { background:var(--viz-pass); } .pie-values i.fail { background:var(--viz-fail); }
+    .pie-values b { font-variant-numeric:tabular-nums; }
+    .pie-values small { color:var(--viz-muted); min-width:42px; text-align:right; }
     .rows { list-style:none; margin:18px 0 0; padding:0; display:grid; gap:11px; }
     .rows li { display:grid; grid-template-columns:minmax(80px,1.1fr) minmax(70px,2fr) 54px 54px; align-items:center; gap:12px; }
     .name { font-size:12px; color:var(--viz-ink); line-height:1.3; overflow-wrap:anywhere; }
@@ -91,7 +92,6 @@ export class DistributionChart {
   readonly itemLabel = input('Item');
 
   protected readonly showTable = signal(false);
-  protected readonly labelMin = LABEL_MIN_SHARE;
   protected readonly count = formatCount;
   protected readonly percent = formatPercent;
 
@@ -103,6 +103,9 @@ export class DistributionChart {
     const { total, fail } = this.production();
     return total ? (fail * 100) / total : 0;
   });
+  protected readonly pieBackground = computed(() =>
+    `conic-gradient(var(--viz-pass) 0% ${this.passShare()}%, var(--viz-fail) ${this.passShare()}% 100%)`
+  );
   protected readonly ariaLabel = computed(() => {
     const { pass, fail } = this.production();
     return `${pass} PASS (${formatPercent(this.passShare())}) and ${fail} FAIL (${formatPercent(this.failShare())}).`;

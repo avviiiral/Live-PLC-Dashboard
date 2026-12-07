@@ -38,7 +38,9 @@ def load_database_plc_config():
             })
         if not active_plcs:
             continue
-        detection = station.event_detection_config or {}
+        detection = dict(station.event_detection_config or {})
+        detection.setdefault("result_polling_interval_ms", 200)
+        detection.setdefault("idle_threshold_seconds", 60)
         required = {"trigger_tag", "active_values", "rearm_value", "result_mapping"}
         if not required.issubset(detection):
             raise DatabasePLCConfigError(
@@ -63,6 +65,7 @@ def load_database_plc_config():
             "polling_interval_ms": station.polling_interval_ms,
             "reconnect_interval_ms": station.reconnect_interval_ms,
             "event_detection": detection, "tag_state_mapping": station.tag_state_mapping,
+            "machine_state": station.machine_state_config,
             "plcs": active_plcs,
         })
     config = {"schema_version": 1, "plants": list(plants_by_id.values())}

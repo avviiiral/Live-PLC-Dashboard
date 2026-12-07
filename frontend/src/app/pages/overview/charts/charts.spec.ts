@@ -1,11 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Type } from '@angular/core';
-import { bucket, summaryFor } from '../../../../testing/dashboard-fixtures';
+import { bucket, machineFor, summaryFor } from '../../../../testing/dashboard-fixtures';
 import { ComparisonChart } from './comparison-chart';
 import { CycleTimeChart } from './cycle-time-chart';
 import { DistributionChart } from './distribution-chart';
 import { HourlyChart } from './hourly-chart';
 import { HourlyFailureChart } from './hourly-failure-chart';
+import { MachineStateChart } from './machine-state-chart';
 
 function render<T>(component: Type<T>, inputs: Record<string, unknown>): ComponentFixture<T> {
   const fixture = TestBed.createComponent(component);
@@ -79,6 +80,25 @@ describe('HourlyFailureChart', () => {
     expect(all(fixture, 'tbody tr').length).toBe(1);
   });
 
+  it('omits Unclassified failures from the chart, legend, tooltip and table', () => {
+    const data = bucket(9, 0, 3);
+    data.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
+    data.unclassified_failures = 1;
+    const fixture = render(HourlyFailureChart, { buckets: [data] });
+
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(1);
+    all(fixture, 'path[tabindex="0"]')[0].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Coil Short');
+    expect(text(fixture)).not.toContain('Unclassified');
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'thead th').length).toBe(3);
+  });
+
   it('shows an empty state when there are no failures', () => {
     const fixture = render(HourlyFailureChart, { buckets: [bucket(9)] });
     expect(fixture.nativeElement.querySelector('svg')).toBeNull();
@@ -95,19 +115,21 @@ describe('CycleTimeChart', () => {
     expect(path.match(/M/g)?.length).toBe(2);
     expect(path.match(/L/g)?.length).toBe(1);
     expect(fixture.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
-    expect(text(fixture)).toContain('Ideal 12.0 s');
-    expect(text(fixture)).toContain('Ideal (configured)');
+    expect(text(fixture)).toContain('Inputted 12.0 s');
+    expect(text(fixture)).toContain('Inputted cycle time (backend)');
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(text(fixture)).toContain('5 / 5');
-    expect(text(fixture)).toContain('Measured / total');
+    expect(text(fixture)).toContain('Samples / total');
   });
 
   it('omits the ideal when none is configured and explains missing measurements', () => {
     const withoutIdeal = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, 12)], ideal: null });
     expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
-    const empty = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
-    expect(text(empty)).toContain('No measured cycle times in this period');
+    const configuredOnly = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
+    expect(configuredOnly.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
+    expect(text(configuredOnly)).toContain('No actual cycle-time samples in this period. Idle gaps, when present, are available in the table view.');
+    expect(configuredOnly.nativeElement.querySelector('path.viz-line').getAttribute('d')).toBe('');
   });
 });
 
@@ -115,9 +137,8 @@ describe('DistributionChart', () => {
   it('splits PASS and FAIL with counts and percentages', () => {
     const summary = summaryFor('line');
     const fixture = render(DistributionChart, { production: summary.production, items: summary.breakdown.items, itemLabel: 'Station' });
-    const blocks = all(fixture, '.tall .block');
-    expect(blocks.length).toBe(2);
-    expect(blocks[0].textContent).toContain('96.0%');
+    expect(all(fixture, '.pie').length).toBe(1);
+    expect((fixture.nativeElement.querySelector('.pie') as HTMLElement).style.background).toContain('conic-gradient');
     expect(text(fixture)).toContain('PASS 96');
     expect(text(fixture)).toContain('FAIL 4');
     expect(all(fixture, '.rows li').length).toBe(2);
@@ -125,7 +146,7 @@ describe('DistributionChart', () => {
 
   it('renders an empty state when nothing was produced', () => {
     const fixture = render(DistributionChart, { production: summaryFor('all', false).production });
-    expect(all(fixture, '.tall').length).toBe(0);
+    expect(all(fixture, '.pie').length).toBe(0);
     expect(text(fixture)).toContain('No results to split yet');
   });
 });
@@ -152,5 +173,35 @@ describe('ComparisonChart', () => {
     fixture.componentInstance.rowSelected.subscribe((id) => opened.push(id));
     (all(fixture, 'button.open')[1] as HTMLButtonElement).click();
     expect(opened).toEqual([1]);
+  });
+});
+
+describe('MachineStateChart', () => {
+  it('draws every reporting hour, including hours without activity', () => {
+    const fixture = render(MachineStateChart, { hours: machineFor('station').hourly });
+    expect(all(fixture, 'rect.viz-hit').length).toBe(24);
+    expect(all(fixture, 'path.seg.running').length).toBe(3);
+    expect(all(fixture, 'path.seg.idle').length).toBe(3);
+    expect(all(fixture, 'path.seg.unknown').length).toBe(13); // hours 0–12; future hours stay empty
+  });
+
+  it('shows unknown time separately in the tooltip and the table', () => {
+    const fixture = render(MachineStateChart, { hours: machineFor('station').hourly });
+    all(fixture, 'rect.viz-hit')[10].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('10:00–11:00');
+    expect(text(fixture)).toContain('45m running');
+    expect(text(fixture)).toContain('10m idle');
+    expect(text(fixture)).toContain('5m unknown');
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Unknown');
+    expect(text(fixture)).toContain('81.8%');
+  });
+
+  it('explains a missing machine-state tag instead of drawing zeros', () => {
+    const fixture = render(MachineStateChart, { hours: machineFor('station', 'not_configured').hourly, configured: false });
+    expect(text(fixture)).toContain('Machine state tag not configured');
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
   });
 });

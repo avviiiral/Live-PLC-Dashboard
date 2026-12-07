@@ -128,8 +128,8 @@ def parse_plc_workbook(upload, station):
                 errors.append({"row": row_number, "field": "Protocol", "message": "Only siemens_s7 is supported."})
             if data_type != "int16":
                 errors.append({"row": row_number, "field": "Data_Type", "message": "Only int16 is supported."})
-            if role not in {"measurement", "result"}:
-                errors.append({"row": row_number, "field": "Role", "message": "Use measurement or result."})
+            if role not in {"measurement", "result", "machine_state"}:
+                errors.append({"row": row_number, "field": "Role", "message": "Use measurement, result or machine_state."})
             match = MW_ADDRESS.fullmatch(address)
             if not match or int(match.group(1)) % 2:
                 errors.append({"row": row_number, "field": "Address", "message": "Use an even Siemens MW byte offset, for example MW3008."})
@@ -165,6 +165,8 @@ def parse_plc_workbook(upload, station):
                 errors.append({"row": plc["_row"], "field": "Role", "message": f"{plc['plc_id']} must have exactly one result tag."})
             elif result_tags[0]["name"] != trigger_tag:
                 errors.append({"row": plc["_row"], "field": "Role", "message": f"The result tag must match station trigger_tag ({trigger_tag})."})
+            if sum(tag["role"] == "machine_state" for tag in plc["tags"]) > 1:
+                errors.append({"row": plc["_row"], "field": "Role", "message": f"{plc['plc_id']} may have at most one machine_state tag."})
             if trigger_tag and trigger_tag not in plc["_names"]:
                 errors.append({"row": plc["_row"], "field": "Tag_Name", "message": f"{plc['plc_id']} is missing trigger tag {trigger_tag}."})
         if errors:

@@ -75,10 +75,21 @@ class Station(models.Model):
     event_detection_config = models.JSONField(default=dict)
     # Raw PLC state values mapped to labels per station; keys are JSON strings.
     tag_state_mapping = models.JSONField(default=dict, blank=True)
+    # {"running_values": [...], "stopped_values": [...], "idle_alert_threshold_seconds": n|null}
+    # for the PLCs' machine_state tags. Empty means machine state is not configured.
+    machine_state_config = models.JSONField(default=dict, blank=True)
     # Configured per station; never defaulted. NULL means "not configured yet".
     ideal_cycle_time_seconds = models.DecimalField(
         max_digits=9, decimal_places=3, null=True, blank=True,
         validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    # Alert when no PASS or FAIL production result is recorded
+    # within this station-specific time threshold.
+    # NULL means inactivity monitoring is not configured.
+    no_result_alert_threshold_seconds = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
     )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -145,6 +156,7 @@ class PLCTag(models.Model):
     class TagRole(models.TextChoices):
         MEASUREMENT = "measurement", "Measurement"
         RESULT = "result", "Production result"
+        MACHINE_STATE = "machine_state", "Machine running state"
 
     plc = models.ForeignKey(PLCDevice, on_delete=models.CASCADE, related_name="tags")
     name = models.CharField(max_length=150)
@@ -228,6 +240,56 @@ class ProductionEvent(models.Model):
 
     def __str__(self):
         return f"{self.station.name} / {self.result} / {self.occurred_at}"
+
+
+class MachineStateInterval(models.Model):
+    """One continuous machine state of one PLC, counted as [started_at, last_observed_at).
+
+    Each row is a state transition (previous_state -> state). The open row
+    (ended_at NULL) is extended by collector heartbeats; time after
+    last_observed_at was not observed and is reported as unknown, never as
+    running or idle.
+    """
+
+    class State(models.TextChoices):
+        RUNNING = "RUNNING", "Running"
+        IDLE = "IDLE", "Idle"
+        UNKNOWN = "UNKNOWN", "Unknown"
+
+    station = models.ForeignKey(Station, on_delete=models.PROTECT, related_name="machine_state_intervals")
+    plc = models.ForeignKey(PLCDevice, on_delete=models.PROTECT, related_name="machine_state_intervals")
+    state = models.CharField(max_length=10, choices=State.choices)
+    # Blank when the state before/after this row was not observed (first sample, collector gap, still open).
+    previous_state = models.CharField(max_length=10, choices=State.choices, blank=True)
+    next_state = models.CharField(max_length=10, choices=State.choices, blank=True)
+    started_at = models.DateTimeField()
+    last_observed_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    source_tag = models.CharField(max_length=150)
+    raw_value = models.IntegerField(null=True, blank=True)
+    connection_status = models.CharField(max_length=20, choices=PLCDevice.ConnectionStatus.choices)
+    detail = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-started_at"]
+        indexes = [
+            models.Index(fields=["station", "last_observed_at"], name="machine_state_station_idx"),
+            models.Index(fields=["plc", "last_observed_at"], name="machine_state_plc_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["plc"], condition=Q(ended_at__isnull=True), name="one_open_machine_state_per_plc",
+            ),
+            models.CheckConstraint(
+                condition=Q(last_observed_at__gte=models.F("started_at")),
+                name="machine_state_observed_after_start",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.plc} / {self.state} from {self.started_at}"
 
 
 class StationDataTable(models.Model):
@@ -323,3 +385,40 @@ class UserProfile(models.Model):
 
     def __str__(self):
         return f"{self.user.username} / {self.role.name}"
+
+
+class WebPushSubscription(models.Model):
+    """A browser Push API endpoint registered by an authenticated user."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="web_push_subscriptions")
+    endpoint = models.URLField(max_length=2048, unique=True)
+    p256dh = models.CharField(max_length=255)
+    auth = models.CharField(max_length=255)
+    expiration_time = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"Web push subscription for {self.user}"
+
+
+class StationStatusNotification(models.Model):
+    """Notification dispatch checkpoint for one station idle episode."""
+    station = models.ForeignKey(Station, on_delete=models.CASCADE, related_name="status_notifications")
+    last_result_at = models.DateTimeField()
+    notification_number = models.PositiveIntegerField(default=0)
+    next_due_at = models.DateTimeField()
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["station", "last_result_at"], name="unique_station_idle_episode")]
+        indexes = [models.Index(fields=["next_due_at"], name="station_status_due_idx")]
+
+    def __str__(self):
+        return f"{self.station} idle since {self.last_result_at}"

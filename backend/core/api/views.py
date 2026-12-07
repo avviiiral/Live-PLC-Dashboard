@@ -19,6 +19,7 @@ from rest_framework.views import APIView
 from collector.services.runtime import collector_runtime
 from core.api.permissions import IsSuperuser
 from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
+from core.services.machine_state import MachineStateConfigError, parse_machine_state_config
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
 from core.services.station_tables import StationTableError, ensure_station_table
 
@@ -109,6 +110,8 @@ def station_payload(station):
         "polling_interval_ms": station.polling_interval_ms,
         "reconnect_interval_ms": station.reconnect_interval_ms,
         "ideal_cycle_time_seconds": float(ideal) if ideal is not None else None,
+        "machine_state_config": station.machine_state_config or None,
+        "no_result_alert_threshold_seconds":station.no_result_alert_threshold_seconds,
     }
 
 
@@ -238,6 +241,9 @@ class StationConfigurationDetailView(SuperuserAPIView):
             "tag_count": PLCTag.objects.filter(
                 plc__station=station, plc__is_active=True, is_active=True
             ).count(),
+            "machine_state_tag_count": PLCTag.objects.filter(
+                plc__station=station, plc__is_active=True, is_active=True, role=PLCTag.TagRole.MACHINE_STATE,
+            ).count(),
             "table_name": data_table.table_name if data_table else None,
             "table_columns": data_table.columns.filter(is_active=True).count() if data_table else 0,
         }
@@ -250,14 +256,47 @@ class StationConfigurationDetailView(SuperuserAPIView):
         return Response(self._detail(station))
 
     def patch(self, request, station_id):
-        unknown = set(request.data) - {"ideal_cycle_time_seconds"}
+        editable = {
+            "ideal_cycle_time_seconds",
+            "machine_state_config",
+            "no_result_alert_threshold_seconds",
+        }
+        unknown = set(request.data) - editable
         if unknown:
             return Response({"detail": f"Unsupported field(s): {', '.join(sorted(unknown))}."}, status=400)
-        if "ideal_cycle_time_seconds" not in request.data:
-            return Response({"detail": "ideal_cycle_time_seconds is required."}, status=400)
-        ideal, error = parse_ideal_cycle_time(request.data.get("ideal_cycle_time_seconds"))
-        if error:
-            return Response({"detail": error}, status=400)
+        if not editable & set(request.data):
+            return Response(
+                {"detail": "At least one editable station configuration field is required."},
+                status=400,
+            )
+        updates = {}
+        if "ideal_cycle_time_seconds" in request.data:
+            ideal, error = parse_ideal_cycle_time(request.data["ideal_cycle_time_seconds"])
+            if error:
+                return Response({"detail": error}, status=400)
+            updates["ideal_cycle_time_seconds"] = ideal
+        if "machine_state_config" in request.data:
+            try:
+                updates["machine_state_config"] = parse_machine_state_config(request.data["machine_state_config"]) or {}
+            except MachineStateConfigError as exc:
+                return Response({"detail": str(exc)}, status=400)
+        if "no_result_alert_threshold_seconds" in request.data:
+            raw_threshold = request.data["no_result_alert_threshold_seconds"]
+            if raw_threshold is None or raw_threshold == "":
+                updates["no_result_alert_threshold_seconds"] = None
+            else:
+                try:
+                    if isinstance(raw_threshold, bool):
+                        raise ValueError
+                    threshold = int(raw_threshold)
+                    if threshold < 1 or str(raw_threshold).strip() not in {str(threshold), f"+{threshold}"}:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    return Response(
+                        {"detail": "no_result_alert_threshold_seconds must be a positive integer or null."},
+                        status=400,
+                    )
+                updates["no_result_alert_threshold_seconds"] = threshold
         with transaction.atomic():
             try:
                 station = Station.objects.select_for_update().select_related(
@@ -265,9 +304,18 @@ class StationConfigurationDetailView(SuperuserAPIView):
                 ).get(pk=station_id, is_active=True)
             except Station.DoesNotExist:
                 return Response({"detail": "Station not found."}, status=404)
-            station.ideal_cycle_time_seconds = ideal
-            station.save(update_fields=["ideal_cycle_time_seconds", "updated_at"])
-        return Response(self._detail(station))
+            for field, value in updates.items():
+                setattr(station, field, value)
+            station.save(update_fields=[*updates, "updated_at"])
+        detail = self._detail(station)
+        if "machine_state_config" in updates:
+            # Running collectors read the mapping at start-up.
+            try:
+                detail["collector_reload"] = collector_runtime.reload_if_running()
+            except Exception:
+                logger.exception("Machine state configuration saved, but collector reload failed.")
+                detail["collector_reload"] = "failed"
+        return Response(detail)
 
 
 class PLCImportTemplateView(SuperuserAPIView):
@@ -323,6 +371,7 @@ class PLCImportTemplateView(SuperuserAPIView):
         help_sheet.append(["Only siemens_s7 is supported. Rack 0 and Slot 1 are the S7-1200 example defaults."])
         help_sheet.append(["Set Include_In_Failure_Analysis to TRUE for production failure reasons and FALSE for diagnostic/non-failure tags. Blank values default to TRUE."])
         help_sheet.append(["Result-role tags are always excluded from failure-reason classification, regardless of this setting."])
+        help_sheet.append(["Optional: give at most one tag per PLC the Role machine_state (the PLC's machine running/stopped signal). Its running and stopped values are set per station in PLC Configuration."])
         help_sheet.append(["Import the workbook against one selected Station in the administration page."])
         help_sheet.column_dimensions["A"].width = 120
         for column, width in {
@@ -445,3 +494,44 @@ class PLCImportConfirmView(PLCImportBaseView):
         # Extend the station table with the new tag columns. Columns of
         # tags omitted from the workbook are kept (marked inactive).
         return ensure_station_table(station)
+
+
+class WebPushSubscriptionView(APIView):
+    """Register or remove the current user's browser push subscription."""
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        subscription = request.data.get("subscription")
+        if not isinstance(subscription, dict):
+            subscription = request.data
+        endpoint = subscription.get("endpoint")
+        keys = subscription.get("keys") if isinstance(subscription.get("keys"), dict) else {}
+        p256dh, auth = keys.get("p256dh"), keys.get("auth")
+        if not all(isinstance(value, str) and value for value in (endpoint, p256dh, auth)):
+            return Response({"detail": "A valid Push API subscription is required."}, status=400)
+        from core.models import WebPushSubscription
+        WebPushSubscription.objects.update_or_create(
+            endpoint=endpoint,
+            defaults={"user": request.user, "p256dh": p256dh, "auth": auth},
+        )
+        return Response({"enabled": True}, status=201)
+
+    def delete(self, request):
+        endpoint = request.data.get("endpoint")
+        if not endpoint:
+            return Response({"detail": "endpoint is required."}, status=400)
+        from core.models import WebPushSubscription
+        WebPushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
+        return Response(status=204)
+
+
+class WebPushPublicKeyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from django.conf import settings
+        if not settings.WEB_PUSH_VAPID_PUBLIC_KEY:
+            return Response({"detail": "Web Push is not configured on the server."}, status=503)
+        return Response({"public_key": settings.WEB_PUSH_VAPID_PUBLIC_KEY})
+

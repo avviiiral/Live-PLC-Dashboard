@@ -5,6 +5,8 @@ from typing import Any
 
 from django.conf import settings
 
+from core.services.machine_state import MachineStateConfigError, parse_machine_state_config
+
 
 CONFIG_PATH = settings.BASE_DIR.parent / "config" / "plc_config.json"
 
@@ -144,6 +146,11 @@ def validate_config(config: dict) -> None:
                         f"in station '{station_id}'."
                     )
 
+                try:
+                    parse_machine_state_config(station.get("machine_state"))
+                except MachineStateConfigError as exc:
+                    raise PLCConfigError(f"Invalid machine_state in station '{station_id}': {exc}") from exc
+
                 plcs = _require(station, "plcs", f"station '{station_id}'")
                 if not isinstance(plcs, list) or not plcs:
                     raise PLCConfigError(
@@ -228,7 +235,7 @@ def validate_config(config: dict) -> None:
                             raise PLCConfigError(
                                 f"Unsupported data type '{data_type}' for tag '{tag_name}'."
                             )
-                        if role not in {"measurement", "result"}:
+                        if role not in {"measurement", "result", "machine_state"}:
                             raise PLCConfigError(
                                 f"Unsupported role '{role}' for tag '{tag_name}'."
                             )

@@ -17,6 +17,8 @@ class LiveSnapshotTests(TestCase):
         self.station = make_station(plcs=("PLC_01", "PLC_02"))
         [self.collector] = build_station_collectors(plc_mode="mock")
         self.runner = self.collector.runner
+        # Persist a snapshot on every poll instead of once per station polling interval.
+        self.collector.snapshot_interval_seconds = 0
 
     def tearDown(self):
         self.runner.disconnect_all()
@@ -27,21 +29,27 @@ class LiveSnapshotTests(TestCase):
     def test_snapshots_are_updated_in_place(self):
         self.collector.poll_once()
         first = self.snapshot("PLC_01").last_success_at
-        self.runner.adapters["PLC_01"].set_value("Coil_Short_MW3008", 125)
+        # Only the result tag is polled continuously; measurements are read with a completed result.
+        self.assertNotIn("Coil_Short_MW3008", self.snapshot("PLC_01").tag_values)
+        adapter = self.runner.adapters["PLC_01"]
+        adapter.set_value("Coil_Short_MW3008", 125)
+        adapter.set_value("Result_MW3112", 1)
         self.collector.poll_once()
         self.collector.poll_once()
         self.assertEqual(PLCLiveSnapshot.objects.count(), 2)
         snapshot = self.snapshot("PLC_01")
         self.assertEqual(snapshot.connection_status, "CONNECTED")
         self.assertEqual(snapshot.tag_values["Coil_Short_MW3008"], 125)
+        self.assertEqual(snapshot.tag_values["Result_MW3112"], 1)
         self.assertGreaterEqual(snapshot.last_success_at, first)
 
     def test_each_plc_has_an_independent_snapshot(self):
-        self.runner.adapters["PLC_01"].set_value("Coil_Short_MW3008", 11)
-        self.runner.adapters["PLC_02"].set_value("Coil_Short_MW3008", 22)
-        failing = self.runner.adapters["PLC_02"]
-        self.collector.poll_once()
-        failing.read_all = Mock(side_effect=ConnectionError("PLC_02 unreachable"))
+        self.collector.poll_once()  # both PLCs are observed idle
+        for code, value in (("PLC_01", 11), ("PLC_02", 22)):
+            self.runner.adapters[code].set_value("Coil_Short_MW3008", value)
+            self.runner.adapters[code].set_value("Result_MW3112", 1)
+        self.collector.poll_once()  # each PLC completes a cycle and its measurements are captured
+        self.runner.adapters["PLC_02"].read_tag = Mock(side_effect=ConnectionError("PLC_02 unreachable"))
         self.collector.poll_once()
         healthy, broken = self.snapshot("PLC_01"), self.snapshot("PLC_02")
         self.assertEqual((healthy.connection_status, healthy.tag_values["Coil_Short_MW3008"]), ("CONNECTED", 11))

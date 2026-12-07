@@ -1,10 +1,23 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import {
+  HttpTestingController,
+  TestRequest,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { Overview, POLL_INTERVAL_MS, STALE_AFTER_MS } from './overview';
-import { HIERARCHY, eventsFor, hourlyFor, liveFor, summaryFor } from '../../../testing/dashboard-fixtures';
-import { ScopeInfo } from '../../services/dashboard.service';
+import {
+  HIERARCHY,
+  eventsFor,
+  hourlyFor,
+  idleAlert,
+  liveFor,
+  machineFor,
+  summaryFor,
+} from '../../../testing/dashboard-fixtures';
+import { MachineUtilization, ScopeInfo } from '../../services/dashboard.service';
+import { ProductionInactivityAlerts } from './production-inactivity-alerts';
 
 describe('Overview dashboard', () => {
   let http: HttpTestingController;
@@ -12,10 +25,13 @@ describe('Overview dashboard', () => {
 
   const element = () => fixture.nativeElement as HTMLElement;
   const text = () => element().textContent ?? '';
-  const selects = () => Array.from(element().querySelectorAll('.filters select')) as HTMLSelectElement[];
+  const selects = () =>
+    Array.from(element().querySelectorAll('.filters select')) as HTMLSelectElement[];
   /** Takes (and removes) the open, non-cancelled requests for one endpoint. */
   const take = (path: string) =>
-    http.match((req) => req.url.endsWith(`/dashboard/${path}/`)).filter((request) => !request.cancelled);
+    http
+      .match((req) => req.url.endsWith(`/dashboard/${path}/`))
+      .filter((request) => !request.cancelled);
 
   function choose(index: number, value: string) {
     const select = selects()[index];
@@ -29,13 +45,23 @@ describe('Overview dashboard', () => {
     fixture.detectChanges();
   }
 
-  function respond(level: ScopeInfo['level'], produced = true, summary?: TestRequest): void {
+  function respond(
+    level: ScopeInfo['level'],
+    produced = true,
+    summary?: TestRequest,
+    machine: MachineUtilization = machineFor(level),
+  ): void {
     (summary ?? take('summary')[0]).flush(summaryFor(level, produced));
     take('hourly')[0].flush(hourlyFor(level, produced));
     take('recent-events')[0].flush(eventsFor(produced));
+    take('machine-utilization')[0].flush(machine);
     if (level === 'station') take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
   }
+  const readout = (label: string) =>
+    Array.from(element().querySelectorAll('.machine-readout .figure')).find(
+      (figure) => figure.querySelector('.label')?.textContent?.trim() === label,
+    );
 
   function nextSummary(): TestRequest {
     const requests = take('summary');
@@ -52,6 +78,7 @@ describe('Overview dashboard', () => {
   }
 
   beforeEach(async () => {
+    localStorage.clear();
     vi.useFakeTimers();
     await TestBed.configureTestingModule({
       imports: [Overview],
@@ -68,12 +95,14 @@ describe('Overview dashboard', () => {
   it('loads the hierarchy and shows every plant by default', () => {
     start();
     respond('all');
-    const plantOptions = Array.from(selects()[0].options).map((option) => option.textContent?.trim());
+    const plantOptions = Array.from(selects()[0].options).map((option) =>
+      option.textContent?.trim(),
+    );
     expect(plantOptions).toEqual(['All plants', 'BGLIIN', 'Pune Assembly']);
     expect(selects()[1].disabled).toBe(true);
     expect(selects()[2].disabled).toBe(true);
     expect(text()).toContain('All plants');
-    expect(text()).toContain('Units produced');
+    expect(text()).toContain('Total Cycle');
     expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
   });
 
@@ -86,16 +115,22 @@ describe('Overview dashboard', () => {
     let summary = nextSummary();
     expect(summary.request.params.get('plant_id')).toBe('1');
     respond('plant', true, summary);
-    expect(Array.from(selects()[1].options).map((option) => option.textContent?.trim()))
-      .toEqual(['All lines', '20 Amp Manual', '32 Amp Auto']);
+    expect(Array.from(selects()[1].options).map((option) => option.textContent?.trim())).toEqual([
+      'All lines',
+      '20 Amp Manual',
+      '32 Amp Auto',
+    ]);
 
     choose(1, '11');
     tick();
     summary = nextSummary();
     expect(summary.request.params.get('line_id')).toBe('11');
     respond('line', true, summary);
-    expect(Array.from(selects()[2].options).map((option) => option.textContent?.trim()))
-      .toEqual(['All stations', 'Middle Testing', 'Final Testing']); // server order is kept
+    expect(Array.from(selects()[2].options).map((option) => option.textContent?.trim())).toEqual([
+      'All stations',
+      'Middle Testing',
+      'Final Testing',
+    ]); // server order is kept
 
     choose(2, '101');
     tick();
@@ -106,18 +141,32 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('PLC devices');
     expect(text()).toContain('Tester 2');
     expect(text()).toContain('Connection error');
-    expect(text()).toContain('Capacity at ideal');
+    expect(text()).toContain('Capacity at inputted cycle time');
+    expect(text()).toContain('Inputted cycle time (backend)');
+    expect(text()).toContain('12.0 s');
+    expect(text()).toContain('Actual is 0.80 s slower (+6.7% vs input)');
   });
 
   it('resets line and station when an upstream filter changes', () => {
     start();
     respond('all');
-    choose(0, '1'); tick(); respond('plant');
-    choose(1, '11'); tick(); respond('line');
-    choose(2, '101'); tick(); respond('station');
+    choose(0, '1');
+    tick();
+    respond('plant');
+    choose(1, '11');
+    tick();
+    respond('line');
+    choose(2, '101');
+    tick();
+    respond('station');
 
     choose(0, '2');
-    expect(fixture.componentInstance.filters()).toEqual({ plantId: 2, lineId: null, stationId: null, date: null });
+    expect(fixture.componentInstance.filters()).toEqual({
+      plantId: 2,
+      lineId: null,
+      stationId: null,
+      date: null,
+    });
     expect(selects()[2].disabled).toBe(true);
     tick();
     const summary = nextSummary();
@@ -131,21 +180,84 @@ describe('Overview dashboard', () => {
     respond('all');
     expect(element().querySelectorAll('app-hourly-chart rect.viz-hit').length).toBe(24);
     expect(element().querySelectorAll('app-hourly-chart path.viz-fail[d^="M"]').length).toBe(1);
-    expect(element().querySelector('app-cycle-time-chart path.viz-line')?.getAttribute('d')).toMatch(/^M/);
+    expect(
+      element().querySelector('app-cycle-time-chart path.viz-line')?.getAttribute('d'),
+    ).toMatch(/^M/);
     expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(2);
     expect(text()).toContain('Recent production');
     expect(text()).toContain('FAIL');
     expect(text()).toContain('98 / 100 cycles measured');
   });
 
-  it('renders hourly failure reasons from the hourly API response', () => {
+  it('shows the configured PLC cycle time when the overview contains one station', () => {
     start();
-    respond('all');
+    const summary = nextSummary();
+    const data = summaryFor('all');
+    data.stations = [data.stations[0]];
+    data.hierarchy.stations = 1;
+    summary.flush(data);
+    take('hourly')[0].flush(hourlyFor('all'));
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
+    fixture.detectChanges();
+
+    expect(text()).toContain('Inputted cycle time (PLC Configuration)');
+    expect(text()).toContain('12.0 s');
+    expect(element().querySelector('app-cycle-time-chart line.ideal-line')).not.toBeNull();
+    expect(text()).toContain('Inputted cycle time (backend)');
+  });
+
+  it('limits PASS/FAIL and failure reason splits to the current hour', () => {
+    start();
+    const summary = take('summary')[0];
+    summary.flush(summaryFor('all'));
+    const hourly = hourlyFor('all');
+    const current = hourly.buckets.find((bucket) => bucket.is_current)!;
+    current.pass = 5;
+    current.fail = 2;
+    current.total = 7;
+    current.pass_rate = 71.43;
+    current.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 2 },
+    ];
+    take('hourly')[0].flush(hourly);
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
+    fixture.detectChanges();
+
+    const split = element().querySelector('app-distribution-chart') as HTMLElement;
+    expect(split.textContent).toContain('PASS 5');
+    expect(split.textContent).toContain('FAIL 2');
+    expect(split.textContent).not.toContain('PASS 96');
+    expect(split.textContent).not.toContain('FAIL 4');
+
+    expect(text()).toContain('Current hour');
+    expect(text()).toContain('Coil Short');
+    expect(text()).not.toContain('Continuity ON');
+  });
+
+  it('renders hourly failure reasons and the current-hour failure split from the API response', () => {
+    start();
+    take('summary')[0].flush(summaryFor('all'));
+    const hourly = hourlyFor('all');
+    const current = hourly.buckets.find((bucket) => bucket.is_current)!;
+    current.fail = 2;
+    current.total = 2;
+    current.pass = 0;
+    current.pass_rate = 0;
+    current.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
+    take('hourly')[0].flush(hourly);
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
+    fixture.detectChanges();
+
     expect(element().querySelector('app-hourly-failure-chart')).not.toBeNull();
     expect(element().querySelector('.failure-pie')).not.toBeNull();
     expect(text()).toContain('Hourly failures by reason');
     expect(text()).toContain('Failure reason split');
-    expect(element().querySelectorAll('app-hourly-failure-chart path[tabindex="0"]').length).toBeGreaterThan(0);
+    expect(
+      element().querySelectorAll('app-hourly-failure-chart path[tabindex="0"]').length,
+    ).toBeGreaterThan(0);
   });
 
   it('polls every few seconds without overlapping requests', () => {
@@ -175,25 +287,33 @@ describe('Overview dashboard', () => {
     start();
     respond('all', false);
     expect(text()).toContain('No production in this period');
-    expect(text()).toContain('No measured cycle times in this period');
+    expect(text()).toContain('No actual cycle-time samples in this period');
     expect(text()).toContain('No cycles recorded yet');
     expect(element().querySelector('app-hourly-chart svg')).toBeNull();
   });
 
   it('explains an unreachable backend', () => {
     start();
-    take('summary')[0].error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    take('summary')[0].error(new ProgressEvent('error'), {
+      status: 0,
+      statusText: 'Unknown Error',
+    });
     fixture.detectChanges();
     expect(text()).toContain('Production data could not be loaded');
     expect(text()).toContain('Django is running');
   });
-
   it('asks the user to sign in when the API rejects the session', () => {
     fixture = TestBed.createComponent(Overview);
     fixture.detectChanges();
     tick();
-    take('hierarchy')[0].flush({ detail: 'Authentication credentials were not provided.' }, { status: 403, statusText: 'Forbidden' });
-    take('summary')[0].flush({ detail: 'Authentication credentials were not provided.' }, { status: 403, statusText: 'Forbidden' });
+    take('hierarchy')[0].flush(
+      { detail: 'Authentication credentials were not provided.' },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    take('summary')[0].flush(
+      { detail: 'Authentication credentials were not provided.' },
+      { status: 403, statusText: 'Forbidden' },
+    );
     fixture.detectChanges();
     expect(text()).toContain('Sign in to see production analytics');
   });
@@ -213,6 +333,95 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('Live updates paused');
     expect(element().querySelector('.freshness')?.classList).toContain('is-stale');
     expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
+  });
+
+  it('shows machine running, idle, utilization and unknown time', () => {
+    start();
+    respond('all');
+    expect(readout('Physical machine running time')?.querySelector('.value')?.textContent?.trim()).toBe(
+      '2h 15m',
+    );
+    expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('30m');
+    expect(readout('Physical machine utilization')?.querySelector('.value')?.textContent?.trim()).toBe(
+      '81.8%',
+    );
+    expect(
+      readout('Unknown / unmonitored time')?.querySelector('.value')?.textContent?.trim(),
+    ).toBe('10h 15m');
+    expect(element().querySelectorAll('app-machine-state-chart rect.viz-hit').length).toBe(24);
+  });
+
+  it('reloads machine-state analytics for the selected scope', () => {
+    start();
+    respond('all');
+    choose(0, '1');
+    choose(1, '11');
+    choose(2, '101');
+    tick();
+    const [request] = take('machine-utilization');
+    expect(request.request.params.get('station_id')).toBe('101');
+    request.flush(machineFor('station'));
+    nextSummary().flush(summaryFor('station'));
+    take('hourly')[0].flush(hourlyFor('station'));
+    take('recent-events')[0].flush(eventsFor(true));
+    take('station-live')[0].flush(liveFor());
+    fixture.detectChanges();
+    expect(element().querySelector('.machine-readout')).not.toBeNull();
+  });
+
+  it('explains a missing machine-state tag instead of showing zero', () => {
+    start();
+    respond('all', true, undefined, machineFor('all', 'not_configured'));
+    expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
+    expect(readout('Physical machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe(
+      'Machine state tag not configured',
+    );
+    expect(element().querySelector('app-machine-state-chart')?.textContent).toContain(
+      'Machine state tag not configured',
+    );
+    expect(element().querySelector('.machine-readout')?.textContent).not.toContain('0s');
+  });
+
+  it('keeps production figures when the machine-state request fails', () => {
+    start();
+    take('summary')[0].flush(summaryFor('all'));
+    take('hourly')[0].flush(hourlyFor('all'));
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(
+      { detail: 'error' },
+      { status: 500, statusText: 'Server Error' },
+    );
+    fixture.detectChanges();
+    expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
+    expect(element().querySelector('.machine-readout')).toBeNull();
+  });
+
+  it('notifies once per idle episode and again on recovery', () => {
+    const toasts = () => Array.from(element().querySelectorAll('app-machine-alerts .toast'));
+    start();
+    respond('all', true, undefined, machineFor('all', 'available', [idleAlert()]));
+    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual([
+      'Machine Idle Alert',
+    ]);
+    tick(POLL_INTERVAL_MS);
+    respond('all', true, nextSummary(), machineFor('all', 'available', [idleAlert()]));
+    expect(toasts().length).toBe(1);
+    tick(POLL_INTERVAL_MS);
+    respond('all', true, nextSummary(), machineFor('all', 'available', [idleAlert('recovered')]));
+    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual([
+      'Machine Recovered',
+      'Machine Idle Alert',
+    ]);
+  });
+
+  it('keeps the monthly production panel at the bottom of the overview', () => {
+    start();
+    respond('all');
+    const panels = Array.from(element().querySelectorAll('.grid > section.panel'));
+    expect(panels[panels.length - 1].querySelector('h2')?.textContent).toBe('Monthly production');
+    expect(
+      panels.findIndex((panel) => panel.querySelector('h2')?.textContent === 'Machine state'),
+    ).toBeLessThan(panels.length - 1);
   });
 
   it('requests the selected historical date', () => {

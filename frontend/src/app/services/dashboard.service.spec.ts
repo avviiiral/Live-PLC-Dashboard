@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { DashboardService, filterParams } from './dashboard.service';
-import { eventsFor, hourlyFor, liveFor, summaryFor } from '../../testing/dashboard-fixtures';
+import { eventsFor, hourlyFor, liveFor, machineFor, summaryFor } from '../../testing/dashboard-fixtures';
 
 describe('DashboardService', () => {
   let http: HttpTestingController;
@@ -35,7 +35,20 @@ describe('DashboardService', () => {
     expect(events.request.withCredentials).toBe(true);
     events.flush(eventsFor());
     http.expectOne((req) => req.url.endsWith('/dashboard/station-live/')).flush(liveFor());
+    http.expectOne((req) => req.url.endsWith('/dashboard/machine-utilization/') && req.params.get('station_id') === '101')
+      .flush(machineFor('station'));
     expect(result).toBeTruthy();
+  });
+
+  it('still loads production figures when machine-state analytics fail', () => {
+    let result: { machine: unknown } | undefined;
+    service.snapshot({ plantId: null, lineId: null, stationId: null, date: null }).subscribe((value) => (result = value));
+    http.expectOne((req) => req.url.endsWith('/dashboard/summary/')).flush(summaryFor('all'));
+    http.expectOne((req) => req.url.endsWith('/dashboard/hourly/')).flush(hourlyFor('all'));
+    http.expectOne((req) => req.url.endsWith('/dashboard/recent-events/')).flush(eventsFor());
+    http.expectOne((req) => req.url.endsWith('/dashboard/machine-utilization/'))
+      .flush({ detail: 'error' }, { status: 500, statusText: 'Server Error' });
+    expect(result?.machine).toBeNull();
   });
 
   it('skips the live PLC request outside the station view', () => {
@@ -43,6 +56,7 @@ describe('DashboardService', () => {
     http.expectOne((req) => req.url.endsWith('/dashboard/summary/')).flush(summaryFor('plant'));
     http.expectOne((req) => req.url.endsWith('/dashboard/hourly/')).flush(hourlyFor('plant'));
     http.expectOne((req) => req.url.endsWith('/dashboard/recent-events/')).flush(eventsFor());
+    http.expectOne((req) => req.url.endsWith('/dashboard/machine-utilization/')).flush(machineFor('plant'));
     http.expectNone((req) => req.url.endsWith('/dashboard/station-live/'));
   });
 });

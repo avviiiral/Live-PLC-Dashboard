@@ -90,6 +90,35 @@ class SiemensS7Adapter:
             if self.is_connected:
                 self.client.disconnect()
 
+    def _read_configured_tag(self, tag: dict[str, Any]) -> int:
+        raw = self.client.read_area(Area.MK, 0, tag["offset"], 2)
+        if len(raw) != 2:
+            raise IOError(
+                f"Expected 2 bytes for {tag['address']} "
+                f"on PLC '{self.plc_id}', received {len(raw)}."
+            )
+        return int.from_bytes(raw, byteorder="big", signed=True)
+
+    def read_tag(self, tag_name: str) -> int:
+        """Read one configured tag; used for high-frequency result monitoring."""
+        with self._lock:
+            if not self.is_connected:
+                raise ConnectionError(f"Siemens PLC '{self.plc_id}' is disconnected.")
+            tag = next((item for item in self.tags if item["name"] == tag_name), None)
+            if tag is None:
+                raise KeyError(f"Tag '{tag_name}' is not configured for PLC '{self.plc_id}'.")
+            return self._read_configured_tag(tag)
+
+    def read_measurements(self, trigger_tag: str) -> dict[str, int]:
+        """Read configured non-trigger tags only when a production result completes."""
+        with self._lock:
+            if not self.is_connected:
+                raise ConnectionError(f"Siemens PLC '{self.plc_id}' is disconnected.")
+            return {
+                tag["name"]: self._read_configured_tag(tag)
+                for tag in self.tags if tag["name"] != trigger_tag
+            }
+
     def read_all(self) -> dict[str, int]:
         """
         Read every configured INT16 tag from marker memory.
@@ -106,23 +135,6 @@ class SiemensS7Adapter:
             values = {}
 
             for tag in self.tags:
-                raw = self.client.read_area(
-                    Area.MK,
-                    0,
-                    tag["offset"],
-                    2,
-                )
-
-                if len(raw) != 2:
-                    raise IOError(
-                        f"Expected 2 bytes for {tag['address']} "
-                        f"on PLC '{self.plc_id}', received {len(raw)}."
-                    )
-
-                values[tag["name"]] = int.from_bytes(
-                    raw,
-                    byteorder="big",
-                    signed=True,
-                )
+                values[tag["name"]] = self._read_configured_tag(tag)
 
             return values

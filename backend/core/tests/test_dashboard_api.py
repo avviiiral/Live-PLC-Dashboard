@@ -195,6 +195,26 @@ class DashboardAPITests(TestCase):
         self.assertEqual(data["target_units_per_hour"], 300.0)
         self.assertFalse(data["mixed_stations"])
 
+    def test_hourly_cycle_time_falls_back_to_same_plc_production_interval(self):
+        plc = self.middle.plcs.get(plc_id="PLC_01")
+        make_event(self.middle, ist(2026, 12, 2, 8, 10), result="PASS", plc_code=plc.plc_id, cycle_time=None)
+        make_event(self.middle, ist(2026, 12, 2, 8, 20), result="FAIL", plc_code=plc.plc_id, cycle_time=None)
+
+        data = self.get("hourly", station_id=self.middle.pk)
+        by_label = {bucket["label"][:5]: bucket for bucket in data["buckets"]}
+        self.assertEqual(by_label["08:00"]["cycle_time_samples"], 0)
+        self.assertIsNone(by_label["08:00"]["avg_cycle_time_seconds"])
+        self.assertEqual(by_label["08:00"]["idle_time_seconds"], 540.0)
+        self.assertEqual(by_label["08:00"]["idle_gap_count"], 1)
+
+        summary = self.get("summary", station_id=self.middle.pk)
+        # The 10-minute inter-cycle gap is classified as 9 minutes of excess
+        # idle time, not as a 10-minute production cycle.
+        self.assertEqual(summary["production"]["cycle_time_samples"], 3)
+        self.assertEqual(summary["production"]["avg_cycle_time_seconds"], 13.0)
+        self.assertEqual(summary["production"]["idle_time_seconds"], 14759.0)
+        self.assertEqual(summary["production"]["idle_threshold_seconds"], 60.0)
+
     def test_hourly_midnight_edges(self):
         buckets = self.get("hourly", station_id=self.final.pk)["buckets"]
         self.assertEqual((buckets[0]["total"], buckets[-1]["total"]), (1, 1))

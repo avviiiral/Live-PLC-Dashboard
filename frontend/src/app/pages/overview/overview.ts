@@ -8,19 +8,24 @@ import {
 } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import {
-  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, PlcStatus,
+  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, HourlyBucket, LivePlc, MonthlyProduction, PlcStatus, ProductionFigures, StationStatusResponse,
 } from '../../services/dashboard.service';
 import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
 import { DistributionChart } from './charts/distribution-chart';
 import { HourlyChart } from './charts/hourly-chart';
 import { HourlyFailureChart } from './charts/hourly-failure-chart';
+import { MachineStateChart } from './charts/machine-state-chart';
+import { MonthlyProductionChart } from './charts/monthly-production-chart';
 import {
   ALL_FILTERS, findLine, findPlant, findStation, sameFilters, sanitizeFilters, withLine, withPlant, withStation,
 } from './dashboard-state';
 import {
-  formatClock, formatCount, formatDay, formatPercent, formatSeconds, relativeAge,
+  formatClock, formatCount, formatDay, formatDuration, formatPercent, formatSeconds, relativeAge,
 } from './format';
+import { MachineAlerts } from './machine-alerts';
+import { ProductionInactivityStatusComponent } from './production-inactivity-status';
+import { NotificationService } from '../../services/notification.service';
 
 export const POLL_INTERVAL_MS = 4000;
 export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
@@ -52,13 +57,17 @@ function pageVisible(): boolean {
   selector: 'app-overview',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, HourlyChart, HourlyFailureChart, CycleTimeChart, DistributionChart, ComparisonChart],
+  imports: [
+    RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
+    MachineStateChart, MachineAlerts, ProductionInactivityStatusComponent,
+  ],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
 })
 export class Overview {
   private readonly api = inject(DashboardService);
   protected readonly auth = inject(AuthService);
+  protected readonly notifications = inject(NotificationService);
 
   readonly hierarchy = signal<Hierarchy | null>(null);
   readonly filters = signal<DashboardFilters>(ALL_FILTERS);
@@ -71,12 +80,19 @@ export class Overview {
   readonly authRequired = signal(false);
   readonly now = signal(Date.now());
   readonly expandedEvent = signal<string | null>(null);
+  readonly monthlyData = signal<MonthlyProduction | null>(null);
+  readonly stationStatus = signal<StationStatusResponse | null>(null);
+
+  readonly idleStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'idle').length ?? 0);
+  readonly liveStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'live').length ?? 0);
+  readonly month = signal(new Date().toISOString().slice(0, 7));
 
   private readonly filters$ = new BehaviorSubject<DashboardFilters>(ALL_FILTERS);
 
   protected readonly count = formatCount;
   protected readonly percent = formatPercent;
   protected readonly seconds = formatSeconds;
+  protected readonly duration = formatDuration;
   protected readonly day = formatDay;
   protected readonly statusText = STATUS_TEXT;
   protected readonly pollSeconds = POLL_INTERVAL_MS / 1000;
@@ -128,9 +144,19 @@ export class Overview {
 
   readonly summary = computed(() => this.snapshot()?.summary ?? null);
   readonly activeFailureReasonCode = signal<string | null>(null);
-  readonly failureReasons = computed(() =>
-    this.summary()?.failure_analysis.reasons.filter((reason) => reason.count > 0) ?? []
+  readonly currentHourBucket = computed<HourlyBucket | null>(() =>
+    this.hourly()?.buckets.find((bucket) => bucket.is_current) ?? null
   );
+  readonly currentHourProduction = computed<ProductionFigures>(() => this.currentHourBucket() ?? ({
+    total: 0, pass: 0, fail: 0, pass_rate: null, avg_cycle_time_seconds: null, cycle_time_samples: 0,
+  }));
+  readonly failureReasons = computed<FailureReason[]>(() => {
+    const reasons = this.currentHourBucket()?.failure_reasons ?? [];
+    const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
+    return reasons.filter((reason) => reason.count > 0).map((reason) => ({
+      ...reason, percentage: total ? (reason.count * 100) / total : 0,
+    }));
+  });
   readonly topNotOkReason = computed(() => {
     const reasons = this.failureReasons();
     if (!reasons.length) return null;
@@ -139,9 +165,17 @@ export class Overview {
   readonly activeFailureReason = computed(() =>
     this.failureReasons().find((reason) => reason.code === this.activeFailureReasonCode()) ?? null
   );
-  readonly failureReasonTotal = computed(() => this.summary()?.failure_analysis.failed_test_occurrences ?? 0);
+  readonly failureReasonTotal = computed(() => this.failureReasons().reduce((sum, reason) => sum + reason.count, 0));
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
   readonly live = computed(() => this.snapshot()?.live ?? null);
+  readonly machine = computed(() => this.snapshot()?.machine ?? null);
+  /** Durations are only meaningful once something was actually observed; zero is not shown as a measurement. */
+  readonly machineMeasured = computed(() => (this.machine()?.summary.monitored_seconds ?? 0) > 0);
+  readonly machineNote = computed(() => {
+    const machine = this.machine();
+    if (machine?.status !== 'available') return machine?.message ?? 'Machine state tag not configured';
+    return this.machineMeasured() ? null : 'No machine-state readings in this period';
+  });
   readonly events = computed(() => this.snapshot()?.events.events ?? []);
   readonly isHistorical = computed(() => {
     const period = this.summary()?.period;
@@ -179,6 +213,20 @@ export class Overview {
   });
 
   constructor() {
+    this.notifications.refreshState().catch(() => undefined);
+
+    this.filters$.pipe(
+      distinctUntilChanged(sameFilters),
+      switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
+        filter((tick) => tick === 0 || pageVisible()),
+        exhaustMap(() => this.api.stationStatus(filters).pipe(
+          timeout(REQUEST_TIMEOUT_MS),
+          catchError(() => of(null)),
+        )),
+      )),
+      takeUntilDestroyed(),
+    ).subscribe((response) => this.stationStatus.set(response));
+
     timer(0, HIERARCHY_REFRESH_MS).pipe(
       switchMap(() => this.api.hierarchy().pipe(catchError((error) => {
         this.recordFailure(error);
@@ -205,6 +253,13 @@ export class Overview {
       )),
       takeUntilDestroyed(),
     ).subscribe((result) => this.onResult(result));
+
+    this.filters$.pipe(
+      map((filters) => ({ filters, key: [filters.plantId, filters.lineId, filters.stationId].join(':') })),
+      distinctUntilChanged((a, b) => a.key === b.key),
+      switchMap(({ filters }) => this.api.monthlyProduction(filters, this.month()).pipe(catchError(() => of(null)))),
+      takeUntilDestroyed(),
+    ).subscribe((data) => this.monthlyData.set(data));
 
     interval(1000).pipe(takeUntilDestroyed()).subscribe(() => this.now.set(Date.now()));
   }
@@ -265,6 +320,12 @@ export class Overview {
 
   showToday(): void { this.applyFilters({ ...this.filters(), date: null }); }
 
+  selectMonth(value: string): void {
+    if (!/^\d{4}-\d{2}$/.test(value)) return;
+    this.month.set(value);
+    this.api.monthlyProduction(this.filters(), value).pipe(catchError(() => of(null))).subscribe((data) => this.monthlyData.set(data));
+  }
+
   /** Breadcrumb navigation back up the hierarchy. */
   goTo(level: 'all' | 'plant' | 'line'): void {
     const current = this.filters();
@@ -318,6 +379,18 @@ export class Overview {
       cursor += sweep;
     }
     this.activeFailureReasonCode.set(selected?.code ?? null);
+  }
+
+  /** Compare the measured station average with its backend-entered cycle time. */
+  cycleTimeComparison(actual: number | null, inputted: number | null): string {
+    if (actual === null || actual === undefined) return 'No measured average yet';
+    if (inputted === null || inputted === undefined || inputted <= 0) return 'No valid backend cycle time entered';
+    const difference = actual - inputted;
+    if (Math.abs(difference) < 0.005) return 'Actual average matches the inputted cycle time';
+    const direction = difference > 0 ? 'slower' : 'faster';
+    const sign = difference > 0 ? '+' : '−';
+    const percentage = (Math.abs(difference) / inputted * 100).toFixed(1);
+    return `Actual is ${Math.abs(difference).toFixed(2)} s ${direction} (${sign}${percentage}% vs input)`;
   }
 
   clock(iso: string | null | undefined, withSeconds = true): string {

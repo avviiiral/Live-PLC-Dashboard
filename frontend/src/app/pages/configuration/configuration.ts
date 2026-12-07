@@ -9,7 +9,14 @@ import {
   LineOption,
   StationOption,
   StationDetail,
+  MachineStateConfig,
 } from '../../services/configuration.service';
+
+/** "1, 3" -> [1, 3]; null when any entry is not an INT16 integer. */
+function parseValues(raw: string): number[] | null {
+  const values = raw.split(',').map((item) => item.trim()).filter(Boolean).map(Number);
+  return values.length && values.every((value) => Number.isInteger(value) && value >= -32768 && value <= 32767) ? values : null;
+}
 
 @Component({
   selector: 'app-configuration',
@@ -38,8 +45,18 @@ export class ConfigurationPage implements OnInit {
   readonly idealMessage = signal('');
   readonly idealError = signal('');
   readonly savingIdeal = signal(false);
+  readonly stateMessage = signal('');
+  readonly stateError = signal('');
+  readonly savingState = signal(false);
+  readonly inactivityMessage = signal('');
+  readonly inactivityError = signal('');
+  readonly savingInactivity = signal(false);
+  inactivityThresholdDraft = '';
   draftName = '';
   idealDraft = '';
+  runningDraft = '';
+  stoppedDraft = '';
+  thresholdDraft = '';
 
   showCreate(type: 'plant' | 'line' | 'station') {
     this.createType.set(type);
@@ -161,6 +178,11 @@ export class ConfigurationPage implements OnInit {
       if (this.selectedStation() !== id) return;
       this.stationDetail.set(detail);
       this.idealDraft = detail.ideal_cycle_time_seconds === null ? '' : String(detail.ideal_cycle_time_seconds);
+      this.showMachineState(detail.machine_state_config ?? null);
+      this.inactivityThresholdDraft =
+        detail.no_result_alert_threshold_seconds === null
+          ? ''
+          : String(detail.no_result_alert_threshold_seconds);
     } catch (error: any) {
       this.stationDetail.set(null);
       this.errors.set([{
@@ -170,6 +192,59 @@ export class ConfigurationPage implements OnInit {
     }
   }
 
+  async saveInactivityThreshold() {
+    const stationId = this.selectedStation();
+
+    if (!stationId) return;
+
+    const raw = String(
+        this.inactivityThresholdDraft ?? ''
+    ).trim();
+
+    const seconds = raw === '' ? null : Number(raw);
+
+    if (
+        seconds !== null &&
+        (!Number.isInteger(seconds) || seconds < 1)
+    ) {
+        this.inactivityError.set(
+            'Enter a positive whole number of seconds or leave empty to disable monitoring.'
+        );
+        return;
+    }
+
+    this.savingInactivity.set(true);
+    this.inactivityError.set('');
+    this.inactivityMessage.set('');
+
+    try {
+        const detail = await this.api.updateInactivityThreshold(
+            stationId,
+            seconds
+        );
+
+        this.stationDetail.set(detail);
+
+        this.inactivityThresholdDraft =
+            detail.no_result_alert_threshold_seconds === null
+                ? ''
+                : String(detail.no_result_alert_threshold_seconds);
+
+        this.inactivityMessage.set(
+            seconds === null
+                ? 'Production inactivity monitoring disabled.'
+                : 'Production inactivity threshold saved.'
+        );
+
+    } catch (error: any) {
+        this.inactivityError.set(
+            error?.error?.detail ??
+            'Could not save the production inactivity threshold.'
+        );
+    } finally {
+        this.savingInactivity.set(false);
+    }
+}
   async saveIdealCycleTime() {
     const stationId = this.selectedStation();
     if (!stationId) return;
@@ -186,11 +261,57 @@ export class ConfigurationPage implements OnInit {
       const detail = await this.api.updateIdealCycleTime(stationId, seconds);
       this.stationDetail.set(detail);
       this.idealDraft = detail.ideal_cycle_time_seconds === null ? '' : String(detail.ideal_cycle_time_seconds);
-      this.idealMessage.set(detail.ideal_cycle_time_seconds === null ? 'Ideal cycle time cleared.' : 'Ideal cycle time saved.');
+      this.idealMessage.set(detail.ideal_cycle_time_seconds === null ? 'Configured cycle time cleared.' : 'Configured cycle time saved.');
     } catch (error: any) {
       this.idealError.set(error?.error?.detail ?? 'Could not save the ideal cycle time.');
     } finally {
       this.savingIdeal.set(false);
+    }
+  }
+
+  private showMachineState(config: MachineStateConfig | null) {
+    this.stateMessage.set('');
+    this.stateError.set('');
+    this.runningDraft = config?.running_values.join(', ') ?? '';
+    this.stoppedDraft = config?.stopped_values.join(', ') ?? '';
+    const threshold = config?.idle_alert_threshold_seconds;
+    this.thresholdDraft = threshold ? String(threshold / 60) : '';
+  }
+
+  /** Empty running and stopped values clear the mapping (machine state not configured). */
+  async saveMachineState() {
+    const stationId = this.selectedStation();
+    if (!stationId) return;
+    let config: MachineStateConfig | null = null;
+    if (this.runningDraft.trim() || this.stoppedDraft.trim()) {
+      const running = parseValues(this.runningDraft);
+      const stopped = parseValues(this.stoppedDraft);
+      const minutes = String(this.thresholdDraft ?? '').trim() === '' ? null : Number(this.thresholdDraft);
+      if (!running || !stopped) {
+        this.stateError.set('Enter running and stopped values as comma-separated whole numbers, for example 1 and 0.');
+        return;
+      }
+      if (minutes !== null && !(minutes > 0)) {
+        this.stateError.set('Enter a positive number of minutes, or leave the threshold empty to use the system default.');
+        return;
+      }
+      config = {
+        running_values: running, stopped_values: stopped,
+        idle_alert_threshold_seconds: minutes === null ? null : Math.round(minutes * 60),
+      };
+    }
+    this.savingState.set(true);
+    this.stateError.set('');
+    this.stateMessage.set('');
+    try {
+      const detail = await this.api.updateMachineState(stationId, config);
+      this.stationDetail.set(detail);
+      this.showMachineState(detail.machine_state_config ?? null);
+      this.stateMessage.set(config ? 'Machine state mapping saved.' : 'Machine state mapping cleared.');
+    } catch (error: any) {
+      this.stateError.set(error?.error?.detail ?? 'Could not save the machine state mapping.');
+    } finally {
+      this.savingState.set(false);
     }
   }
 

@@ -9,40 +9,43 @@ const MARGIN = { top: 16, right: 64, bottom: 30, left: 52 };
 
 interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
 
-/** Measured average cycle time per hour, against the configured ideal for one station. */
+/** Hourly average cycle time, against the cycle time entered for one station. */
 @Component({
   selector: 'app-cycle-time-chart',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="viz-toolbar">
       <div class="viz-legend" aria-label="Legend">
-        <span><i class="viz-line-key measure"></i>Measured average</span>
-        @if (ideal() !== null) { <span><i class="viz-line-key ideal"></i>Ideal (configured)</span> }
+        <span><i class="viz-line-key measure"></i>Average cycle time</span>
+        @if (ideal() !== null) { <span><i class="viz-line-key ideal"></i>Inputted cycle time (backend)</span> }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
         {{ showTable() ? 'Chart view' : 'Table view' }}
       </button>
     </div>
-    @if (!points().length) {
+    @if (!points().length && ideal() === null && !buckets().some(bucket => (bucket.idle_gap_count ?? 0) > 0)) {
       <div class="viz-empty" role="status">
-        <strong>No measured cycle times in this period</strong>
-        <span>A measured duration requires the same PLC to be observed in the idle → processing → PASS/FAIL sequence. Result-only transitions still count as production, but no duration is invented.</span>
+        <strong>No actual cycle-time samples in this period</strong>
+        <span>PLC-measured processing durations or short same-PLC intervals appear here when available. Gaps exceeding the 60-second idle threshold are reported separately.</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Measured average</th><th scope="col">Measured / total</th><th scope="col">Ideal</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">Average cycle time</th><th scope="col">Samples / total</th><th scope="col">Inputted cycle time (backend)</th><th scope="col">Idle time</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.cycle_time_samples">
                 <th scope="row">{{ bucket.label }}</th><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td>
-                <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td>
+                <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td><td>{{ seconds(bucket.idle_time_seconds ?? 0) }}</td>
               </tr>
             }
           </tbody>
         </table>
       </div>
     } @else {
+      @if (!points().length) {
+        <p class="viz-empty-note" role="status">No actual cycle-time samples in this period. Idle gaps, when present, are available in the table view.</p>
+      }
       <div class="viz-plot" tabindex="0" role="img" [attr.aria-label]="ariaLabel()"
            (keydown)="onKey($event)" (blur)="active.set(null)" (pointerleave)="active.set(null)">
         <svg [attr.width]="width()" [attr.height]="height" [attr.viewBox]="'0 0 ' + width() + ' ' + height" aria-hidden="true">
@@ -56,7 +59,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
           <line class="viz-axis" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="baseline()" [attr.y2]="baseline()" />
           @if (idealY() !== null) {
             <line class="ideal-line" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="idealY()" [attr.y2]="idealY()" />
-            <text class="viz-tick ideal-label" [attr.x]="width() - margin.right + 6" [attr.y]="idealY()! + 3.5">Ideal {{ seconds(ideal()) }}</text>
+            <text class="viz-tick ideal-label" [attr.x]="width() - margin.right + 6" [attr.y]="idealY()! + 3.5">Inputted {{ seconds(ideal()) }}</text>
           }
           @if (activePoint(); as point) {
             <line class="viz-crosshair" [attr.x1]="point.x" [attr.x2]="point.x" [attr.y1]="margin.top" [attr.y2]="baseline()" />
@@ -78,13 +81,16 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
           <div class="viz-tooltip" [style.left.px]="tooltipLeft()" [class.flip]="tooltipFlip()">
             <div class="viz-tooltip-title">{{ bucket.label }}</div>
             @if (bucket.cycle_time_samples) {
-              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.avg_cycle_time_seconds) }}</strong><span><i class="viz-line-key measure"></i>measured average</span></div>
-              <div class="viz-tooltip-row"><strong>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</strong><span>cycles measured</span></div>
+              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.avg_cycle_time_seconds) }}</strong><span><i class="viz-line-key measure"></i>average cycle time</span></div>
+              <div class="viz-tooltip-row"><strong>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</strong><span>valid cycle-time samples</span></div>
             } @else {
-              <div class="viz-tooltip-row"><span>No measured cycles</span></div>
+              <div class="viz-tooltip-row"><span>No valid cycle-time samples</span></div>
             }
             @if (ideal() !== null) {
-              <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>ideal</span></div>
+              <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>inputted cycle time</span></div>
+            }
+            @if (bucket.idle_gap_count) {
+              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.idle_time_seconds ?? 0) }}</strong><span>excess idle time ({{ bucket.idle_gap_count }} gap{{ bucket.idle_gap_count === 1 ? '' : 's' }})</span></div>
             }
           </div>
         }
@@ -95,6 +101,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
     :host { display:block; min-width:0; }
     .ideal-line { stroke:#5d685f; stroke-width:1.5; stroke-dasharray:5 4; }
     .ideal-label { fill:#4f5a52; font-weight:600; }
+    .viz-empty-note { margin:0 0 8px; color:var(--viz-muted); font-size:12px; }
   `],
 })
 export class CycleTimeChart {
@@ -167,8 +174,8 @@ export class CycleTimeChart {
   protected readonly tooltipFlip = computed(() => this.tooltipLeft() > this.width() - 200);
   protected readonly ariaLabel = computed(() => {
     const ideal = this.ideal();
-    return `Average cycle time per hour${ideal !== null ? `, ideal ${formatSeconds(ideal)}` : ''}. `
-      + 'Use the arrow keys to read each hour, or switch to the table view.';
+    return `Average cycle time per hour${ideal !== null ? `, inputted cycle time ${formatSeconds(ideal)}` : ''}. `
+      + 'Cycle time uses measured PLC durations or same-PLC event intervals up to the 60-second idle threshold. Longer gaps are shown as idle time. Use arrow keys to read each hour, or switch to the table view.';
   });
 
   constructor() {

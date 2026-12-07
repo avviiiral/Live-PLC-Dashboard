@@ -16,43 +16,80 @@
       <small>Choose where this workbook will be applied</small>
     </div>
     <div class="selectors">
-      <label>Plant
+      <label
+        >Plant
         <select [ngModel]="selectedPlant()" (ngModelChange)="onPlantChange($event)">
           <option [ngValue]="null">Select plant</option>
-          @for (plant of plants(); track plant.id) { <option [ngValue]="plant.id">{{ plant.name }} · {{ plant.plant_id }}</option> }
+          @for (plant of plants(); track plant.id) {
+            <option [ngValue]="plant.id">{{ plant.name }} · {{ plant.plant_id }}</option>
+          }
         </select>
       </label>
-      <label>Production line
-        <select [ngModel]="selectedLine()" (ngModelChange)="onLineChange($event)" [disabled]="!selectedPlant()">
+      <label
+        >Production line
+        <select
+          [ngModel]="selectedLine()"
+          (ngModelChange)="onLineChange($event)"
+          [disabled]="!selectedPlant()"
+        >
           <option [ngValue]="null">Select line</option>
-          @for (line of lines(); track line.id) { <option [ngValue]="line.id">{{ line.name }} · {{ line.line_id }}</option> }
+          @for (line of lines(); track line.id) {
+            <option [ngValue]="line.id">{{ line.name }} · {{ line.line_id }}</option>
+          }
         </select>
       </label>
-      <label>Station
-        <select [ngModel]="selectedStation()" (ngModelChange)="onStationChange($event)" [disabled]="!selectedLine()">
+      <label
+        >Station
+        <select
+          [ngModel]="selectedStation()"
+          (ngModelChange)="onStationChange($event)"
+          [disabled]="!selectedLine()"
+        >
           <option [ngValue]="null">Select station</option>
-          @for (station of stations(); track station.id) { <option [ngValue]="station.id">{{ station.name }} · {{ station.station_id }}</option> }
+          @for (station of stations(); track station.id) {
+            <option [ngValue]="station.id">{{ station.name }} · {{ station.station_id }}</option>
+          }
         </select>
       </label>
     </div>
     <div class="hierarchy-actions">
       <button class="secondary" type="button" (click)="showCreate('plant')">+ Add plant</button>
-      <button class="secondary" type="button" (click)="showCreate('line')" [disabled]="!selectedPlant()">+ Add line</button>
-      <button class="secondary" type="button" (click)="showCreate('station')" [disabled]="!selectedLine()">+ Add station</button>
+      <button
+        class="secondary"
+        type="button"
+        (click)="showCreate('line')"
+        [disabled]="!selectedPlant()"
+      >
+        + Add line
+      </button>
+      <button
+        class="secondary"
+        type="button"
+        (click)="showCreate('station')"
+        [disabled]="!selectedLine()"
+      >
+        + Add station
+      </button>
     </div>
     @if (createType()) {
       <form class="create-form" (ngSubmit)="createSelected()">
         <strong>Add {{ createType() }}</strong>
         @if (createType() === 'plant') {
-          <label>Plant name<input name="plantName" [(ngModel)]="draftName" required maxlength="150"></label>
+          <label
+            >Plant name<input name="plantName" [(ngModel)]="draftName" required maxlength="150"
+          /></label>
           <small class="id-help">Plant ID is generated automatically from the name.</small>
         }
         @if (createType() === 'line') {
-          <label>Line name<input name="lineName" [(ngModel)]="draftName" required maxlength="150"></label>
+          <label
+            >Line name<input name="lineName" [(ngModel)]="draftName" required maxlength="150"
+          /></label>
           <small class="id-help">Line ID is generated automatically from the name.</small>
         }
         @if (createType() === 'station') {
-          <label>Station name<input name="stationName" [(ngModel)]="draftName" required maxlength="150"></label>
+          <label
+            >Station name<input name="stationName" [(ngModel)]="draftName" required maxlength="150"
+          /></label>
           <small class="id-help">Station ID is generated automatically from the name.</small>
         }
         <div class="form-actions">
@@ -66,52 +103,138 @@
   @if (stationDetail(); as detail) {
     <section class="panel ideal-panel">
       <div class="panel-title">
-        <div><strong>Production analytics for {{ detail.name }}</strong></div>
-        @if (detail.table_name) { <small>Station table <code>{{ detail.table_name }}</code></small> }
+        <div>
+          <strong>Production analytics for {{ detail.name }}</strong>
+        </div>
+        @if (detail.table_name) {
+          <small
+            >Station table <code>{{ detail.table_name }}</code></small
+          >
+        }
       </div>
       <form class="ideal-form" (ngSubmit)="saveIdealCycleTime()">
-        <label>Ideal cycle time (seconds)
-          <input name="idealCycleTime" type="number" min="0.001" step="0.001" inputmode="decimal"
-                 [(ngModel)]="idealDraft" placeholder="Not configured">
+        <label
+          >Configured cycle time (seconds)
+          <input
+            name="idealCycleTime"
+            type="number"
+            min="0.001"
+            step="0.001"
+            inputmode="decimal"
+            [(ngModel)]="idealDraft"
+            placeholder="Not configured"
+          />
         </label>
-        <button class="primary" type="submit" [disabled]="savingIdeal()">{{ savingIdeal() ? 'Saving…' : 'Save ideal cycle time' }}</button>
-        <p>The time one unit should take on one PLC of this station, from processing start to PASS/FAIL. The dashboard compares measured cycle times against it. Leave empty if it is not known yet.</p>
+        <button class="primary" type="submit" [disabled]="savingIdeal()">
+          {{ savingIdeal() ? 'Saving…' : 'Save configured cycle time' }}
+        </button>
+        <p>
+          The station's configured target, stored in the backend and shown as a reference line in
+          the Cycle time chart. Actual PLC cycle-time averages are plotted separately. Leave empty
+          if it is not known yet.
+        </p>
       </form>
-      @if (idealMessage()) { <div class="notice success">{{ idealMessage() }}</div> }
-      @if (idealError()) { <div class="notice error">{{ idealError() }}</div> }
+      @if (idealMessage()) {
+        <div class="notice success">{{ idealMessage() }}</div>
+      }
+      @if (idealError()) {
+        <div class="notice error">{{ idealError() }}</div>
+      }
+
+      <form class="ideal-form" (ngSubmit)="saveInactivityThreshold()">
+        <label>
+          Production inactivity alert threshold (seconds)
+
+          <input
+            name="inactivityThreshold"
+            type="number"
+            min="1"
+            step="1"
+            [(ngModel)]="inactivityThresholdDraft"
+            placeholder="Not configured"
+          />
+        </label>
+
+        <button class="primary" type="submit" [disabled]="savingInactivity()">
+          {{ savingInactivity() ? 'Saving…' : 'Save inactivity threshold' }}
+        </button>
+
+        <p>
+          An alert is generated when this station does not record a PASS or FAIL production result
+          within the configured time. Both PASS and FAIL reset the inactivity timer. The next
+          production result automatically clears the active alert. Leave empty to disable
+          monitoring.
+        </p>
+      </form>
+
+      @if (inactivityMessage()) {
+        <div class="notice success">
+          {{ inactivityMessage() }}
+        </div>
+      }
+
+      @if (inactivityError()) {
+        <div class="notice error">
+          {{ inactivityError() }}
+        </div>
+      }
+
+      @if (stateMessage()) {
+        <div class="notice success">{{ stateMessage() }}</div>
+      }
+      @if (stateError()) {
+        <div class="notice error">{{ stateError() }}</div>
+      }
     </section>
   }
 
   <section class="panel upload-panel">
     <div class="panel-title">
       <div><span class="step">02</span><strong>Upload Excel workbook</strong></div>
-      <button class="secondary" type="button" (click)="downloadTemplate()" [disabled]="busy()">Download Excel template</button>
+      <button class="secondary" type="button" (click)="downloadTemplate()" [disabled]="busy()">
+        Download Excel template
+      </button>
     </div>
     <div class="upload-grid">
       <div class="dropzone">
         <div class="file-icon">XLSX</div>
         <strong>PLC tag workbook</strong>
         <p>Choose an .xlsx file with a worksheet named <code>PLC_Tags</code>.</p>
-        <input type="file" accept=".xlsx" (change)="onFileChange($event)">
-        @if (file()) { <div class="selected-file">{{ file()?.name }}</div> }
+        <input type="file" accept=".xlsx" (change)="onFileChange($event)" />
+        @if (file()) {
+          <div class="selected-file">{{ file()?.name }}</div>
+        }
       </div>
       <div class="format-help">
         <strong>Required columns</strong>
         <p>PLC_ID, PLC_Name, PLC_IP, Protocol, Rack, Slot, Tag_Name, Address, Data_Type, Role</p>
-        <div class="format-note">Use Siemens addresses such as MW3008. Supported data type: int16. The station’s configured result trigger must appear once per PLC with role result.</div>
-        <button class="primary" type="button" (click)="previewUpload()" [disabled]="!selectedStation() || !file() || busy()">
+        <div class="format-note">
+          Use Siemens addresses such as MW3008. Supported data type: int16. The station’s configured
+          result trigger must appear once per PLC with role result.
+        </div>
+        <button
+          class="primary"
+          type="button"
+          (click)="previewUpload()"
+          [disabled]="!selectedStation() || !file() || busy()"
+        >
           {{ busy() ? 'Validating…' : 'Validate and preview' }}
         </button>
       </div>
     </div>
   </section>
 
-  @if (message()) { <div class="notice success">{{ message() }}</div> }
+  @if (message()) {
+    <div class="notice success">{{ message() }}</div>
+  }
   @if (errors().length) {
     <section class="panel error-panel">
       <strong>Validation / import issues</strong>
       @for (item of errors(); track $index) {
-        <div class="error-row"><b>Row {{ item.row || '—' }} · {{ item.field }}</b><span>{{ item.message }}</span></div>
+        <div class="error-row">
+          <b>Row {{ item.row || '—' }} · {{ item.field }}</b
+          ><span>{{ item.message }}</span>
+        </div>
       }
     </section>
   }
@@ -123,21 +246,41 @@
         <span class="valid-pill">VALIDATED</span>
       </div>
       <div class="summary">
-        <div><small>Target station</small><strong>{{ result.station.plant }} / {{ result.station.line }} / {{ result.station.name }}</strong></div>
-        <div><small>PLCs in workbook</small><strong>{{ result.plc_count }}</strong></div>
-        <div><small>Memory tags</small><strong>{{ result.tag_count }}</strong></div>
+        <div>
+          <small>Target station</small
+          ><strong
+            >{{ result.station.plant }} / {{ result.station.line }} /
+            {{ result.station.name }}</strong
+          >
+        </div>
+        <div>
+          <small>PLCs in workbook</small><strong>{{ result.plc_count }}</strong>
+        </div>
+        <div>
+          <small>Memory tags</small><strong>{{ result.tag_count }}</strong>
+        </div>
       </div>
       <div class="plc-list">
         @for (plc of result.plcs; track plc.plc_id) {
           <article class="plc-card">
             <div class="plc-heading">
-              <div><strong>{{ plc.name }}</strong><small>{{ plc.plc_id }} · {{ plc.ip_address }}</small></div>
+              <div>
+                <strong>{{ plc.name }}</strong
+                ><small>{{ plc.plc_id }} · {{ plc.ip_address }}</small>
+              </div>
               <span>{{ plc.protocol }} · Rack {{ plc.rack }} / Slot {{ plc.slot }}</span>
             </div>
             <div class="tag-table">
-              <div class="tag-head"><span>Tag name</span><span>Address</span><span>Type</span><span>Role</span></div>
+              <div class="tag-head">
+                <span>Tag name</span><span>Address</span><span>Type</span><span>Role</span>
+              </div>
               @for (tag of plc.tags; track tag.name) {
-                <div class="tag-row"><span>{{ tag.name }}</span><code>{{ tag.address }}</code><span>{{ tag.data_type }}</span><span>{{ tag.role }}</span></div>
+                <div class="tag-row">
+                  <span>{{ tag.name }}</span
+                  ><code>{{ tag.address }}</code
+                  ><span>{{ tag.data_type }}</span
+                  ><span>{{ tag.role }}</span>
+                </div>
               }
             </div>
           </article>
@@ -145,7 +288,10 @@
       </div>
       <div class="replace-warning">
         <strong>Replace semantics</strong>
-        <p>PLCs and tags omitted from this workbook will be deactivated for this station. Existing production events and historical records will not be deleted.</p>
+        <p>
+          PLCs and tags omitted from this workbook will be deactivated for this station. Existing
+          production events and historical records will not be deleted.
+        </p>
       </div>
       <button class="primary confirm" type="button" (click)="confirmImport()" [disabled]="busy()">
         {{ busy() ? 'Saving configuration…' : 'Confirm and replace station configuration' }}
@@ -154,14 +300,23 @@
   }
 
   <section class="panel current-panel">
-    <div class="panel-title"><div><span class="step">04</span><strong>Current active PLCs</strong></div><small>{{ currentPlcs().length }} configured</small></div>
+    <div class="panel-title">
+      <div><span class="step">04</span><strong>Current active PLCs</strong></div>
+      <small>{{ currentPlcs().length }} configured</small>
+    </div>
     @if (!selectedStation()) {
       <p class="muted">Select a station to view its active PLCs.</p>
     } @else if (!currentPlcs().length) {
       <p class="muted">No active PLC configuration exists for this station.</p>
     } @else {
       @for (plc of currentPlcs(); track plc.plc_id) {
-        <div class="current-plc"><div><strong>{{ plc.name }}</strong><small>{{ plc.plc_id }} · {{ plc.ip_address }}</small></div><span>{{ plc.tags.length }} active tags</span></div>
+        <div class="current-plc">
+          <div>
+            <strong>{{ plc.name }}</strong
+            ><small>{{ plc.plc_id }} · {{ plc.ip_address }}</small>
+          </div>
+          <span>{{ plc.tags.length }} active tags</span>
+        </div>
       }
     }
   </section>

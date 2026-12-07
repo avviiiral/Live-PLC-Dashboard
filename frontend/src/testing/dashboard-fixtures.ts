@@ -1,5 +1,6 @@
 import {
-  BreakdownItem, Hierarchy, Hourly, HourlyBucket, RecentEvents, ScopeInfo, StationLive, Summary,
+  BreakdownItem, Hierarchy, Hourly, HourlyBucket, MachineAlert, MachineHour, MachineUtilization, RecentEvents, ScopeInfo,
+  StationLive, Summary,
 } from '../app/services/dashboard.service';
 
 export const HIERARCHY: Hierarchy = {
@@ -167,5 +168,59 @@ export function liveFor(): StationLive {
         tags: [{ name: 'Result_MW3112', role: 'result', data_type: 'int16', value: null }],
       },
     ],
+  };
+}
+
+export function machineHour(hour: number, running: number | null = 0, idle: number | null = 0, unknown: number | null = 3600): MachineHour {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const monitored = running === null || idle === null ? null : running + idle;
+  const utilization = monitored ? Math.round((running! * 10000) / monitored) / 100 : null;
+  return {
+    hour_start: `2026-12-02T${pad(hour)}:00:00+05:30`, hour_end: `2026-12-02T${pad((hour + 1) % 24)}:00:00+05:30`,
+    label: `${pad(hour)}:00–${pad((hour + 1) % 24)}:00`, is_current: hour === 12, is_future: hour > 12,
+    running_seconds: running, idle_seconds: idle, unknown_seconds: unknown, monitored_seconds: monitored,
+    elapsed_seconds: monitored === null ? null : monitored + unknown!, utilization_percent: utilization,
+    idle_percent: utilization === null ? null : Math.round((100 - utilization) * 100) / 100,
+    total_production: 0, avg_cycle_time_seconds: null,
+  };
+}
+
+export function idleAlert(status: MachineAlert['status'] = 'active', episode = 7): MachineAlert {
+  return {
+    id: `${episode}:900`, episode_id: episode, status, current_state: status === 'active' ? 'IDLE' : 'RUNNING',
+    plant: { id: 1, code: 'BGLIIN', name: 'BGLIIN' }, line: { id: 11, code: '20-AMP-MANUAL', name: '20 Amp Manual' },
+    station: { id: 101, code: 'MIDDLE-TESTING', name: 'Middle Testing' }, plc: { id: 1, code: 'PLC_01', name: 'Tester 1' },
+    idle_started_at: '2026-12-02T06:00:00+00:00', alerted_at: '2026-12-02T06:15:00+00:00',
+    recovered_at: status === 'recovered' ? '2026-12-02T06:20:00+00:00' : null,
+    idle_seconds: status === 'active' ? 900 : 1200, threshold_seconds: 900,
+  };
+}
+
+/** 2h 15m running, 30m idle, the rest of the elapsed day unknown. */
+export function machineFor(
+  level: ScopeInfo['level'], status: MachineUtilization['status'] = 'available', alerts: MachineAlert[] = [],
+): MachineUtilization {
+  const configured = status === 'available';
+  const hours = Array.from({ length: 24 }, (_, hour) => {
+    if (!configured) return machineHour(hour, null, null, null);
+    if (hour >= 9 && hour <= 11) return machineHour(hour, 2700, 600, 300);
+    return hour > 12 ? machineHour(hour, 0, 0, 0) : machineHour(hour);
+  });
+  const sum = (key: 'running_seconds' | 'idle_seconds' | 'unknown_seconds') =>
+    hours.reduce((total, hour) => total + (hour[key] ?? 0), 0);
+  return {
+    scope: SCOPES[level], period: PERIOD, date: '2026-12-02', timezone: 'Asia/Kolkata', status,
+    message: configured ? null : 'Machine state tag not configured',
+    configuration: { stations: 2, configured_stations: configured ? 1 : 0, machines: configured ? 1 : 0, default_idle_alert_threshold_seconds: 900 },
+    summary: configured
+      ? {
+        running_seconds: sum('running_seconds'), idle_seconds: sum('idle_seconds'), unknown_seconds: sum('unknown_seconds'),
+        monitored_seconds: 9900, elapsed_seconds: 9900 + sum('unknown_seconds'), utilization_percent: 81.82, idle_percent: 18.18,
+      }
+      : {
+        running_seconds: null, idle_seconds: null, unknown_seconds: null, monitored_seconds: null,
+        elapsed_seconds: null, utilization_percent: null, idle_percent: null,
+      },
+    hourly: hours, alerts, generated_at: '2026-12-02T06:30:00+00:00',
   };
 }

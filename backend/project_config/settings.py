@@ -155,6 +155,16 @@ DASHBOARD_MAX_RANGE_DAYS = int(env_positive_number("DASHBOARD_MAX_RANGE_DAYS", 3
 # successful reads of the PLC during the cycle are further apart than this
 # multiple of the station polling interval (e.g. a stalled collector thread).
 CYCLE_TIME_MAX_POLL_GAP_FACTOR = env_positive_number("CYCLE_TIME_MAX_POLL_GAP_FACTOR", 5)
+# Default idle-alert threshold; a station's machine_state_config may override it.
+MACHINE_IDLE_ALERT_THRESHOLD_SECONDS = env_positive_number("MACHINE_IDLE_ALERT_THRESHOLD_SECONDS", 900)
+
+# Station production-activity status / browser Web Push.
+STATION_STATUS_LIVE_SECONDS = 60
+STATION_STATUS_FIRST_ALERT_SECONDS = 120
+STATION_STATUS_REPEAT_ALERT_SECONDS = 120
+WEB_PUSH_VAPID_PUBLIC_KEY = os.getenv("WEB_PUSH_VAPID_PUBLIC_KEY", "").strip()
+WEB_PUSH_VAPID_PRIVATE_KEY = os.getenv("WEB_PUSH_VAPID_PRIVATE_KEY", "").strip()
+WEB_PUSH_VAPID_CLAIMS_EMAIL = os.getenv("WEB_PUSH_VAPID_CLAIMS_EMAIL", "mailto:admin@example.com").strip()
 
 COLLECTION_ENABLED = env_bool("COLLECTION_ENABLED", False)
 PLC_MODE = os.getenv("PLC_MODE", "mock").strip().lower()

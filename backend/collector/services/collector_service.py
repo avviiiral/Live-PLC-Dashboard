@@ -10,9 +10,11 @@ from collector.adapters.mock_plc import MockPLCAdapter
 from collector.adapters.siemens_s7 import SiemensS7Adapter
 from collector.services.event_persistence import save_production_event
 from collector.services.live_snapshots import LiveSnapshotWriter
+from collector.services.machine_state import MachineStateRecorder
 from collector.services.station_runner import StationRunner
 from core.models import Station
 from core.services.database_plc_config import load_database_plc_config
+from core.services.machine_state import max_observation_gap_seconds
 from core.services.station_tables import ensure_station_table
 
 logger = logging.getLogger(__name__)
@@ -56,15 +58,25 @@ class StationCollector:
         runner: StationRunner,
         save_event: Callable = save_production_event,
         save_snapshots: Callable | None = None,
+        record_states: Callable | None = None,
     ):
         self.runner = runner
         self.save_event = save_event
         self.pending_events = {}
-        self.polling_interval_seconds = runner.polling_interval_ms / 1000
+        self.polling_interval_seconds = runner.result_polling_interval_ms / 1000
+        self.snapshot_interval_seconds = runner.polling_interval_ms / 1000
+        self._last_snapshot_at: float | None = None
         if save_snapshots is None and hasattr(runner, "snapshot_states"):
             save_snapshots = LiveSnapshotWriter(runner.plant_id, runner.line_id, runner.station_id)
         self.save_snapshots = save_snapshots
         self._last_snapshot_error_logged_at: float | None = None
+        if record_states is None and getattr(runner, "state_tags", None):
+            record_states = MachineStateRecorder(
+                runner.plant_id, runner.line_id, runner.station_id,
+                max_gap_seconds=max_observation_gap_seconds(runner.polling_interval_ms),
+            )
+        self.record_states = record_states
+        self._last_state_error_logged_at: float | None = None
 
     def _deliver_pending(self) -> int:
         delivered = 0
@@ -100,15 +112,35 @@ class StationCollector:
             _discard_broken_connections()
             return 0
 
+    def _record_states(self) -> int:
+        """Persist machine-state samples; the recorder keeps unwritten ones for the next poll."""
+        if self.record_states is None:
+            return 0
+        try:
+            return self.record_states(self.runner.drain_state_samples())
+        except Exception:
+            now = time.monotonic()
+            last = self._last_state_error_logged_at
+            if last is None or now - last >= ERROR_LOG_INTERVAL_SECONDS:
+                logger.exception("Machine state update failed: station=%s", self.runner.station_id)
+                self._last_state_error_logged_at = now
+            _discard_broken_connections()
+            return 0
+
     def poll_once(self) -> dict[str, int]:
         events = self.runner.poll_once()
         for event in events:
             self.pending_events.setdefault(event.event_uuid, event)
         delivered = self._deliver_pending()
-        snapshots = self._persist_snapshots()
+        machine_states = self._record_states()
+        now = time.monotonic()
+        snapshots = 0
+        if self._last_snapshot_at is None or now - self._last_snapshot_at >= self.snapshot_interval_seconds:
+            snapshots = self._persist_snapshots()
+            self._last_snapshot_at = now
         return {
             "detected": len(events), "pending": len(self.pending_events),
-            "delivered": delivered, "snapshots": snapshots,
+            "delivered": delivered, "snapshots": snapshots, "machine_states": machine_states,
         }
 
     def run_forever(self, stop_event: threading.Event | None = None) -> None:
@@ -125,6 +157,7 @@ class StationCollector:
                 stop_event.wait(max(0, self.polling_interval_seconds - elapsed))
         finally:
             self._deliver_pending()
+            self._record_states()
             if self.pending_events:
                 logger.error(
                     "Collector stopped with %s undelivered event(s) in memory for station %s.",

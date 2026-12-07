@@ -95,6 +95,19 @@ class SiemensS7AdapterTests(SimpleTestCase):
             ],
         )
 
+    def test_result_and_measurement_reads_are_separate(self):
+        self.adapter.connect()
+
+        result = self.adapter.read_tag("Result_MW3112")
+        measurements = self.adapter.read_measurements("Result_MW3112")
+
+        self.assertEqual(result, 1)
+        self.assertEqual(measurements, {"Coil_Short_MW3008": 125})
+        self.assertEqual(
+            self.fake_client.read_calls,
+            [(Area.MK, 0, 3112, 2), (Area.MK, 0, 3008, 2)],
+        )
+
     def test_negative_signed_int16_is_decoded_correctly(self):
         self.fake_client.memory[3008] = bytearray([255, 254])
         self.adapter.connect()

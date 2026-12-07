@@ -111,7 +111,25 @@
       </dl>
     }
 
+    <section class="push-controls" aria-label="Browser push notification settings">
+      <div><strong>Station push notifications</strong><small>Receive an alert when a station remains IDLE for more than 2 minutes, then every 2 minutes until it is LIVE.</small></div>
+      @if (notifications.enabled()) {
+        <button type="button" (click)="notifications.disable()" [disabled]="notifications.busy()">Disable push notifications</button>
+      } @else {
+        <button type="button" (click)="notifications.enable()" [disabled]="notifications.busy() || !notifications.supported">
+          {{ notifications.busy() ? 'Enabling…' : 'Enable push notifications' }}
+        </button>
+      }
+      @if (notifications.error()) { <p role="alert">{{ notifications.error() }}</p> }
+    </section>
+    <app-production-inactivity-status [statuses]="stationStatus()?.statuses ?? []" [scopeLevel]="s.scope.level" />
+
     <section class="readout" aria-label="Production figures">
+      <div class="figure">
+        <span class="label">Idle stations</span>
+        <span class="value">{{ idleStationCount() }}</span>
+        <span class="sub">{{ liveStationCount() }} stations LIVE</span>
+      </div>
       <div class="figure hero">
         <span class="label">Total Cycle</span>
         <span class="value">{{ count(s.production.total) }}</span>
@@ -130,32 +148,60 @@
       <div class="figure">
         <span class="label">Average cycle time</span>
         <span class="value">{{ seconds(s.production.avg_cycle_time_seconds) }}</span>
-        <span class="sub"
-              [attr.title]="'Average uses ' + count(s.production.cycle_time_samples) + ' valid measured durations from ' + count(s.production.total) + ' completed cycles.'">
+        <span class="sub" [attr.title]="'Average uses ' + count(s.production.cycle_time_samples) + ' valid measured durations from ' + count(s.production.total) + ' completed cycles.'">
           {{ count(s.production.cycle_time_samples) }} / {{ count(s.production.total) }} cycles measured
-          @if (s.scope.level === 'station') {
-            · {{ s.ideal.configured ? 'Ideal ' + seconds(s.ideal.ideal_cycle_time_seconds) : 'Ideal not configured' }}
-          }
         </span>
       </div>
-      @if (s.scope.level === 'station') {
+      @if (s.scope.level === 'station' || s.stations.length === 1) {
         <div class="figure">
-          <span class="label">Capacity at ideal</span>
-          <span class="value">{{ s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—' }}</span>
-          <span class="sub">{{ s.ideal.configured ? 'Based on station ideal cycle time' : 'Set an ideal cycle time' }}</span>
+          <span class="label">Inputted cycle time (PLC Configuration)</span>
+          <span class="value">{{ s.scope.level === 'station' ? (s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not set') : (s.stations[0].ideal_cycle_time_seconds !== null ? seconds(s.stations[0].ideal_cycle_time_seconds) : 'Not set') }}</span>
+          <span class="sub">{{ cycleTimeComparison(s.production.avg_cycle_time_seconds, s.scope.level === 'station' ? s.ideal.ideal_cycle_time_seconds : s.stations[0].ideal_cycle_time_seconds) }}</span>
+        </div>
+      }
+      @if (s.scope.level === 'station' || s.stations.length === 1) {
+        <div class="figure">
+          <span class="label">Capacity at inputted cycle time</span>
+          <span class="value">{{ s.scope.level === 'station' ? (s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—') : (s.stations[0].capacity?.per_hour !== null && s.stations[0].capacity?.per_hour !== undefined ? count(s.stations[0].capacity!.per_hour) + '/h' : '—') }}</span>
+          <span class="sub">Target calculated from the PLC Configuration cycle time</span>
         </div>
       }
       <div class="figure">
         <span class="label">Top Not OK Reason</span>
         @if (topNotOkReason(); as reason) {
           <span class="value reason-value">{{ reason.name }}</span>
-          <span class="sub">{{ count(reason.count) }} occurrence(s) in this period</span>
+          <span class="sub">{{ count(reason.count) }} occurrence(s) this hour</span>
         } @else {
           <span class="value">—</span>
           <span class="sub">No classified failure reason</span>
         }
       </div>
     </section>
+
+    @if (machine(); as m) {
+      <section class="readout machine-readout" aria-label="Physical machine state figures">
+        <div class="figure">
+          <span class="label">Physical machine running time</span>
+          <span class="value">{{ machineMeasured() ? duration(m.summary.running_seconds) : '—' }}</span>
+          <span class="sub">{{ machineNote() ?? percent(m.summary.utilization_percent) + ' of monitored time' }}</span>
+        </div>
+        <div class="figure">
+          <span class="label">Physical machine idle time</span>
+          <span class="value">{{ machineMeasured() ? duration(m.summary.idle_seconds) : '—' }}</span>
+          <span class="sub">{{ machineNote() ?? percent(m.summary.idle_percent) + ' of monitored time' }}</span>
+        </div>
+        <div class="figure">
+          <span class="label">Physical machine utilization</span>
+          <span class="value">{{ percent(m.summary.utilization_percent) }}</span>
+          <span class="sub">{{ machineNote() ?? 'Running ÷ (running + idle) time' }}</span>
+        </div>
+        <div class="figure">
+          <span class="label">Unknown / unmonitored time</span>
+          <span class="value">{{ m.status === 'available' ? duration(m.summary.unknown_seconds) : '—' }}</span>
+          <span class="sub">{{ m.status === 'available' ? 'No reliable PLC signal; never counted as idle' : m.message }}</span>
+        </div>
+      </section>
+    }
 
     <div class="grid">
       <section class="panel span-8">
@@ -164,15 +210,23 @@
           [emptyMessage]="isHistorical() ? 'No completed cycles were recorded on this date.' : 'PASS and FAIL results appear here as the collector records completed cycles today.'" />
       </section>
 
+
       <section class="panel span-4">
-        <header><h2>PASS / FAIL split</h2><p>{{ s.breakdown.items.length > 1 ? 'Overall, then by ' + breakdownNoun() : 'Share of units in this period' }}</p></header>
-        <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
+        <header><h2>PASS / FAIL split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }})</p></header>
+        <app-distribution-chart [production]="currentHourProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
       </section>
 
+      @if (machine(); as m) {
+        <section class="panel span-12">
+          <header><h2>Physical machine state</h2><p>Requires a configured PLC machine-state signal · Running, idle and unknown machine time per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+          <app-machine-state-chart [hours]="m.hourly" [configured]="m.status === 'available'" [machines]="m.configuration.machines || 1" />
+        </section>
+      }
+
       <section class="panel span-4 failure-panel">
-        <header><h2>Failure reason split</h2><p>{{ count(s.failure_analysis.failed_events) }} failed products · {{ count(s.failure_analysis.failed_test_occurrences) }} test failures · {{ day(s.period.date_from) }}</p></header>
-        @if (!s.failure_analysis.failed_events) {
-          <div class="viz-empty compact"><strong>No failed products</strong><span>Failure reasons appear when a product is recorded as NG.</span></div>
+        <header><h2>Failure reason split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} classified test failure(s)</p></header>
+        @if (!failureReasonTotal()) {
+          <div class="viz-empty compact"><strong>No classified failure reasons this hour</strong><span>Failure reasons appear here when an NG result with configured test tags is recorded.</span></div>
         } @else {
           <div class="failure-pie-layout">
             <div class="failure-pie" role="img"
@@ -204,9 +258,6 @@
             </div>
           }
           <p class="fine">Each failed test is counted once. One product may contribute an occurrence to multiple reasons.</p>
-          @if (s.failure_analysis.unclassified_failed_events) {
-            <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured NG test tag recorded.</p>
-          }
         }
       </section>
 
@@ -219,20 +270,26 @@
         <header>
           <h2>Cycle time</h2>
           <p>
-            @if (s.scope.level === 'station') {
-              Measured average per hour against this station's ideal
+            @if (s.scope.level === 'station' || s.stations.length === 1) {
+              Actual average per hour against the cycle time entered in PLC Configuration
             } @else {
-              Average across {{ count(s.hierarchy.stations) }} stations; ideals differ per station, so compare them below
+              Average across {{ count(s.hierarchy.stations) }} stations; inputted cycle times differ per station, so compare them below
             }
           </p>
         </header>
         @if (s.scope.level === 'station' && !s.ideal.configured) {
           <p class="inline-note">
-            No ideal cycle time is configured for this station, so there is nothing to compare against yet.
+            No inputted cycle time is configured for this station, so there is nothing to compare against yet.
+            @if (auth.user()?.is_superuser) { <a routerLink="/configuration">Set it in PLC configuration</a>. }
+          </p>
+        } @else if (s.scope.level !== 'station' && s.stations.length === 1 && s.stations[0].ideal_cycle_time_seconds === null) {
+          <p class="inline-note">
+            No inputted cycle time is configured for this station.
             @if (auth.user()?.is_superuser) { <a routerLink="/configuration">Set it in PLC configuration</a>. }
           </p>
         }
-        <app-cycle-time-chart [buckets]="hourly()?.buckets ?? []" [ideal]="s.scope.level === 'station' ? s.ideal.ideal_cycle_time_seconds : null" />
+        <app-cycle-time-chart [buckets]="hourly()?.buckets ?? []"
+          [ideal]="s.scope.level === 'station' ? s.ideal.ideal_cycle_time_seconds : (s.stations.length === 1 ? s.stations[0].ideal_cycle_time_seconds : null)" />
       </section>
 
       @if (s.scope.level === 'station' && live(); as liveData) {
@@ -241,7 +298,7 @@
           <dl class="facts">
             <div><dt>Station ID</dt><dd>{{ liveData.station?.code }}</dd></div>
             <div><dt>Polling interval</dt><dd>{{ count(liveData.station?.polling_interval_ms) }} ms</dd></div>
-            <div><dt>Ideal cycle time</dt><dd>{{ s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not configured' }}</dd></div>
+            <div><dt>Inputted cycle time</dt><dd>{{ s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not configured' }}</dd></div>
             <div><dt>Cycles measured</dt><dd>{{ count(s.production.cycle_time_samples) }} of {{ count(s.production.total) }}</dd></div>
             <div><dt>Fastest / slowest</dt><dd>{{ seconds(s.production.min_cycle_time_seconds) }} / {{ seconds(s.production.max_cycle_time_seconds) }}</dd></div>
             @if (liveData.station?.table_name) { <div class="wide"><dt>Database table</dt><dd><code>{{ liveData.station?.table_name }}</code></dd></div> }
@@ -302,7 +359,7 @@
         <app-comparison-chart [rows]="comparisonRows()" [itemLabel]="s.scope.level === 'station' ? 'PLC' : 'Station'"
           [showIdeal]="s.scope.level !== 'station'" (rowSelected)="openStation($event)" />
         @if (s.scope.level !== 'station' && s.ideal.stations_missing_ideal) {
-          <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no ideal cycle time configured.</p>
+          <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no inputted cycle time configured.</p>
         }
       </section>
 
@@ -344,8 +401,23 @@
           </div>
         }
       </section>
+      <section class="panel span-12">
+        <header class="monthly-heading">
+          <div><h2>Monthly production</h2><p>Daily production, PASS and FAIL totals for the selected scope</p></div>
+          <label class="month-picker">Month <input type="month" [value]="month()" (change)="selectMonth($any($event.target).value)" /></label>
+        </header>
+        @if (monthlyData(); as monthly) {
+          <div class="monthly-totals"><span><b>{{ count(monthly.totals.total) }}</b> Production</span><span><b>{{ count(monthly.totals.pass) }}</b> PASS</span><span><b>{{ count(monthly.totals.fail) }}</b> FAIL</span></div>
+          <app-monthly-production-chart [days]="monthly.days" />
+        } @else {
+          <div class="viz-empty compact"><strong>Monthly data is loading</strong><span>Daily totals will appear when the request completes.</span></div>
+        }
+      </section>
     </div>
   </div>
 } @else {
   <section class="loading" role="status">Loading production data…</section>
 }
+
+<app-machine-alerts [alerts]="machine()?.alerts ?? []" [timeZone]="timezone()" />
+

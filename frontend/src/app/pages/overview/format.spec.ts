@@ -1,4 +1,4 @@
-import { formatClock, formatDay, formatPercent, formatSeconds, niceTicks, relativeAge } from './format';
+import { formatClock, formatDay, formatDuration, formatPercent, formatSeconds, niceTicks, relativeAge } from './format';
 
 describe('dashboard formatting', () => {
   it('formats times in the reporting timezone, not the browser timezone', () => {
@@ -17,6 +17,16 @@ describe('dashboard formatting', () => {
     expect(formatSeconds(null)).toBe('—');
     expect(formatPercent(96.444)).toBe('96.4%');
     expect(formatPercent(null)).toBe('—');
+  });
+
+  it('formats machine-state durations', () => {
+    expect(formatDuration(8100)).toBe('2h 15m');
+    expect(formatDuration(2120)).toBe('35m 20s');
+    expect(formatDuration(45)).toBe('45s');
+    expect(formatDuration(900)).toBe('15m');
+    expect(formatDuration(3600)).toBe('1h');
+    expect(formatDuration(0)).toBe('0s');
+    expect(formatDuration(null)).toBe('—');
   });
 
   it('builds clean axis ticks', () => {

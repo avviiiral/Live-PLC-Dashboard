@@ -28,7 +28,7 @@ Download the template from the Configuration page. It contains a worksheet named
 | Tag_Name | Unique tag name on that PLC |
 | Address | Siemens marker WORD address, e.g. MW3008 |
 | Data_Type | int16 |
-| Role | measurement or result |
+| Role | measurement, result or machine_state |
 
 Use one row per tag. Repeat PLC metadata on every row for that PLC. Every PLC must contain exactly one result tag whose name matches the selected station's configured event_detection_config.trigger_tag.
 
@@ -53,6 +53,14 @@ After selecting a station, the *Production analytics* panel shows the station's 
 
 A failed validation or database write does not apply a partial replacement.
 
+## Machine state signal
+
+To measure Machine Idle Time, give at most one tag per PLC the Role `machine_state`: the PLC's own running/busy signal, at whatever even `MW` address that PLC uses. Then, in the *Production analytics* panel, enter which raw values mean running and which mean stopped (for example `1` and `0`) and, optionally, after how many minutes of idling the dashboard should alert (empty uses the system default of 15 minutes). Any other value, a failed read or a disconnected PLC is recorded as unknown, never as idle. Leave both value fields empty to turn machine state off. Without the tag and the mapping, the dashboard shows "Machine state tag not configured". See the root README section *Machine idle time and utilization*.
+
+## Dashboard analytics after configuration
+
+Once the station configuration is saved and the collector records production events, the Overview page can aggregate those events at plant, production-line, or station scope. The Monthly production panel at the bottom of the page provides a month selector and daily Production, PASS, and FAIL totals for the selected scope. It is based on recorded production events; importing a PLC workbook does not create historical production counts.
+
 ## Local run
 
 Use the same hostname for Angular and Django, either localhost or 127.0.0.1, so the browser session and CSRF cookies are shared across ports. The backend CORS defaults allow both common Angular development origins.
@@ -60,5 +68,7 @@ Use the same hostname for Angular and Django, either localhost or 127.0.0.1, so 
 Start Django on port 8000 and Angular on port 4200. Sign in to Angular with the Django superuser, open PLC Configuration, select a station, download the template, fill it, preview it, and confirm.
 
 Keep COLLECTION_ENABLED=false while testing the upload flow. After the database configuration is verified, use PLC_MODE=mock to verify collector reload without connecting to hardware. Physical Siemens communication requires an explicit PLC_MODE=siemens setting and network/hardware validation.
+
+Browser station-status notifications are configured separately from PLC workbook import. For first-time setup, generate the Django and VAPID secrets with `python scripts/generate_secrets.py` from the repository root, then follow the root README section [Station status and browser push notifications](../README.md#station-status-and-browser-push-notifications). The notification dispatcher does not change PLC configuration or production-event collection.
 
 The in-process collector runtime is integrated with the custom Django runserver command for local development. Multi-worker production deployments should run a dedicated collector process rather than starting one collector manager per web worker.

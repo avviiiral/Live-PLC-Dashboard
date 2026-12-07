@@ -1,14 +1,15 @@
 from django.urls import path
 
 from core.api.dashboard import (
-    DashboardHierarchyView, DashboardSummaryView, DashboardHourlyView,
-    DashboardStationLiveView, DashboardRecentEventsView,
+    DashboardHierarchyView, DashboardSummaryView, DashboardHourlyView, DashboardMonthlyProductionView,
+    DashboardMachineUtilizationView,
+    DashboardStationLiveView, DashboardRecentEventsView,DashboardProductionInactivityView
 )
 from core.api.views import (
     CsrfCookieView, CurrentUserView, SessionLoginView, SessionLogoutView,
     PlantListView, LineListView, StationListView, StationPLCListView,
     StationConfigurationDetailView, PLCImportTemplateView,
-    PLCImportPreviewView, PLCImportConfirmView,
+    PLCImportPreviewView, PLCImportConfirmView, WebPushSubscriptionView, WebPushPublicKeyView,
 )
 
 urlpatterns = [
@@ -16,6 +17,8 @@ urlpatterns = [
     path("auth/me/", CurrentUserView.as_view(), name="api-current-user"),
     path("auth/login/", SessionLoginView.as_view(), name="api-login"),
     path("auth/logout/", SessionLogoutView.as_view(), name="api-logout"),
+    path("notifications/push/public-key/", WebPushPublicKeyView.as_view(), name="web-push-public-key"),
+    path("notifications/push/subscription/", WebPushSubscriptionView.as_view(), name="web-push-subscription"),
     path("config/plants/", PlantListView.as_view(), name="config-plants"),
     path("config/lines/", LineListView.as_view(), name="config-lines"),
     path("config/stations/", StationListView.as_view(), name="config-stations"),
@@ -27,6 +30,13 @@ urlpatterns = [
     path("dashboard/hierarchy/", DashboardHierarchyView.as_view(), name="dashboard-hierarchy"),
     path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
     path("dashboard/hourly/", DashboardHourlyView.as_view(), name="dashboard-hourly"),
+    path("dashboard/monthly-production/", DashboardMonthlyProductionView.as_view(), name="dashboard-monthly-production"),
+    path("dashboard/machine-utilization/", DashboardMachineUtilizationView.as_view(), name="dashboard-machine-utilization"),
     path("dashboard/station-live/", DashboardStationLiveView.as_view(), name="dashboard-station-live"),
     path("dashboard/recent-events/", DashboardRecentEventsView.as_view(), name="dashboard-recent-events"),
+    path(
+    "dashboard/production-inactivity/",
+    DashboardProductionInactivityView.as_view(),
+    name="dashboard-production-inactivity",
+),
 ]

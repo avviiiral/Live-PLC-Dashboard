@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, forkJoin, of } from 'rxjs';
+import { Observable, catchError, forkJoin, of } from 'rxjs';
 
 export interface StationNode {
   id: number;
@@ -36,6 +36,9 @@ export interface ProductionFigures {
   pass_rate: number | null;
   avg_cycle_time_seconds: number | null;
   cycle_time_samples: number;
+  idle_time_seconds?: number;
+  idle_gap_count?: number;
+  max_idle_time_seconds?: number;
 }
 export interface Capacity { per_hour: number | null; }
 export interface BreakdownItem extends ProductionFigures {
@@ -96,6 +99,9 @@ export interface HourlyBucket extends ProductionFigures {
   is_future: boolean;
   failure_reasons: HourlyFailureReason[];
   unclassified_failures: number;
+  idle_time_seconds?: number;
+  idle_gap_count?: number;
+  max_idle_time_seconds?: number;
 }
 export interface Hourly {
   scope: ScopeInfo;
@@ -162,11 +168,66 @@ export interface DashboardFilters {
   date: string | null;
 }
 
+export type MachineState = 'RUNNING' | 'IDLE' | 'UNKNOWN';
+/** Machine-seconds; all null when machine state is not configured. */
+export interface MachineFigures {
+  running_seconds: number | null;
+  idle_seconds: number | null;
+  unknown_seconds: number | null;
+  monitored_seconds: number | null;
+  elapsed_seconds: number | null;
+  utilization_percent: number | null;
+  idle_percent: number | null;
+}
+export interface MachineHour extends MachineFigures {
+  hour_start: string;
+  hour_end: string;
+  label: string;
+  is_current: boolean;
+  is_future: boolean;
+  total_production: number;
+  avg_cycle_time_seconds: number | null;
+}
+export interface MachineAlert {
+  /** One alert per idle episode and threshold. */
+  id: string;
+  episode_id: number;
+  status: 'active' | 'recovered';
+  current_state: MachineState;
+  plant: Ref;
+  line: Ref;
+  station: Ref;
+  plc: Ref;
+  idle_started_at: string;
+  alerted_at: string;
+  recovered_at: string | null;
+  idle_seconds: number;
+  threshold_seconds: number;
+}
+export interface MachineUtilization {
+  scope: ScopeInfo;
+  period: Period;
+  date: string;
+  timezone: string;
+  status: 'available' | 'not_configured';
+  message: string | null;
+  configuration: { stations: number; configured_stations: number; machines: number; default_idle_alert_threshold_seconds: number };
+  summary: MachineFigures;
+  hourly: MachineHour[];
+  alerts: MachineAlert[];
+  generated_at: string;
+}
+
+export interface MonthlyDay { date: string; day: number; total: number; pass: number; fail: number; }
+export interface MonthlyProduction { scope: ScopeInfo; month: string; timezone: string; totals: { total: number; pass: number; fail: number }; days: MonthlyDay[]; }
+
 export interface DashboardSnapshot {
   summary: Summary;
   hourly: Hourly;
   events: RecentEvents;
   live: StationLive | null;
+  /** Null when the machine-state request failed; production figures still load. */
+  machine: MachineUtilization | null;
 }
 
 export const RECENT_EVENT_LIMIT = 15;
@@ -185,6 +246,11 @@ export function filterParams(filters: DashboardFilters): HttpParams {
 @Injectable({ providedIn: 'root' })
 export class DashboardService {
   private readonly http = inject(HttpClient);
+
+  monthlyProduction(filters: DashboardFilters, month: string): Observable<MonthlyProduction> {
+    const params = filterParams({ ...filters, date: null }).set('month', month);
+    return this.http.get<MonthlyProduction>(`${apiBase()}/dashboard/monthly-production/`, { params, withCredentials: true });
+  }
 
   hierarchy(): Observable<Hierarchy> {
     return this.http.get<Hierarchy>(`${apiBase()}/dashboard/hierarchy/`, { withCredentials: true });
@@ -214,13 +280,79 @@ export class DashboardService {
     });
   }
 
-  /** Everything the overview needs for one refresh; fails as a unit. */
+  machineUtilization(filters: DashboardFilters): Observable<MachineUtilization> {
+    return this.http.get<MachineUtilization>(`${apiBase()}/dashboard/machine-utilization/`, {
+      params: filterParams(filters), withCredentials: true,
+    });
+  }
+
+  /** Everything the overview needs for one refresh; production figures fail as a unit. */
   snapshot(filters: DashboardFilters): Observable<DashboardSnapshot> {
     return forkJoin({
       summary: this.summary(filters),
       hourly: this.hourly(filters),
       events: this.recentEvents(filters),
       live: filters.stationId ? this.stationLive(filters) : of(null),
+      machine: this.machineUtilization(filters).pipe(catchError(() => of(null))),
     });
   }
+
+  stationStatus(filters: DashboardFilters): Observable<StationStatusResponse> {
+    return this.http.get<StationStatusResponse>(
+      `${apiBase()}/dashboard/production-inactivity/`,
+      { params: filterParams({ ...filters, date: null }), withCredentials: true },
+    );
+  }
+}
+
+export interface StationStatus {
+  id: string;
+  station: Ref;
+  line: Ref;
+  plant: Ref;
+  last_result: 'PASS' | 'FAIL' | null;
+  last_result_at: string | null;
+  elapsed_seconds: number | null;
+  status: 'live' | 'idle' | 'no_data';
+  connection_status: 'connected' | 'stale' | 'error' | 'disconnected' | 'unknown' | 'no_plcs';
+  next_notification_at: string | null;
+}
+export interface StationStatusResponse {
+  scope: { level: 'all' | 'plant' | 'line' | 'station' };
+  statuses: StationStatus[];
+  alerts: StationStatus[];
+  thresholds: { live_seconds: number; first_notification_seconds: number; repeat_notification_seconds: number };
+  generated_at: string;
+}
+export interface ProductionInactivityAlert {
+  id: string;
+  station: { id: number; name: string; code: string };
+  line: { id: number; name: string; code: string };
+  plant: { id: number; name: string; code: string };
+  last_result: 'PASS' | 'FAIL';
+  last_result_at: string;
+  elapsed_seconds: number;
+  threshold_seconds: number;
+  status: 'active';
+}
+
+export interface ProductionInactivityStatus {
+  id: string;
+  station: { id: number; name: string; code: string };
+  line: { id: number; name: string; code: string };
+  plant: { id: number; name: string; code: string };
+  last_result: 'PASS' | 'FAIL' | null;
+  last_result_at: string | null;
+  elapsed_seconds: number | null;
+  threshold_seconds: number | null;
+  status: 'normal' | 'active' | 'no_data';
+}
+
+export interface ProductionInactivityResponse {
+  scope: {
+    level: 'all' | 'plant' | 'line' | 'station';
+  };
+  statuses: ProductionInactivityStatus[];
+  alerts: ProductionInactivityAlert[];
+  generated_at: string;
 }
