@@ -1,15 +1,13 @@
-
 from django.utils import timezone
 
 from core.models import Station, ProductionEvent
 
 
-def production_inactivity_alerts(scope, now=None):
+def production_inactivity_data(scope, now=None):
     """
-    Detect stations where no PASS or FAIL production result
-    has been recorded within the configured station threshold.
-
-    This is based on production event gaps, not PLC state tags.
+    Return elapsed time since each station's latest PASS/FAIL result,
+    plus threshold alerts. This measures production-result inactivity,
+    not physical machine idle time.
     """
     now = now or timezone.now()
 
@@ -18,10 +16,7 @@ def production_inactivity_alerts(scope, now=None):
         no_result_alert_threshold_seconds__isnull=False,
         production_line__is_active=True,
         production_line__plant__is_active=True,
-    ).select_related(
-        "production_line",
-        "production_line__plant",
-    )
+    ).select_related("production_line", "production_line__plant")
 
     if scope.station is not None:
         stations = stations.filter(pk=scope.station.pk)
@@ -30,11 +25,10 @@ def production_inactivity_alerts(scope, now=None):
     elif scope.plant is not None:
         stations = stations.filter(production_line__plant=scope.plant)
 
+    statuses = []
     alerts = []
 
     for station in stations:
-        threshold = station.no_result_alert_threshold_seconds
-
         latest_event = (
             ProductionEvent.objects
             .filter(
@@ -48,48 +42,33 @@ def production_inactivity_alerts(scope, now=None):
             .first()
         )
 
-        # No production event has ever been recorded.
-        # Do not start an inactivity timer without a known baseline.
+        # Without a previous result there is no reliable starting timestamp.
         if latest_event is None:
             continue
 
-        elapsed = max(
-            0,
-            int((now - latest_event.occurred_at).total_seconds())
-        )
-
-        if elapsed < threshold:
-            continue
-
+        threshold = station.no_result_alert_threshold_seconds
+        elapsed = max(0, int((now - latest_event.occurred_at).total_seconds()))
         line = station.production_line
         plant = line.plant
 
-        alerts.append({
-            "id": (
-                f"{station.pk}:"
-                f"{latest_event.pk}:"
-                f"{latest_event.occurred_at.isoformat()}"
-            ),
-            "station": {
-                "id": station.pk,
-                "name": station.name,
-                "code": station.station_id,
-            },
-            "line": {
-                "id": line.pk,
-                "name": line.name,
-                "code": line.line_id,
-            },
-            "plant": {
-                "id": plant.pk,
-                "name": plant.name,
-                "code": plant.plant_id,
-            },
+        item = {
+            "id": f"{station.pk}:{latest_event.pk}:{latest_event.occurred_at.isoformat()}",
+            "station": {"id": station.pk, "name": station.name, "code": station.station_id},
+            "line": {"id": line.pk, "name": line.name, "code": line.line_id},
+            "plant": {"id": plant.pk, "name": plant.name, "code": plant.plant_id},
             "last_result": latest_event.result,
             "last_result_at": latest_event.occurred_at.isoformat(),
             "elapsed_seconds": elapsed,
             "threshold_seconds": threshold,
-            "status": "active",
-        })
+            "status": "active" if elapsed >= threshold else "normal",
+        }
+        statuses.append(item)
+        if elapsed >= threshold:
+            alerts.append(item)
 
-    return alerts
+    return {"statuses": statuses, "alerts": alerts}
+
+
+def production_inactivity_alerts(scope, now=None):
+    """Backward-compatible alert-only helper."""
+    return production_inactivity_data(scope, now=now)["alerts"]
