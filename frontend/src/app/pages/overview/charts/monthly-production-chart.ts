@@ -14,7 +14,7 @@ import { formatCount } from '../format';
         @for (d of days(); track d.date) { <tr><th>{{ d.date }}</th><td>{{ count(d.total) }}</td><td>{{ count(d.pass) }}</td><td>{{ count(d.fail) }}</td></tr> }
       </tbody></table></div>
     } @else if (!hasProduction()) { <div class="viz-empty"><strong>No production in this month</strong><span>Completed PASS and FAIL events will appear here.</span></div> } @else {
-      <div class="chart-scroll"><div class="chart" [style.gridTemplateColumns]="'repeat(' + days().length + ', minmax(22px, 1fr))">
+      <div class="chart-scroll"><div class="chart" [style.gridTemplateColumns]="'repeat(' + days().length + ', minmax(22px, 1fr))'">
         @for (d of days(); track d.date) {
           <div class="day-column" [title]="d.date + ' | Production: ' + d.total + ' | PASS: ' + d.pass + ' | FAIL: ' + d.fail">
             <div class="bars"><i class="total" [style.height.%]="height(d.total)"></i><i class="pass" [style.height.%]="height(d.pass)"></i><i class="fail" [style.height.%]="height(d.fail)"></i></div>
