@@ -8,7 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.services import analytics
+from core.services import analytics\nfrom core.services import monthly_analytics as analytics_monthly
 
 DEFAULT_RECENT_EVENTS = 20
 MAX_RECENT_EVENTS = 100
@@ -42,6 +42,11 @@ class DashboardHourlyView(DashboardAPIView):
         scope = analytics.resolve_scope(request.query_params)
         period = analytics.resolve_period(request.query_params, require_dates=True)
         return Response(analytics.hourly(scope, period))
+
+
+class DashboardMonthlyProductionView(DashboardAPIView):
+    def get(self, request):
+        return Response(analytics_monthly.monthly_production(request.query_params))
 
 
 class DashboardStationLiveView(DashboardAPIView):
