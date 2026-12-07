@@ -167,6 +167,18 @@
           [emptyMessage]="isHistorical() ? 'No completed cycles were recorded on this date.' : 'PASS and FAIL results appear here as the collector records completed cycles today.'" />
       </section>
 
+      <section class="panel span-12">
+        <header class="monthly-heading">
+          <div><h2>Monthly production</h2><p>Daily production, PASS and FAIL totals for the selected scope</p></div>
+          <label class="month-picker">Month <input type="month" [value]="month()" (change)="selectMonth($any($event.target).value)" /></label>
+        </header>
+        @if (monthlyData(); as monthly) {
+          <div class="monthly-totals"><span><b>{{ count(monthly.totals.total) }}</b> Production</span><span><b>{{ count(monthly.totals.pass) }}</b> PASS</span><span><b>{{ count(monthly.totals.fail) }}</b> FAIL</span></div>
+          <app-monthly-production-chart [days]="monthly.days" />
+        } @else {
+          <div class="viz-empty compact"><strong>Monthly data is loading</strong><span>Daily totals will appear when the request completes.</span></div>
+        }
+      </section>
       <section class="panel span-4">
         <header><h2>PASS / FAIL split</h2><p>{{ s.breakdown.items.length > 1 ? 'Overall, then by ' + breakdownNoun() : 'Share of units in this period' }}</p></header>
         <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
