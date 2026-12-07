@@ -494,3 +494,44 @@ class PLCImportConfirmView(PLCImportBaseView):
         # Extend the station table with the new tag columns. Columns of
         # tags omitted from the workbook are kept (marked inactive).
         return ensure_station_table(station)
+
+
+class WebPushSubscriptionView(APIView):
+    """Register or remove the current user's browser push subscription."""
+    permission_classes = [IsAuthenticated]
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        subscription = request.data.get("subscription")
+        if not isinstance(subscription, dict):
+            subscription = request.data
+        endpoint = subscription.get("endpoint")
+        keys = subscription.get("keys") if isinstance(subscription.get("keys"), dict) else {}
+        p256dh, auth = keys.get("p256dh"), keys.get("auth")
+        if not all(isinstance(value, str) and value for value in (endpoint, p256dh, auth)):
+            return Response({"detail": "A valid Push API subscription is required."}, status=400)
+        from core.models import WebPushSubscription
+        WebPushSubscription.objects.update_or_create(
+            endpoint=endpoint,
+            defaults={"user": request.user, "p256dh": p256dh, "auth": auth},
+        )
+        return Response({"enabled": True}, status=201)
+
+    def delete(self, request):
+        endpoint = request.data.get("endpoint")
+        if not endpoint:
+            return Response({"detail": "endpoint is required."}, status=400)
+        from core.models import WebPushSubscription
+        WebPushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
+        return Response(status=204)
+
+
+class WebPushPublicKeyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from django.conf import settings
+        if not settings.WEB_PUSH_VAPID_PUBLIC_KEY:
+            return Response({"detail": "Web Push is not configured on the server."}, status=503)
+        return Response({"public_key": settings.WEB_PUSH_VAPID_PUBLIC_KEY})
+
