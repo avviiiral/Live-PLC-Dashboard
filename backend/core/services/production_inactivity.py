@@ -192,30 +192,19 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             if latest is None or latest != checkpoint.last_result_at or now - latest <= live:
                 checkpoint.delete()
                 continue
-            # Recipient policy: superusers and Plant/Production Heads receive
-            # plant-wide alerts; Line Heads receive only assigned-line alerts;
-            # Maintenance users are subscribed for relevant operational alerts.
+            # Recipient policy: Plant/Production Heads receive plant-wide
+            # alerts; Line Heads and Maintenance receive alerts for assigned lines.
             from core.models import UserProfile
-            recipients = []
-            for profile in UserProfile.objects.select_related("user", "role").prefetch_related("assigned_lines"):
-                if not profile.user.is_active:
-                    continue
+            from django.contrib.auth import get_user_model
+            User = get_user_model()
+            recipients = set(User.objects.filter(is_active=True, is_superuser=True).values_list("pk", flat=True))
+            for profile in UserProfile.objects.filter(user__is_active=True).select_related("role").prefetch_related("assigned_lines"):
                 code = profile.role.code
-                allowed = (
-                    profile.user.is_superuser
-                    or code in {"PLANT_HEAD", "PRODUCTION_HEAD"} and
-                       profile.user.profile.role.code in {"PLANT_HEAD", "PRODUCTION_HEAD"}
-                    or code in {"LINE_HEAD", "MAINTENANCE"} and
-                       profile.assigned_lines.filter(pk=station.production_line_id).exists()
-                )
-                if allowed:
-                    recipients.append(profile.user_id)
-            if not recipients:
-                recipients = [user_id for user_id in WebPushSubscription.objects.filter(
-                    user__is_active=True, user__is_superuser=True
-                ).values_list("user_id", flat=True).distinct()]
+                if code in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
+                    recipients.add(profile.user_id)
+                elif code in {"LINE_HEAD", "MAINTENANCE"} and profile.assigned_lines.filter(pk=station.production_line_id).exists():
+                    recipients.add(profile.user_id)
             subscriptions = list(WebPushSubscription.objects.filter(user_id__in=recipients))
-            station = checkpoint.station
             payload = {
                 "title": f"Station IDLE: {station.name}",
                 "body": f"{station.production_line.plant.name} / {station.production_line.name} · No production result for {int((now - latest).total_seconds())} seconds.",
