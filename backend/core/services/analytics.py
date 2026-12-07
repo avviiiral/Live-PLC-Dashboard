@@ -206,6 +206,7 @@ def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
     all_idle = []
     previous_by_plc = {}
     idle_threshold = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
+    reporting_tz = reporting_timezone()
     events = (
         ProductionEvent.objects.filter(
             scope.event_filter(),
@@ -221,7 +222,6 @@ def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
         # Production-day boundaries reset interval inference. An event just
         # before midnight must not make the first event of the next shift/day
         # look like one enormous idle gap or cycle-time sample.
-        reporting_tz = reporting_timezone()
         if (
             previous is not None
             and previous.astimezone(reporting_tz).date()
