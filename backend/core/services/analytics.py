@@ -209,7 +209,7 @@ def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
     events = (
         ProductionEvent.objects.filter(
             scope.event_filter(),
-            occurred_at__gte=period.start - timedelta(hours=1),
+            occurred_at__gte=period.start - timedelta(seconds=idle_threshold),
             occurred_at__lt=period.end,
         )
         .order_by("plc_id", "occurred_at", "id")
