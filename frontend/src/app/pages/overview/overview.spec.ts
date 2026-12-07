@@ -127,7 +127,7 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('PLC devices');
     expect(text()).toContain('Tester 2');
     expect(text()).toContain('Connection error');
-    expect(text()).toContain('Capacity at ideal');
+    expect(text()).toContain('Capacity at inputted cycle time');
     expect(text()).toContain('Inputted cycle time (backend)');
     expect(text()).toContain('12.0 s');
     expect(text()).toContain('Actual is 0.80 s slower (+6.7% vs input)');
