@@ -192,6 +192,7 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             if latest is None or latest != checkpoint.last_result_at or now - latest <= live:
                 checkpoint.delete()
                 continue
+            station = checkpoint.station
             # Recipient policy: Plant/Production Heads receive plant-wide
             # alerts; Line Heads and Maintenance receive alerts for assigned lines.
             from core.models import UserProfile
