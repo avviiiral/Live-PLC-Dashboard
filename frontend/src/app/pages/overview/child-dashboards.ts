@@ -111,7 +111,9 @@ export class ChildDashboards {
         switchMap(() => forkJoin(items.map((item) => {
           const childFilters: DashboardFilters = level === 'plant'
             ? { plantId: item.id, lineId: null, stationId: null, date: filters.date }
-            : level === 'line'\n              ? { plantId: filters.plantId, lineId: item.id, stationId: null, date: filters.date }\n              : { plantId: filters.plantId, lineId: filters.lineId, stationId: item.id, date: filters.date };
+            : level === 'line'
+              ? { plantId: filters.plantId, lineId: item.id, stationId: null, date: filters.date }
+              : { plantId: filters.plantId, lineId: filters.lineId, stationId: item.id, date: filters.date };
           return forkJoin({
             summary: this.api.summary(childFilters),
             hourly: this.api.hourly(childFilters),
