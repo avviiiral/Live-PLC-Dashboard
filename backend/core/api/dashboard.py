@@ -86,9 +86,7 @@ class DashboardProductionInactivityView(DashboardAPIView):
     def get(self, request):
         scope = analytics.resolve_scope(request.query_params)
 
-        alerts = production_inactivity.production_inactivity_alerts(
-            scope
-        )
+        inactivity = production_inactivity.production_inactivity_data(scope)
 
         return Response({
             "scope": {
@@ -99,6 +97,7 @@ class DashboardProductionInactivityView(DashboardAPIView):
                     "all"
                 )
             },
-            "alerts": alerts,
+            "statuses": inactivity["statuses"],
+            "alerts": inactivity["alerts"],
             "generated_at": timezone.now().isoformat(),
         })
