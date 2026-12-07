@@ -5,6 +5,7 @@ import { ProductionInactivityAlert } from '../../services/dashboard.service';
 import { formatDuration, formatClock } from './format';
 
 const STORAGE_KEY = 'iiot.production-inactivity.seen';
+const MAX_REMEMBERED = 200;
 
 const MAX_VISIBLE = 5;
 
@@ -122,16 +123,14 @@ export class ProductionInactivityAlerts {
       if (!fresh.length) return;
 
       fresh.forEach((alert) => this.seen.add(alert.id));
-
       this.saveSeen();
-
       this.items.update((items) => [...fresh, ...items].slice(0, MAX_VISIBLE));
     });
   }
 
   private loadSeen(): Set<string> {
     try {
-      return new Set(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]'));
+      return new Set<string>(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]'));
     } catch {
       return new Set();
     }
@@ -139,7 +138,7 @@ export class ProductionInactivityAlerts {
 
   private saveSeen() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify([...this.seen].slice(-200)));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify([...this.seen].slice(-MAX_REMEMBERED)));
     } catch {
       // Local storage is optional.
     }
