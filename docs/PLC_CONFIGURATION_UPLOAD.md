@@ -69,4 +69,6 @@ Start Django on port 8000 and Angular on port 4200. Sign in to Angular with the 
 
 Keep COLLECTION_ENABLED=false while testing the upload flow. After the database configuration is verified, use PLC_MODE=mock to verify collector reload without connecting to hardware. Physical Siemens communication requires an explicit PLC_MODE=siemens setting and network/hardware validation.
 
+Browser station-status notifications are configured separately from PLC workbook import. For first-time setup, generate the Django and VAPID secrets with `python scripts/generate_secrets.py` from the repository root, then follow the root README section [Station status and browser push notifications](../README.md#station-status-and-browser-push-notifications). The notification dispatcher does not change PLC configuration or production-event collection.
+
 The in-process collector runtime is integrated with the custom Django runserver command for local development. Multi-worker production deployments should run a dedicated collector process rather than starting one collector manager per web worker.
