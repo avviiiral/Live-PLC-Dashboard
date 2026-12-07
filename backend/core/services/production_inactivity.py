@@ -197,6 +197,7 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             checkpoint.last_sent_at = now
             checkpoint.next_due_at = latest + first + repeat * checkpoint.notification_number
             checkpoint.save(update_fields=["notification_number", "last_sent_at", "next_due_at", "updated_at"])
+            subscriptions = list(WebPushSubscription.objects.filter(user__is_active=True).select_related("user"))
             dispatch = {
                 "checkpoint_id": checkpoint.pk,
                 "station_id": station.pk,
@@ -209,10 +210,7 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
                 ),
             }
 
-        # Send to opted-in active users; subscription rows are per user/browser.
-        subscriptions = list(
-            WebPushSubscription.objects.filter(user__is_active=True).select_related("user")
-        )
+        # Send to the subscription snapshot captured with the checkpoint.
         payload = {
             "title": dispatch["title"],
             "body": dispatch["body"],
