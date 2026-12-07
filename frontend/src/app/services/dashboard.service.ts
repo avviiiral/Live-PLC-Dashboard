@@ -297,17 +297,33 @@ export class DashboardService {
     });
   }
 
-  productionInactivity(filters: DashboardFilters): Observable<ProductionInactivityResponse> {
-    return this.http.get<ProductionInactivityResponse>(
+  stationStatus(filters: DashboardFilters): Observable<StationStatusResponse> {
+    return this.http.get<StationStatusResponse>(
       `${apiBase()}/dashboard/production-inactivity/`,
-      {
-        params: filterParams({ ...filters, date: null }),
-        withCredentials: true,
-      },
+      { params: filterParams({ ...filters, date: null }), withCredentials: true },
     );
   }
 }
 
+export interface StationStatus {
+  id: string;
+  station: Ref;
+  line: Ref;
+  plant: Ref;
+  last_result: 'PASS' | 'FAIL' | null;
+  last_result_at: string | null;
+  elapsed_seconds: number | null;
+  status: 'live' | 'idle' | 'no_data';
+  connection_status: 'connected' | 'stale' | 'error' | 'disconnected' | 'unknown' | 'no_plcs';
+  next_notification_at: string | null;
+}
+export interface StationStatusResponse {
+  scope: { level: 'all' | 'plant' | 'line' | 'station' };
+  statuses: StationStatus[];
+  alerts: StationStatus[];
+  thresholds: { live_seconds: number; first_notification_seconds: number; repeat_notification_seconds: number };
+  generated_at: string;
+}
 export interface ProductionInactivityAlert {
   id: string;
   station: { id: number; name: string; code: string };
