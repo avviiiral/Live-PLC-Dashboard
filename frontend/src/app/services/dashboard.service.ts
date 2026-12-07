@@ -36,6 +36,9 @@ export interface ProductionFigures {
   pass_rate: number | null;
   avg_cycle_time_seconds: number | null;
   cycle_time_samples: number;
+  idle_time_seconds?: number;
+  idle_gap_count?: number;
+  max_idle_time_seconds?: number;
 }
 export interface Capacity { per_hour: number | null; }
 export interface BreakdownItem extends ProductionFigures {
@@ -96,6 +99,9 @@ export interface HourlyBucket extends ProductionFigures {
   is_future: boolean;
   failure_reasons: HourlyFailureReason[];
   unclassified_failures: number;
+  idle_time_seconds: number;
+  idle_gap_count: number;
+  max_idle_time_seconds: number;
 }
 export interface Hourly {
   scope: ScopeInfo;
