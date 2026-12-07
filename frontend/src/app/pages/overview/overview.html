@@ -111,6 +111,8 @@
       </dl>
     }
 
+    <app-production-inactivity-status [statuses]="productionInactivity()?.statuses ?? []" />
+
     <section class="readout" aria-label="Production figures">
       <div class="figure hero">
         <span class="label">Total Cycle</span>
