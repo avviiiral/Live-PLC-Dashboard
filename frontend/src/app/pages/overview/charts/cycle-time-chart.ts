@@ -9,7 +9,7 @@ const MARGIN = { top: 16, right: 64, bottom: 30, left: 52 };
 
 interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
 
-/** Hourly average cycle time, against the configured ideal for one station. */
+/** Hourly average cycle time, against the cycle time entered for one station. */
 @Component({
   selector: 'app-cycle-time-chart',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -44,7 +44,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
       </div>
     } @else {
       @if (!points().length) {
-        <p class="viz-empty-note" role="status">No actual cycle-time samples in this period. Showing the inputted backend value only.</p>
+        <p class="viz-empty-note" role="status">No actual cycle-time samples in this period. Showing the backend-entered cycle time only.</p>
       }
       <div class="viz-plot" tabindex="0" role="img" [attr.aria-label]="ariaLabel()"
            (keydown)="onKey($event)" (blur)="active.set(null)" (pointerleave)="active.set(null)">
