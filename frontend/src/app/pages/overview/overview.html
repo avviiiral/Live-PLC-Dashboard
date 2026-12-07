@@ -111,7 +111,7 @@
       </dl>
     }
 
-    <app-production-inactivity-status [statuses]="productionInactivity()?.statuses ?? []" />
+    <app-production-inactivity-status [statuses]="productionInactivity()?.statuses ?? []" [scopeLevel]="s.scope.level" />
 
     <section class="readout" aria-label="Production figures">
       <div class="figure">
