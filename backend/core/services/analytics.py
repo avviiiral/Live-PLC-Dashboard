@@ -193,16 +193,19 @@ PRODUCTION_AGGREGATES = {
 
 
 def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
-    """Build hourly/station cycle metrics, using PLC event intervals when no measured duration exists.
+    """Calculate cycle samples and excess idle gaps between completed products.
 
-    A fallback sample is the interval between consecutive completed results from the
-    same PLC. Intervals over one hour are ignored to avoid treating long idle periods
-    as a production cycle. A PLC-measured processing duration always takes precedence.
+    Event intervals are compared only within the same PLC. Intervals up to the
+    configured idle threshold may be used as fallback cycle-time samples;
+    longer intervals are excluded from cycle time and counted as idle time
+    beyond that threshold.
     """
     by_hour = {}
     by_station = {}
     all_values = []
+    all_idle = []
     previous_by_plc = {}
+    idle_threshold = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
     events = (
         ProductionEvent.objects.filter(
             scope.event_filter(),
@@ -215,31 +218,49 @@ def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
     for plc_id, station_id, occurred_at, measured_seconds, hour_start in events.iterator(chunk_size=1000):
         previous = previous_by_plc.get(plc_id)
         sample = None
+        idle_seconds = 0.0
         if measured_seconds is not None and float(measured_seconds) > 0:
             sample = float(measured_seconds)
         elif previous is not None:
             interval = (occurred_at - previous).total_seconds()
-            if 0 < interval <= 3600:
+            if 0 < interval <= idle_threshold:
                 sample = interval
+            elif interval > idle_threshold:
+                idle_seconds = interval - idle_threshold
 
-        if occurred_at >= period.start and sample is not None and hour_start is not None:
-            all_values.append(sample)
-            by_station.setdefault(station_id, []).append(sample)
-            by_hour.setdefault(hour_start, []).append(sample)
+        if occurred_at >= period.start and hour_start is not None:
+            if sample is not None:
+                all_values.append(sample)
+                by_station.setdefault(station_id, {"cycles": [], "idle": []})["cycles"].append(sample)
+                by_hour.setdefault(hour_start, {"cycles": [], "idle": []})["cycles"].append(sample)
+            if idle_seconds > 0:
+                all_idle.append(idle_seconds)
+                by_station.setdefault(station_id, {"cycles": [], "idle": []})["idle"].append(idle_seconds)
+                by_hour.setdefault(hour_start, {"cycles": [], "idle": []})["idle"].append(idle_seconds)
         previous_by_plc[plc_id] = occurred_at
 
-    def aggregate(values):
+    def aggregate(values, idle_values=None):
+        idle_values = idle_values or []
         return {
             "avg_cycle_time": sum(values) / len(values) if values else None,
             "cycle_time_samples": len(values),
             "min_cycle_time": min(values) if values else None,
             "max_cycle_time": max(values) if values else None,
+            "idle_time_seconds": round(sum(idle_values), 3),
+            "idle_gap_count": len(idle_values),
+            "max_idle_time_seconds": round(max(idle_values), 3) if idle_values else 0.0,
         }
 
     return {
-        "all": aggregate(all_values),
-        "by_station": {key: aggregate(values) for key, values in by_station.items()},
-        "by_hour": {key: aggregate(values) for key, values in by_hour.items()},
+        "all": aggregate(all_values, all_idle),
+        "by_station": {
+            key: aggregate(value["cycles"], value["idle"])
+            for key, value in by_station.items()
+        },
+        "by_hour": {
+            key: aggregate(value["cycles"], value["idle"])
+            for key, value in by_hour.items()
+        },
     }
 
 
@@ -474,6 +495,9 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
         if cycle_metrics is not None:
             production.update(cycle_metrics["by_station"].get(station.pk, {
                 "avg_cycle_time": None, "cycle_time_samples": 0,
+                "min_cycle_time": None, "max_cycle_time": None,
+                "idle_time_seconds": 0.0, "idle_gap_count": 0,
+                "max_idle_time_seconds": 0.0,
             }))
             production["avg_cycle_time_seconds"] = _round(production.pop("avg_cycle_time"))
         result.append({
@@ -527,6 +551,7 @@ def summary(scope: Scope, period: Period) -> dict:
     production["avg_cycle_time_seconds"] = _round(production.pop("avg_cycle_time"))
     production["min_cycle_time_seconds"] = _round(production.pop("min_cycle_time"))
     production["max_cycle_time_seconds"] = _round(production.pop("max_cycle_time"))
+    production["idle_threshold_seconds"] = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
     stations = _station_performance(scope, period, cycle_metrics)
     ideal_block = {"ideal_cycle_time_seconds": None, "configured": None, "capacity": None,
                    "stations_missing_ideal": sum(
@@ -579,6 +604,9 @@ def hourly(scope: Scope, period: Period) -> dict:
             **_production(rows.get(start)),
             "avg_cycle_time_seconds": _round(cycle_metrics.get(start, {}).get("avg_cycle_time")),
             "cycle_time_samples": cycle_metrics.get(start, {}).get("cycle_time_samples", 0),
+            "idle_time_seconds": cycle_metrics.get(start, {}).get("idle_time_seconds", 0.0),
+            "idle_gap_count": cycle_metrics.get(start, {}).get("idle_gap_count", 0),
+            "max_idle_time_seconds": cycle_metrics.get(start, {}).get("max_idle_time_seconds", 0.0),
             **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
     ideal = scope.station.ideal_cycle_time_seconds if scope.station else None
