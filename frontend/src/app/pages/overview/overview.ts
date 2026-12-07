@@ -276,7 +276,7 @@ export class Overview {
   showToday(): void { this.applyFilters({ ...this.filters(), date: null }); }
 
   selectMonth(value: string): void {
-    if (!/^\\d{4}-\\d{2}$/.test(value)) return;
+    if (!/^\d{4}-\d{2}$/.test(value)) return;
     this.month.set(value);
     this.api.monthlyProduction(this.filters(), value).pipe(catchError(() => of(null))).subscribe((data) => this.monthlyData.set(data));
   }
