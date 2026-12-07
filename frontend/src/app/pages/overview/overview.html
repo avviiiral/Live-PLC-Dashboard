@@ -113,14 +113,6 @@
 
     <app-production-inactivity-status [statuses]="productionInactivity()?.statuses ?? []" [scopeLevel]="s.scope.level" />
 
-    @if (s.scope.level !== 'station') {
-      <app-child-dashboards
-        [level]="s.scope.level === 'all' ? 'plant' : s.scope.level === 'plant' ? 'line' : 'station'"
-        [items]="s.breakdown.items"
-        [filters]="filters()"
-        [statuses]="productionInactivity()?.statuses ?? []" />
-    }
-
     <section class="readout" aria-label="Production figures">
       <div class="figure">
         <span class="label">Production inactivity</span>
