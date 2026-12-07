@@ -80,6 +80,25 @@ describe('HourlyFailureChart', () => {
     expect(all(fixture, 'tbody tr').length).toBe(1);
   });
 
+  it('omits Unclassified failures from the chart, legend, tooltip and table', () => {
+    const data = bucket(9, 0, 3);
+    data.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
+    data.unclassified_failures = 1;
+    const fixture = render(HourlyFailureChart, { buckets: [data] });
+
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(1);
+    all(fixture, 'path[tabindex="0"]')[0].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Coil Short');
+    expect(text(fixture)).not.toContain('Unclassified');
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'thead th').length).toBe(3);
+  });
+
   it('shows an empty state when there are no failures', () => {
     const fixture = render(HourlyFailureChart, { buckets: [bucket(9)] });
     expect(fixture.nativeElement.querySelector('svg')).toBeNull();
