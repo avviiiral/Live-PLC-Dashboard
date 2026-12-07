@@ -28,13 +28,17 @@ class StationStatusTests(TestCase):
         self.assertEqual(status["next_notification_at"], None)
 
     def test_60_seconds_is_live_and_more_than_60_is_idle(self):
-        make_event(self.station, self.now - timedelta(seconds=60), result="PASS", plc_code="PLC_01")
-        self.assertEqual(self.data()["statuses"][0]["status"], "live")
         make_event(self.station, self.now - timedelta(seconds=61), result="FAIL", plc_code="PLC_02")
         status = self.data()["statuses"][0]
         self.assertEqual(status["status"], "idle")
         self.assertGreater(status["elapsed_seconds"], 60)
         self.assertEqual(status["last_result"], "FAIL")
+
+        make_event(self.station, self.now - timedelta(seconds=60), result="PASS", plc_code="PLC_01")
+        status = self.data()["statuses"][0]
+        self.assertEqual(status["status"], "live")
+        self.assertEqual(status["elapsed_seconds"], 60)
+        self.assertEqual(status["last_result"], "PASS")
 
     def test_latest_result_from_any_plc_keeps_station_live(self):
         make_event(self.station, self.now - timedelta(minutes=8), result="FAIL", plc_code="PLC_01")
