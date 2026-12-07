@@ -8,7 +8,7 @@ import {
 } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import {
-  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, MonthlyProduction, PlcStatus,
+  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, MonthlyProduction, PlcStatus, ProductionInactivityResponse,
 } from '../../services/dashboard.service';
 import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
@@ -24,6 +24,7 @@ import {
   formatClock, formatCount, formatDay, formatDuration, formatPercent, formatSeconds, relativeAge,
 } from './format';
 import { MachineAlerts } from './machine-alerts';
+import { ProductionInactivityAlerts } from './production-inactivity-alerts';
 
 export const POLL_INTERVAL_MS = 4000;
 export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
@@ -57,7 +58,7 @@ function pageVisible(): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
-    MachineStateChart, MachineAlerts,
+    MachineStateChart, MachineAlerts, ProductionInactivityAlerts,
   ],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
@@ -78,6 +79,7 @@ export class Overview {
   readonly now = signal(Date.now());
   readonly expandedEvent = signal<string | null>(null);
   readonly monthlyData = signal<MonthlyProduction | null>(null);
+  readonly productionInactivity = signal<ProductionInactivityResponse | null>(null);
   readonly month = signal(new Date().toISOString().slice(0, 7));
 
   private readonly filters$ = new BehaviorSubject<DashboardFilters>(ALL_FILTERS);
@@ -196,6 +198,18 @@ export class Overview {
   });
 
   constructor() {
+    this.filters$.pipe(
+      distinctUntilChanged(sameFilters),
+      switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
+        filter((tick) => tick === 0 || pageVisible()),
+        exhaustMap(() => this.api.productionInactivity(filters).pipe(
+          timeout(REQUEST_TIMEOUT_MS),
+          catchError(() => of(null)),
+        )),
+      )),
+      takeUntilDestroyed(),
+    ).subscribe((response) => this.productionInactivity.set(response));
+
     timer(0, HIERARCHY_REFRESH_MS).pipe(
       switchMap(() => this.api.hierarchy().pipe(catchError((error) => {
         this.recordFailure(error);
