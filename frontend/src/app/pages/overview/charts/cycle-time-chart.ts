@@ -23,7 +23,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
         {{ showTable() ? 'Chart view' : 'Table view' }}
       </button>
     </div>
-    @if (!points().length && ideal() === null) {
+    @if (!points().length && ideal() === null && !buckets().some(bucket => (bucket.idle_gap_count ?? 0) > 0)) {
       <div class="viz-empty" role="status">
         <strong>No actual cycle-time samples in this period</strong>
         <span>PLC-measured processing durations or short same-PLC intervals appear here when available. Gaps exceeding the 60-second idle threshold are reported separately.</span>
@@ -44,7 +44,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
       </div>
     } @else {
       @if (!points().length) {
-        <p class="viz-empty-note" role="status">No actual cycle-time samples in this period. Showing the backend-entered cycle time only.</p>
+        <p class="viz-empty-note" role="status">No actual cycle-time samples in this period. Idle gaps, when present, are available in the table view.</p>
       }
       <div class="viz-plot" tabindex="0" role="img" [attr.aria-label]="ariaLabel()"
            (keydown)="onKey($event)" (blur)="active.set(null)" (pointerleave)="active.set(null)">
@@ -90,7 +90,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
               <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>inputted cycle time</span></div>
             }
             @if (bucket.idle_gap_count) {
-              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.idle_time_seconds) }}</strong><span>excess idle time ({{ bucket.idle_gap_count }} gap{{ bucket.idle_gap_count === 1 ? '' : 's' }})</span></div>
+              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.idle_time_seconds ?? 0) }}</strong><span>excess idle time ({{ bucket.idle_gap_count }} gap{{ bucket.idle_gap_count === 1 ? '' : 's' }})</span></div>
             }
           </div>
         }
