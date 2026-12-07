@@ -170,7 +170,7 @@
         <span class="label">Top Not OK Reason</span>
         @if (topNotOkReason(); as reason) {
           <span class="value reason-value">{{ reason.name }}</span>
-          <span class="sub">{{ count(reason.count) }} occurrence(s) in this period</span>
+          <span class="sub">{{ count(reason.count) }} occurrence(s) this hour</span>
         } @else {
           <span class="value">—</span>
           <span class="sub">No classified failure reason</span>
