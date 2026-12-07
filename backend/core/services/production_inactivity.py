@@ -33,7 +33,7 @@ def production_inactivity_data(scope, now=None):
         stations = stations.filter(production_line__plant=scope.plant)
 
     latest_by_station = {
-        row["station_id"]: row
+        row["station_id"]: row["last_result_at"]
         for row in ProductionEvent.objects.filter(
             station__in=stations,
             result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
