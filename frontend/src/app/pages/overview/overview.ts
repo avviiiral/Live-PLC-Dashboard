@@ -15,6 +15,7 @@ import { CycleTimeChart } from './charts/cycle-time-chart';
 import { DistributionChart } from './charts/distribution-chart';
 import { HourlyChart } from './charts/hourly-chart';
 import { HourlyFailureChart } from './charts/hourly-failure-chart';
+import { MonthlyProductionChart } from './charts/monthly-production-chart';
 import {
   ALL_FILTERS, findLine, findPlant, findStation, sameFilters, sanitizeFilters, withLine, withPlant, withStation,
 } from './dashboard-state';
