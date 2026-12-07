@@ -175,6 +175,23 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('98 / 100 cycles measured');
   });
 
+  it('shows the configured PLC cycle time when the overview contains one station', () => {
+    start();
+    const summary = nextSummary();
+    const data = summaryFor('all');
+    data.stations = [data.stations[0]];
+    data.hierarchy.stations = 1;
+    summary.flush(data);
+    take('hourly')[0].flush(hourlyFor('all'));
+    take('recent-events')[0].flush(eventsFor(true));
+    fixture.detectChanges();
+
+    expect(text()).toContain('Inputted cycle time (PLC Configuration)');
+    expect(text()).toContain('12.0 s');
+    expect(element().querySelector('app-cycle-time-chart line.ideal-line')).not.toBeNull();
+    expect(text()).toContain('Inputted cycle time (backend)');
+  });
+
   it('renders hourly failure reasons from the hourly API response', () => {
     start();
     respond('all');
