@@ -10,7 +10,7 @@ import json
 from django.db.models import Max
 from django.utils import timezone
 
-from core.models import ProductionEvent, Station
+from core.models import ProductionEvent, Station, PLCDevice, PLCLiveSnapshot
 
 LIVE_THRESHOLD_SECONDS = 60
 FIRST_ALERT_SECONDS = 120
@@ -100,8 +100,6 @@ def production_inactivity_data(scope, now=None):
 
 def _connection_status(station, now):
     """Summarize PLC health independently from production activity."""
-    from core.models import PLCDevice, PLCLiveSnapshot
-
     plcs = list(PLCDevice.objects.filter(station=station, is_active=True))
     if not plcs:
         return "no_plcs"
