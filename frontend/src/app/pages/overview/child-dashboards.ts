@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, catchError, forkJoin, switchMap, timer } from 'rxjs';
+import { catchError, forkJoin, of, switchMap, timer } from 'rxjs';
 import { DashboardFilters, DashboardService, BreakdownItem, Summary, Hourly, MachineUtilization, ProductionInactivityStatus } from '../../services/dashboard.service';
 import { HourlyChart } from './charts/hourly-chart';
 import { DistributionChart } from './charts/distribution-chart';
@@ -115,7 +115,7 @@ export class ChildDashboards {
           return forkJoin({
             summary: this.api.summary(childFilters),
             hourly: this.api.hourly(childFilters),
-            machine: this.api.machineUtilization(childFilters).pipe(catchError(() => [null] as any)),
+            machine: this.api.machineUtilization(childFilters).pipe(catchError(() => of(null))),
           }).pipe(catchError(() => [null] as any));
         }))),
         takeUntilDestroyed(this.destroyRef),
