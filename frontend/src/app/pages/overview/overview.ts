@@ -209,6 +209,13 @@ export class Overview {
       takeUntilDestroyed(),
     ).subscribe((result) => this.onResult(result));
 
+    this.filters$.pipe(
+      map((filters) => ({ filters, key: [filters.plantId, filters.lineId, filters.stationId].join(':') })),
+      distinctUntilChanged((a, b) => a.key === b.key),
+      switchMap(({ filters }) => this.api.monthlyProduction(filters, this.month()).pipe(catchError(() => of(null)))),
+      takeUntilDestroyed(),
+    ).subscribe((data) => this.monthlyData.set(data));
+
     interval(1000).pipe(takeUntilDestroyed()).subscribe(() => this.now.set(Date.now()));
   }
 
@@ -267,6 +274,12 @@ export class Overview {
   }
 
   showToday(): void { this.applyFilters({ ...this.filters(), date: null }); }
+
+  selectMonth(value: string): void {
+    if (!/^\\d{4}-\\d{2}$/.test(value)) return;
+    this.month.set(value);
+    this.api.monthlyProduction(this.filters(), value).pipe(catchError(() => of(null))).subscribe((data) => this.monthlyData.set(data));
+  }
 
   /** Breadcrumb navigation back up the hierarchy. */
   goTo(level: 'all' | 'plant' | 'line'): void {
