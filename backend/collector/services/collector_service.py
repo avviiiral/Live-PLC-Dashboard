@@ -60,7 +60,9 @@ class StationCollector:
         self.runner = runner
         self.save_event = save_event
         self.pending_events = {}
-        self.polling_interval_seconds = runner.polling_interval_ms / 1000
+        self.polling_interval_seconds = runner.result_polling_interval_ms / 1000
+        self.snapshot_interval_seconds = runner.polling_interval_ms / 1000
+        self._last_snapshot_at: float | None = None
         if save_snapshots is None and hasattr(runner, "snapshot_states"):
             save_snapshots = LiveSnapshotWriter(runner.plant_id, runner.line_id, runner.station_id)
         self.save_snapshots = save_snapshots
@@ -105,7 +107,11 @@ class StationCollector:
         for event in events:
             self.pending_events.setdefault(event.event_uuid, event)
         delivered = self._deliver_pending()
-        snapshots = self._persist_snapshots()
+        now = time.monotonic()
+        snapshots = 0
+        if self._last_snapshot_at is None or now - self._last_snapshot_at >= self.snapshot_interval_seconds:
+            snapshots = self._persist_snapshots()
+            self._last_snapshot_at = now
         return {
             "detected": len(events), "pending": len(self.pending_events),
             "delivered": delivered, "snapshots": snapshots,
