@@ -99,5 +99,6 @@ class DashboardProductionInactivityView(DashboardAPIView):
             },
             "statuses": inactivity["statuses"],
             "alerts": inactivity["alerts"],
+            "thresholds": inactivity["thresholds"],
             "generated_at": timezone.now().isoformat(),
         })
