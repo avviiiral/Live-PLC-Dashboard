@@ -42,6 +42,12 @@ def production_inactivity_data(scope, now=None):
             result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
         ).values("station_id").annotate(last_result_at=Max("occurred_at"))
     }
+    latest_results = {}
+    for event in ProductionEvent.objects.filter(
+        station__in=stations,
+        result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
+    ).select_related("station").order_by("station_id", "-occurred_at", "-pk"):
+        latest_results.setdefault(event.station_id, event.result)
 
     statuses = []
     alerts = []
