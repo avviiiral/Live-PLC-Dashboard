@@ -236,9 +236,21 @@ describe('Overview dashboard', () => {
     expect(text()).not.toContain('Continuity ON');
   });
 
-  it('renders hourly failure reasons from the hourly API response', () => {
+  it('renders hourly failure reasons and the current-hour failure split from the API response', () => {
     start();
-    respond('all');
+    take('summary')[0].flush(summaryFor('all'));
+    const hourly = hourlyFor('all');
+    const current = hourly.buckets.find((bucket) => bucket.is_current)!;
+    current.fail = 2;
+    current.total = 2;
+    current.pass = 0;
+    current.pass_rate = 0;
+    current.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
+    take('hourly')[0].flush(hourly);
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
+    fixture.detectChanges();
+
     expect(element().querySelector('app-hourly-failure-chart')).not.toBeNull();
     expect(element().querySelector('.failure-pie')).not.toBeNull();
     expect(text()).toContain('Hourly failures by reason');
@@ -326,11 +338,11 @@ describe('Overview dashboard', () => {
   it('shows machine running, idle, utilization and unknown time', () => {
     start();
     respond('all');
-    expect(readout('Machine running time')?.querySelector('.value')?.textContent?.trim()).toBe(
+    expect(readout('Physical machine running time')?.querySelector('.value')?.textContent?.trim()).toBe(
       '2h 15m',
     );
-    expect(readout('Machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('30m');
-    expect(readout('Machine utilization')?.querySelector('.value')?.textContent?.trim()).toBe(
+    expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('30m');
+    expect(readout('Physical machine utilization')?.querySelector('.value')?.textContent?.trim()).toBe(
       '81.8%',
     );
     expect(
@@ -360,8 +372,8 @@ describe('Overview dashboard', () => {
   it('explains a missing machine-state tag instead of showing zero', () => {
     start();
     respond('all', true, undefined, machineFor('all', 'not_configured'));
-    expect(readout('Machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
-    expect(readout('Machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe(
+    expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
+    expect(readout('Physical machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe(
       'Machine state tag not configured',
     );
     expect(element().querySelector('app-machine-state-chart')?.textContent).toContain(
