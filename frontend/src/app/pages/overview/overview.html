@@ -114,6 +114,16 @@
     <app-production-inactivity-status [statuses]="productionInactivity()?.statuses ?? []" />
 
     <section class="readout" aria-label="Production figures">
+      <div class="figure">
+        <span class="label">Production inactivity</span>
+        @if (longestProductionInactivity(); as inactivity) {
+          <span class="value">{{ duration(inactivity.elapsed_seconds) }}</span>
+          <span class="sub">{{ inactivity.station.name }} · Since last {{ inactivity.last_result }} · {{ inactivity.status === 'active' ? 'Threshold exceeded' : 'Within threshold' }}</span>
+        } @else {
+          <span class="value">—</span>
+          <span class="sub">No recorded PASS/FAIL baseline</span>
+        }
+      </div>
       <div class="figure hero">
         <span class="label">Total Cycle</span>
         <span class="value">{{ count(s.production.total) }}</span>
