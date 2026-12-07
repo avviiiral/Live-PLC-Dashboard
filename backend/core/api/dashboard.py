@@ -8,7 +8,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.services import analytics\nfrom core.services import monthly_analytics as analytics_monthly
+from core.services import analytics
+from core.services import monthly_analytics as analytics_monthly
 
 DEFAULT_RECENT_EVENTS = 20
 MAX_RECENT_EVENTS = 100
