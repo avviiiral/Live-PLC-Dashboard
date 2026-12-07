@@ -53,6 +53,10 @@ After selecting a station, the *Production analytics* panel shows the station's 
 
 A failed validation or database write does not apply a partial replacement.
 
+## Dashboard analytics after configuration
+
+Once the station configuration is saved and the collector records production events, the Overview page can aggregate those events at plant, production-line, or station scope. The Monthly production panel at the bottom of the page provides a month selector and daily Production, PASS, and FAIL totals for the selected scope. It is based on recorded production events; importing a PLC workbook does not create historical production counts.
+
 ## Local run
 
 Use the same hostname for Angular and Django, either localhost or 127.0.0.1, so the browser session and CSRF cookies are shared across ports. The backend CORS defaults allow both common Angular development origins.
