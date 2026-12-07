@@ -148,7 +148,6 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
     from django.db import transaction
     from django.utils import timezone
     from core.models import StationStatusNotification, WebPushSubscription, Station
-    import json
     import logging
     logger = logging.getLogger(__name__)
     now = now or timezone.now()
@@ -193,7 +192,29 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             if latest is None or latest != checkpoint.last_result_at or now - latest <= live:
                 checkpoint.delete()
                 continue
-            subscriptions = list(WebPushSubscription.objects.filter(user__is_active=True))
+            # Recipient policy: superusers and Plant/Production Heads receive
+            # plant-wide alerts; Line Heads receive only assigned-line alerts;
+            # Maintenance users are subscribed for relevant operational alerts.
+            from core.models import UserProfile
+            recipients = []
+            for profile in UserProfile.objects.select_related("user", "role").prefetch_related("assigned_lines"):
+                if not profile.user.is_active:
+                    continue
+                code = profile.role.code
+                allowed = (
+                    profile.user.is_superuser
+                    or code in {"PLANT_HEAD", "PRODUCTION_HEAD"} and
+                       profile.user.profile.role.code in {"PLANT_HEAD", "PRODUCTION_HEAD"}
+                    or code in {"LINE_HEAD", "MAINTENANCE"} and
+                       profile.assigned_lines.filter(pk=station.production_line_id).exists()
+                )
+                if allowed:
+                    recipients.append(profile.user_id)
+            if not recipients:
+                recipients = [user_id for user_id in WebPushSubscription.objects.filter(
+                    user__is_active=True, user__is_superuser=True
+                ).values_list("user_id", flat=True).distinct()]
+            subscriptions = list(WebPushSubscription.objects.filter(user_id__in=recipients))
             station = checkpoint.station
             payload = {
                 "title": f"Station IDLE: {station.name}",
