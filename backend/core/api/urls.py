@@ -26,7 +26,8 @@ urlpatterns = [
     path("config/plc-import/confirm/", PLCImportConfirmView.as_view(), name="plc-import-confirm"),
     path("dashboard/hierarchy/", DashboardHierarchyView.as_view(), name="dashboard-hierarchy"),
     path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
-    path("dashboard/hourly/", DashboardHourlyView.as_view(), name="dashboard-hourly"),\n    path("dashboard/monthly-production/", DashboardMonthlyProductionView.as_view(), name="dashboard-monthly-production"),
+    path("dashboard/hourly/", DashboardHourlyView.as_view(), name="dashboard-hourly"),
+    path("dashboard/monthly-production/", DashboardMonthlyProductionView.as_view(), name="dashboard-monthly-production"),
     path("dashboard/station-live/", DashboardStationLiveView.as_view(), name="dashboard-station-live"),
     path("dashboard/recent-events/", DashboardRecentEventsView.as_view(), name="dashboard-recent-events"),
 ]
