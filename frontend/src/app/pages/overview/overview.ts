@@ -83,14 +83,6 @@ export class Overview {
   readonly monthlyData = signal<MonthlyProduction | null>(null);
   readonly stationStatus = signal<StationStatusResponse | null>(null);
 
-  /** Longest measured elapsed time since PASS/FAIL in the selected scope. */
-  readonly longestProductionInactivity = computed(() => {
-    const measured = (this.stationStatus()?.statuses ?? [])
-      .filter((item) => item.elapsed_seconds !== null);
-    return measured.length
-      ? [...measured].sort((a, b) => (b.elapsed_seconds ?? 0) - (a.elapsed_seconds ?? 0))[0]
-      : null;
-  });
   readonly idleStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'idle').length ?? 0);
   readonly liveStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'live').length ?? 0);
   readonly month = signal(new Date().toISOString().slice(0, 7));
@@ -211,6 +203,8 @@ export class Overview {
   });
 
   constructor() {
+    this.notifications.refreshState().catch(() => undefined);
+
     this.filters$.pipe(
       distinctUntilChanged(sameFilters),
       switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
