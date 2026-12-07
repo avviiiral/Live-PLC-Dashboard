@@ -385,3 +385,40 @@ class UserProfile(models.Model):
 
     def __str__(self):
         return f"{self.user.username} / {self.role.name}"
+
+
+class WebPushSubscription(models.Model):
+    """A browser Push API endpoint registered by an authenticated user."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="web_push_subscriptions")
+    endpoint = models.URLField(max_length=2048, unique=True)
+    p256dh = models.CharField(max_length=255)
+    auth = models.CharField(max_length=255)
+    expiration_time = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"Web push subscription for {self.user}"
+
+
+class StationStatusNotification(models.Model):
+    """Notification dispatch checkpoint for one station idle episode."""
+    station = models.ForeignKey(Station, on_delete=models.CASCADE, related_name="status_notifications")
+    last_result_at = models.DateTimeField()
+    notification_number = models.PositiveIntegerField(default=0)
+    next_due_at = models.DateTimeField()
+    last_sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["station", "last_result_at"], name="unique_station_idle_episode")]
+        indexes = [models.Index(fields=["next_due_at"], name="station_status_due_idx")]
+
+    def __str__(self):
+        return f"{self.station} idle since {self.last_result_at}"
