@@ -1,140 +1,64 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-
-import { ProductionInactivityStatus } from '../../services/dashboard.service';
+import { StationStatus } from '../../services/dashboard.service';
 import { formatDuration, formatClock } from './format';
 
 type ScopeLevel = 'all' | 'plant' | 'line' | 'station';
-type GroupRow = {
-  id: string;
-  label: string;
-  context: string;
-  elapsedSeconds: number | null;
-  latest: ProductionInactivityStatus | null;
-  stationCount: number;
-  noDataCount: number;
-  thresholdMissingCount: number;
-  activeCount: number;
-};
+interface StatusRow { id: string; label: string; context: string; latest: StationStatus; }
 
 @Component({
   selector: 'app-production-inactivity-status',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="panel" aria-label="Production inactivity time">
+    <section class="panel" aria-label="Station status overview">
       <header>
-        <h2>Production inactivity</h2>
-        <p>{{ subtitle() }} · refreshed with live dashboard polling</p>
+        <div><h2>Station Status</h2><p>{{ subtitle() }} · LIVE if a PLC records PASS/FAIL within 60 seconds</p></div>
+        <div class="totals"><span class="live">{{ liveCount() }} LIVE</span><span class="idle">{{ idleCount() }} IDLE</span><span class="nodata">{{ noDataCount() }} NO DATA</span></div>
       </header>
       @if (rows().length) {
         <div class="status-list">
           @for (row of rows(); track row.id) {
-            <article class="status-row" [class.alert]="row.activeCount > 0" [class.no-data]="row.elapsedSeconds === null">
-              <div class="station">
-                <strong>{{ row.label }}</strong>
-                <small>{{ row.context }}</small>
+            <article class="status-row" [class.is-idle]="row.latest.status === 'idle'" [class.is-no-data]="row.latest.status === 'no_data'">
+              <div class="station"><strong>{{ row.label }}</strong><small>{{ row.context }}</small></div>
+              <div class="activity">
+                <span class="state" [attr.data-status]="row.latest.status">{{ row.latest.status === 'live' ? 'LIVE' : row.latest.status === 'idle' ? 'IDLE' : 'NO DATA' }}</span>
+                @if (row.latest.elapsed_seconds !== null) {
+                  <strong class="elapsed">{{ format(row.latest.elapsed_seconds) }}</strong>
+                  <small>Since last production result · {{ clock(row.latest.last_result_at) }}</small>
+                } @else { <small>No production result recorded yet</small> }
               </div>
-              <div class="elapsed">
-                @if (row.elapsedSeconds !== null && row.latest) {
-                  <strong>{{ format(row.elapsedSeconds) }}</strong>
-                  <small>Longest at {{ row.latest.station.name }} · last {{ row.latest.last_result }} {{ clock(row.latest.last_result_at) }}</small>
-                } @else {
-                  <strong>Not recorded</strong>
-                  <small>No PASS/FAIL history in this {{ groupNoun() }}</small>
-                }
-              </div>
-              <div class="threshold">
-                @if (row.activeCount > 0) {
-                  <span class="exceeded">{{ row.activeCount }} station(s) exceeded threshold</span>
-                } @else if (row.thresholdMissingCount === row.stationCount) {
-                  <span class="within">Alert threshold not configured</span>
-                } @else {
-                  <span class="within">No threshold exceeded</span>
-                }
-                <small>{{ row.noDataCount }} without production history · {{ row.thresholdMissingCount }} without threshold</small>
-              </div>
+              <div class="connection"><small>PLC communication</small><strong [attr.data-connection]="row.latest.connection_status">{{ connectionLabel(row.latest.connection_status) }}</strong></div>
+              @if (row.latest.status === 'idle' && row.latest.elapsed_seconds !== null && row.latest.elapsed_seconds >= 120) {
+                <div class="alert-note">Idle for {{ format(row.latest.elapsed_seconds) }} · push alert due every 2 minutes</div>
+              }
             </article>
           }
         </div>
-      } @else {
-        <p class="empty">No active {{ groupNoun() }} or stations are configured in this scope.</p>
-      }
-      <p class="note">Group inactivity is the longest known time since PASS/FAIL at any station in that group. This is production-result inactivity, not confirmed physical machine idle time.</p>
+      } @else { <p class="empty">No active stations are configured in this scope.</p> }
+      <p class="note">Station production status and PLC communication health are independent. A recent result from any PLC keeps the station LIVE.</p>
     </section>
   `,
   styles: [`
-    :host { display:block; margin-bottom:16px; }
-    .panel { background:#fff; border:1px solid #e3e8e1; border-radius:10px; padding:16px 18px; }
-    header { margin-bottom:12px; }
-    h2 { margin:0; font-size:15px; font-weight:700; }
-    header p { margin:4px 0 0; color:#5d685f; font-size:12px; }
-    .status-list { display:grid; gap:8px; }
-    .status-row { display:grid; grid-template-columns:minmax(130px,1fr) minmax(180px,1.2fr) minmax(160px,.9fr); gap:12px; align-items:center; padding:10px 12px; border:1px solid #e3e8e1; border-radius:7px; }
-    .status-row.alert { border-left:4px solid #d78b35; background:#fffaf1; }
-    .status-row.no-data { background:#fafbf9; }
-    .station, .elapsed, .threshold { display:grid; gap:3px; min-width:0; }
-    strong { font-size:13px; }
-    .elapsed strong { font-size:18px; font-variant-numeric:tabular-nums; }
-    small, .threshold span { color:#5d685f; font-size:11px; }
-    .threshold span { font-weight:700; }
-    .threshold .within { color:#3f6a3a; }
-    .threshold .exceeded { color:#a0601d; }
-    .empty, .note { color:#5d685f; font-size:12px; }
-    .note { margin:12px 0 0; }
-    @media (max-width:700px) { .status-row { grid-template-columns:1fr; gap:7px; } }
+    :host{display:block;margin-bottom:16px}.panel{background:#fff;border:1px solid #e3e8e1;border-radius:10px;padding:16px 18px}header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}h2{margin:0;font-size:15px;font-weight:700}header p{margin:4px 0 0;color:#5d685f;font-size:12px}.totals{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;font-weight:700}.live{color:#26734d}.idle{color:#a0601d}.nodata{color:#69756b}.status-list{display:grid;gap:8px}.status-row{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(190px,1.1fr) minmax(150px,.8fr);gap:12px;align-items:center;padding:10px 12px;border:1px solid #e3e8e1;border-radius:7px}.status-row.is-idle{border-left:4px solid #d78b35;background:#fffaf1}.status-row.is-no-data{background:#fafbf9}.station,.activity,.connection{display:grid;gap:4px;min-width:0}.station strong{font-size:13px}.station small,.activity small,.connection small{font-size:11px;color:#68736a}.state{width:max-content;font-size:10px;font-weight:800;padding:4px 7px;border-radius:5px;background:#edf1ed;color:#58635b}.state[data-status=live]{background:#e8f4eb;color:#26734d}.state[data-status=idle]{background:#fff0d9;color:#985b13}.state[data-status=no_data]{background:#eef0ee;color:#68736a}.elapsed{font-size:18px;font-variant-numeric:tabular-nums;color:#26342b}.connection strong{font-size:12px;color:#435248}.connection strong[data-connection=connected]{color:#26734d}.connection strong[data-connection=stale],.connection strong[data-connection=error],.connection strong[data-connection=disconnected]{color:#a34832}.alert-note{grid-column:1/-1;color:#9a5e18;font-size:11px;font-weight:600}.empty,.note{color:#5d685f;font-size:12px}.note{margin:12px 0 0}@media(max-width:700px){header{align-items:flex-start;flex-direction:column}.status-row{grid-template-columns:1fr;gap:8px}.alert-note{grid-column:auto}}
   `],
 })
 export class ProductionInactivityStatusComponent {
-  readonly statuses = input<ProductionInactivityStatus[]>([]);
+  readonly statuses = input<StationStatus[]>([]);
   readonly scopeLevel = input<ScopeLevel>('all');
-
-  readonly rows = computed<GroupRow[]>(() => {
+  readonly rows = computed<StatusRow[]>(() => {
     const level = this.scopeLevel();
-    const groups = new Map<string, ProductionInactivityStatus[]>();
-    for (const item of this.statuses()) {
-      const key = level === 'all' ? `plant:${item.plant.id}`
-        : level === 'plant' ? `line:${item.line.id}`
-        : `station:${item.station.id}`;
-      const group = groups.get(key) ?? [];
-      group.push(item);
-      groups.set(key, group);
-    }
-
-    return [...groups.entries()].map(([id, items]) => {
-      const label = level === 'all' ? items[0].plant.name
-        : level === 'plant' ? items[0].line.name
-        : items[0].station.name;
-      const context = level === 'all' ? items[0].plant.code
-        : level === 'plant' ? items[0].plant.name
-        : `${items[0].plant.name} / ${items[0].line.name}`;
-      const measured = items.filter((item): item is ProductionInactivityStatus & {
-        elapsed_seconds: number; last_result_at: string; last_result: 'PASS' | 'FAIL';
-      } => item.elapsed_seconds !== null && item.last_result_at !== null && item.last_result !== null);
-      measured.sort((a, b) => b.elapsed_seconds - a.elapsed_seconds);
-      const latest = measured[0] ?? null;
-      return {
-        id, label, context,
-        elapsedSeconds: latest?.elapsed_seconds ?? null,
-        latest,
-        stationCount: items.length,
-        noDataCount: items.filter((item) => item.status === 'no_data').length,
-        thresholdMissingCount: items.filter((item) => item.threshold_seconds === null).length,
-        activeCount: items.filter((item) => item.status === 'active').length,
-      };
-    }).sort((a, b) => a.label.localeCompare(b.label));
+    return this.statuses().map((item) => ({
+      id: item.id,
+      label: level === 'all' ? item.station.name : item.station.name,
+      context: `${item.plant.name} / ${item.line.name}`,
+      latest: item,
+    })).sort((a, b) => a.label.localeCompare(b.label));
   });
-
-  readonly subtitle = computed(() => ({
-    all: 'Longest station inactivity grouped by plant',
-    plant: 'Longest station inactivity grouped by production line',
-    line: 'Inactivity for each station',
-    station: 'Inactivity for the selected station',
-  } as Record<ScopeLevel, string>)[this.scopeLevel()]);
-
-  groupNoun(): string {
-    return ({ all: 'plant', plant: 'line', line: 'station', station: 'station' } as Record<ScopeLevel, string>)[this.scopeLevel()];
-  }
-
-  format(seconds: number): string { return formatDuration(seconds); }
+  readonly liveCount = computed(() => this.statuses().filter((item) => item.status === 'live').length);
+  readonly idleCount = computed(() => this.statuses().filter((item) => item.status === 'idle').length);
+  readonly noDataCount = computed(() => this.statuses().filter((item) => item.status === 'no_data').length);
+  readonly subtitle = computed(() => ({ all: 'All active stations across every plant', plant: 'Stations in the selected plant', line: 'Stations in the selected production line', station: 'Selected station' } as Record<ScopeLevel, string>)[this.scopeLevel()]);
+  format(value: number): string { return formatDuration(value); }
   clock(value: string | null): string { return value ? formatClock(value, 'Asia/Kolkata') : '—'; }
+  connectionLabel(value: string): string { return ({ connected: 'Connected', stale: 'Stale', error: 'Connection error', disconnected: 'Disconnected', unknown: 'Unknown', no_plcs: 'No PLCs configured' } as Record<string,string>)[value] ?? value; }
 }
