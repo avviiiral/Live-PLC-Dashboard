@@ -202,14 +202,18 @@ class DashboardAPITests(TestCase):
 
         data = self.get("hourly", station_id=self.middle.pk)
         by_label = {bucket["label"][:5]: bucket for bucket in data["buckets"]}
-        self.assertEqual(by_label["08:00"]["cycle_time_samples"], 1)
-        self.assertEqual(by_label["08:00"]["avg_cycle_time_seconds"], 600.0)
+        self.assertEqual(by_label["08:00"]["cycle_time_samples"], 0)
+        self.assertIsNone(by_label["08:00"]["avg_cycle_time_seconds"])
+        self.assertEqual(by_label["08:00"]["idle_time_seconds"], 540.0)
+        self.assertEqual(by_label["08:00"]["idle_gap_count"], 1)
 
         summary = self.get("summary", station_id=self.middle.pk)
-        # Three PLC-measured samples plus one valid 10-minute fallback interval.
-        # Do not double-count an interval when a PLC-measured duration is present.
-        self.assertEqual(summary["production"]["cycle_time_samples"], 4)
-        self.assertEqual(summary["production"]["avg_cycle_time_seconds"], 159.75)
+        # The 10-minute inter-cycle gap is classified as 9 minutes of excess
+        # idle time, not as a 10-minute production cycle.
+        self.assertEqual(summary["production"]["cycle_time_samples"], 3)
+        self.assertEqual(summary["production"]["avg_cycle_time_seconds"], 13.0)
+        self.assertEqual(summary["production"]["idle_time_seconds"], 540.0)
+        self.assertEqual(summary["production"]["idle_threshold_seconds"], 60.0)
 
     def test_hourly_midnight_edges(self):
         buckets = self.get("hourly", station_id=self.final.pk)["buckets"]
