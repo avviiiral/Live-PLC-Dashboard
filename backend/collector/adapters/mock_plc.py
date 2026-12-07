@@ -36,6 +36,22 @@ class MockPLCAdapter:
         """Disconnect this simulated PLC."""
         self._connected = False
 
+    def read_tag(self, tag_name: str) -> int:
+        """Return one configured simulated PLC tag."""
+        if not self._connected:
+            raise ConnectionError(f"Mock PLC '{self.plc_id}' is disconnected.")
+        if tag_name not in self._tag_names:
+            raise KeyError(f"Tag '{tag_name}' is not configured for PLC '{self.plc_id}'.")
+        with self._lock:
+            return self._memory[tag_name]
+
+    def read_measurements(self, trigger_tag: str) -> dict[str, int]:
+        """Return non-trigger values for a completed production event."""
+        if not self._connected:
+            raise ConnectionError(f"Mock PLC '{self.plc_id}' is disconnected.")
+        with self._lock:
+            return {name: value for name, value in self._memory.items() if name != trigger_tag}
+
     def read_all(self) -> dict[str, int]:
         """
         Return a snapshot of all configured tag values.
