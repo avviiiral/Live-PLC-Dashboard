@@ -21,6 +21,7 @@ The repository currently contains a Django REST backend, an Angular dashboard, a
 - [Station production tables](#station-production-tables)
 - [Live PLC snapshots](#live-plc-snapshots)
 - [Hourly production data](#hourly-production-data)
+- [Monthly production](#monthly-production)
 - [Cycle time](#cycle-time)
 - [Production dashboard](#production-dashboard)
 - [Analytics API](#analytics-api)
@@ -405,9 +406,12 @@ Every view shows units produced, PASS, FAIL, PASS rate, average measured cycle t
 Charts (custom SVG, no extra dependency; each has a hover/keyboard readout and a table view):
 
 - **Hourly production:** PASS and FAIL columns per hour.
+- **Monthly production:** daily grouped bars for total production, PASS and FAIL, with a month selector and monthly totals. It is the final panel on the Overview page.
 - **Cycle time:** measured hourly average; at station level against the configured ideal (dashed). Hours without measurements leave gaps.
 - **PASS / FAIL split:** overall share plus a split per plant, line, station or PLC.
 - **Station comparison** (or output by PLC on the station view).
+
+The **Monthly production** panel appears at the bottom of the Overview page, after the recent-production table. Its month picker loads daily production, PASS and FAIL totals for the currently selected plant, line or station. The chart includes every calendar day in the selected month, including days with zero events, and shows month-level totals. The selected month is independent of the single-day Production date filter used by the other dashboard charts.
 
 The page polls every 4 seconds while visible. A new refresh never starts while the previous one is outstanding, changing filters cancels the outstanding refresh, and requests time out after 15 seconds. The header shows the last successful refresh. After 12 seconds without one the page says updates are paused and keeps the last figures on screen. Empty periods show an explanation instead of empty charts. Signing in is required; PLC IP addresses, tag memory addresses and table names are shown to superusers only.
 
@@ -420,6 +424,7 @@ All endpoints are `GET`, require an authenticated session (or HTTP Basic, as for
 | `/api/v1/dashboard/hierarchy/` | Active plants → lines → stations with ideal cycle time and PLC counts; reporting timezone and today's date |
 | `/api/v1/dashboard/summary/` | Totals, PASS/FAIL, PASS rate, cycle-time average/min/max, ideal and capacity (station scope), asset counts, PLC connectivity by status, collector status, breakdown by the next level, per-station performance |
 | `/api/v1/dashboard/hourly/` | Every hour bucket of the period (zero-filled) with totals, PASS/FAIL and average cycle time |
+| `/api/v1/dashboard/monthly-production/` | Daily production, PASS and FAIL counts for the selected `month=YYYY-MM` and current plant/line/station scope; every calendar day is returned, including zero-count days |
 | `/api/v1/dashboard/station-live/` | Active PLCs in scope with effective status (including `STALE`), last read times, last error and latest tag values |
 | `/api/v1/dashboard/recent-events/` | Latest events in scope and period; `limit` 1–100 (default 20); tag values at station scope |
 
