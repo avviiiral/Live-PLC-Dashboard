@@ -320,9 +320,9 @@ export interface ProductionInactivityAlert {
   status: 'active';
 }
 
-export interface ProductionInactivityStatus extends ProductionInactivityAlert {
+export type ProductionInactivityStatus = Omit<ProductionInactivityAlert, 'status'> & {
   status: 'normal' | 'active';
-}
+};
 
 export interface ProductionInactivityResponse {
   scope: {
