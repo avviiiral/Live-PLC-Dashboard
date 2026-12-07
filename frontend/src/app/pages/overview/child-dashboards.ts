@@ -116,7 +116,7 @@ export class ChildDashboards {
             summary: this.api.summary(childFilters),
             hourly: this.api.hourly(childFilters),
             machine: this.api.machineUtilization(childFilters).pipe(catchError(() => of(null))),
-          }).pipe(catchError(() => [null] as any));
+          }).pipe(catchError(() => of(null)));
         }))),
         takeUntilDestroyed(this.destroyRef),
       ).subscribe((results) => {
