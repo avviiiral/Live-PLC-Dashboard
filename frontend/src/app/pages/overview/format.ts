@@ -27,6 +27,18 @@ export function formatSeconds(value: number | null | undefined): string {
   return `${value.toFixed(digits)} s`;
 }
 
+/** Readable duration: "2h 15m", "35m 20s", "45s". Seconds are dropped once hours are shown. */
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return '—';
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+  if (hours) return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+  if (minutes) return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
+  return `${rest}s`;
+}
+
 /** Wall-clock time of an ISO timestamp in the plant's reporting timezone. */
 export function formatClock(iso: string | null | undefined, timeZone: string, withSeconds = true): string {
   if (!iso) return '—';

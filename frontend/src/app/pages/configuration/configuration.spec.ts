@@ -25,6 +25,7 @@ describe('ConfigurationPage station analytics settings', () => {
       plcs: vi.fn().mockResolvedValue([]),
       stationDetail: vi.fn().mockResolvedValue(detail),
       updateIdealCycleTime: vi.fn().mockResolvedValue({ ...detail, ideal_cycle_time_seconds: 9.5 }),
+      updateMachineState: vi.fn().mockImplementation(async (_id: number, config: unknown) => ({ ...detail, machine_state_config: config })),
       confirm: vi.fn().mockResolvedValue({
         saved: true,
         semantics: 'replace',
@@ -56,6 +57,35 @@ describe('ConfigurationPage station analytics settings', () => {
     await page.saveIdealCycleTime();
     expect(api['updateIdealCycleTime']).not.toHaveBeenCalled();
     expect(page.idealError()).toContain('positive number');
+  });
+
+  it('saves and clears the machine state mapping', async () => {
+    const page = TestBed.createComponent(ConfigurationPage).componentInstance;
+    await page.onStationChange(5);
+    page.runningDraft = '1, 3';
+    page.stoppedDraft = '0';
+    page.thresholdDraft = '15';
+    await page.saveMachineState();
+    expect(api['updateMachineState']).toHaveBeenCalledWith(5, {
+      running_values: [1, 3], stopped_values: [0], idle_alert_threshold_seconds: 900,
+    });
+    expect(page.stateMessage()).toBe('Machine state mapping saved.');
+    expect(page.thresholdDraft).toBe('15');
+    page.runningDraft = '';
+    page.stoppedDraft = '';
+    await page.saveMachineState();
+    expect(api['updateMachineState']).toHaveBeenLastCalledWith(5, null);
+    expect(page.stateMessage()).toBe('Machine state mapping cleared.');
+  });
+
+  it('rejects an incomplete machine state mapping without calling the API', async () => {
+    const page = TestBed.createComponent(ConfigurationPage).componentInstance;
+    await page.onStationChange(5);
+    page.runningDraft = '1';
+    page.stoppedDraft = 'stopped';
+    await page.saveMachineState();
+    expect(api['updateMachineState']).not.toHaveBeenCalled();
+    expect(page.stateError()).toContain('comma-separated whole numbers');
   });
 
   it('reports failed line and station option loads', async () => {

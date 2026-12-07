@@ -65,6 +65,7 @@ def load_database_plc_config():
             "polling_interval_ms": station.polling_interval_ms,
             "reconnect_interval_ms": station.reconnect_interval_ms,
             "event_detection": detection, "tag_state_mapping": station.tag_state_mapping,
+            "machine_state": station.machine_state_config,
             "plcs": active_plcs,
         })
     config = {"schema_version": 1, "plants": list(plants_by_id.values())}

@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from collector.adapters.mock_plc import MockPLCAdapter
 from collector.services.event_detector import ProductionEventDetector
+from core.services.machine_state import UNKNOWN, classify_machine_state, parse_machine_state_config
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,19 @@ class ConnectionStatus:
     CONNECTED = "CONNECTED"
     DISCONNECTED = "DISCONNECTED"
     ERROR = "ERROR"
+
+
+@dataclass(frozen=True)
+class MachineStateSample:
+    """One machine-state observation of one PLC (RUNNING, IDLE or UNKNOWN)."""
+
+    plc_id: str
+    state: str
+    observed_at: datetime
+    source_tag: str
+    raw_value: int | None = None
+    connection_status: str = ConnectionStatus.CONNECTED
+    detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -87,6 +101,12 @@ class StationRunner:
         self.last_errors: dict[str, str] = {}
         self.next_reconnect_at: dict[str, float] = {}
         self.plc_states: dict[str, PLCReadingState] = {}
+        # Machine state is read only from PLCs that carry a machine_state tag, and only
+        # when the station maps its raw values; nothing is assumed otherwise.
+        self.machine_state_config = parse_machine_state_config(station_config.get("machine_state"))
+        self.state_tags: dict[str, str] = {}
+        self.next_state_read_at: dict[str, float] = {}
+        self.state_samples: list[MachineStateSample] = []
 
         for plc_config in station_config["plcs"]:
             plc_id = plc_config["plc_id"]
@@ -105,6 +125,10 @@ class StationRunner:
                 raise ValueError(
                     f"Trigger tag '{self.trigger_tag}' is missing from PLC '{plc_id}'."
                 )
+            state_tag = next((tag["name"] for tag in plc_config["tags"] if tag.get("role") == "machine_state"), None)
+            if state_tag and self.machine_state_config:
+                self.state_tags[plc_id] = state_tag
+                self.next_state_read_at[plc_id] = 0.0
 
     def _disconnect_after_error(self, plc_id: str, adapter: Any, error: Exception):
         self.last_errors[plc_id] = str(error)
@@ -166,6 +190,24 @@ class StationRunner:
                     ))
                     self.pending_detections.pop(plc_id, None)
 
+                state_tag = self.state_tags.get(plc_id)
+                if state_tag and self.clock() >= self.next_state_read_at[plc_id]:
+                    self.next_state_read_at[plc_id] = self.clock() + self.polling_interval_ms / 1000
+                    try:
+                        raw_state = adapter.read_tag(state_tag) if hasattr(adapter, "read_tag") else adapter.read_all()[state_tag]
+                    except Exception as exc:
+                        # The optional state signal must never interrupt production collection; a real
+                        # connection loss surfaces on the next result read.
+                        state, raw_state, detail = UNKNOWN, None, f"Machine state read failed: {exc}"
+                    else:
+                        current_values[state_tag] = raw_state
+                        state = classify_machine_state(raw_state, self.machine_state_config)
+                        detail = "" if state != UNKNOWN else f"Value {raw_state} is not a configured running or stopped value."
+                    self.state_samples.append(MachineStateSample(
+                        plc_id=plc_id, state=state, observed_at=self.wall_clock(), source_tag=state_tag,
+                        raw_value=raw_state, detail=detail,
+                    ))
+
                 self.plc_states[plc_id] = PLCReadingState(
                     plc_id=plc_id, status=ConnectionStatus.CONNECTED, tag_values=current_values,
                     last_success_at=observed_at, last_attempt_at=observed_at, last_error="",
@@ -179,7 +221,18 @@ class StationRunner:
                     self.plc_states[plc_id], status=ConnectionStatus.ERROR,
                     last_attempt_at=self.wall_clock(), last_error=self.last_errors[plc_id],
                 )
+                if plc_id in self.state_tags:
+                    # A failed read is never idle time: the machine state is unknown.
+                    self.state_samples.append(MachineStateSample(
+                        plc_id=plc_id, state=UNKNOWN, observed_at=self.wall_clock(),
+                        source_tag=self.state_tags[plc_id], connection_status=ConnectionStatus.ERROR,
+                        detail=self.last_errors[plc_id],
+                    ))
         return events
+
+    def drain_state_samples(self) -> list[MachineStateSample]:
+        samples, self.state_samples = self.state_samples, []
+        return samples
 
     def snapshot_states(self) -> list[PLCReadingState]:
         return list(self.plc_states.values())

@@ -79,6 +79,21 @@
       </form>
       @if (idealMessage()) { <div class="notice success">{{ idealMessage() }}</div> }
       @if (idealError()) { <div class="notice error">{{ idealError() }}</div> }
+      <form class="ideal-form" (ngSubmit)="saveMachineState()">
+        <label>Machine running values
+          <input name="runningValues" [(ngModel)]="runningDraft" placeholder="e.g. 1" inputmode="numeric">
+        </label>
+        <label>Machine stopped values
+          <input name="stoppedValues" [(ngModel)]="stoppedDraft" placeholder="e.g. 0" inputmode="numeric">
+        </label>
+        <label>Idle alert after (minutes)
+          <input name="idleThreshold" type="number" min="0.1" step="0.1" [(ngModel)]="thresholdDraft" placeholder="System default">
+        </label>
+        <button class="primary" type="submit" [disabled]="savingState()">{{ savingState() ? 'Saving…' : 'Save machine state mapping' }}</button>
+        <p>Values of each PLC's <code>machine_state</code> tag ({{ detail.machine_state_tag_count ?? 0 }} configured at this station; set the Role in the Excel workbook). Any other value, or a disconnected PLC, counts as unknown, never as idle. Leave both value fields empty to turn machine state off.</p>
+      </form>
+      @if (stateMessage()) { <div class="notice success">{{ stateMessage() }}</div> }
+      @if (stateError()) { <div class="notice error">{{ stateError() }}</div> }
     </section>
   }
 

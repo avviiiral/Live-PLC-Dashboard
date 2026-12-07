@@ -28,7 +28,7 @@ Download the template from the Configuration page. It contains a worksheet named
 | Tag_Name | Unique tag name on that PLC |
 | Address | Siemens marker WORD address, e.g. MW3008 |
 | Data_Type | int16 |
-| Role | measurement or result |
+| Role | measurement, result or machine_state |
 
 Use one row per tag. Repeat PLC metadata on every row for that PLC. Every PLC must contain exactly one result tag whose name matches the selected station's configured event_detection_config.trigger_tag.
 
@@ -52,6 +52,10 @@ The preview endpoint validates the workbook without writing data. The confirm en
 After selecting a station, the *Production analytics* panel shows the station's table name and lets a superuser set the ideal cycle time in seconds (the expected time for one unit on one PLC, from processing start to PASS/FAIL). Leave it empty if it is not known; the dashboard then reports that it is not configured instead of assuming a value.
 
 A failed validation or database write does not apply a partial replacement.
+
+## Machine state signal
+
+To measure Machine Idle Time, give at most one tag per PLC the Role `machine_state`: the PLC's own running/busy signal, at whatever even `MW` address that PLC uses. Then, in the *Production analytics* panel, enter which raw values mean running and which mean stopped (for example `1` and `0`) and, optionally, after how many minutes of idling the dashboard should alert (empty uses the system default of 15 minutes). Any other value, a failed read or a disconnected PLC is recorded as unknown, never as idle. Leave both value fields empty to turn machine state off. Without the tag and the mapping, the dashboard shows "Machine state tag not configured". See the root README section *Machine idle time and utilization*.
 
 ## Dashboard analytics after configuration
 

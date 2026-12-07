@@ -11,10 +11,12 @@ import {
   HIERARCHY,
   eventsFor,
   hourlyFor,
+  idleAlert,
   liveFor,
+  machineFor,
   summaryFor,
 } from '../../../testing/dashboard-fixtures';
-import { ScopeInfo } from '../../services/dashboard.service';
+import { MachineUtilization, ScopeInfo } from '../../services/dashboard.service';
 
 describe('Overview dashboard', () => {
   let http: HttpTestingController;
@@ -42,13 +44,19 @@ describe('Overview dashboard', () => {
     fixture.detectChanges();
   }
 
-  function respond(level: ScopeInfo['level'], produced = true, summary?: TestRequest): void {
+  function respond(
+    level: ScopeInfo['level'], produced = true, summary?: TestRequest, machine: MachineUtilization = machineFor(level),
+  ): void {
     (summary ?? take('summary')[0]).flush(summaryFor(level, produced));
     take('hourly')[0].flush(hourlyFor(level, produced));
     take('recent-events')[0].flush(eventsFor(produced));
+    take('machine-utilization')[0].flush(machine);
     if (level === 'station') take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
   }
+  const readout = (label: string) =>
+    Array.from(element().querySelectorAll('.machine-readout .figure'))
+      .find((figure) => figure.querySelector('.label')?.textContent?.trim() === label);
 
   function nextSummary(): TestRequest {
     const requests = take('summary');
@@ -65,6 +73,7 @@ describe('Overview dashboard', () => {
   }
 
   beforeEach(async () => {
+    localStorage.clear();
     vi.useFakeTimers();
     await TestBed.configureTestingModule({
       imports: [Overview],
@@ -184,6 +193,7 @@ describe('Overview dashboard', () => {
     summary.flush(data);
     take('hourly')[0].flush(hourlyFor('all'));
     take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
     fixture.detectChanges();
 
     expect(text()).toContain('Inputted cycle time (PLC Configuration)');
@@ -278,6 +288,75 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('Live updates paused');
     expect(element().querySelector('.freshness')?.classList).toContain('is-stale');
     expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
+  });
+
+  it('shows machine running, idle, utilization and unknown time', () => {
+    start();
+    respond('all');
+    expect(readout('Machine running time')?.querySelector('.value')?.textContent?.trim()).toBe('2h 15m');
+    expect(readout('Machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('30m');
+    expect(readout('Machine utilization')?.querySelector('.value')?.textContent?.trim()).toBe('81.8%');
+    expect(readout('Unknown / unmonitored time')?.querySelector('.value')?.textContent?.trim()).toBe('10h 15m');
+    expect(element().querySelectorAll('app-machine-state-chart rect.viz-hit').length).toBe(24);
+  });
+
+  it('reloads machine-state analytics for the selected scope', () => {
+    start();
+    respond('all');
+    choose(0, '1');
+    choose(1, '11');
+    choose(2, '101');
+    tick();
+    const [request] = take('machine-utilization');
+    expect(request.request.params.get('station_id')).toBe('101');
+    request.flush(machineFor('station'));
+    nextSummary().flush(summaryFor('station'));
+    take('hourly')[0].flush(hourlyFor('station'));
+    take('recent-events')[0].flush(eventsFor(true));
+    take('station-live')[0].flush(liveFor());
+    fixture.detectChanges();
+    expect(element().querySelector('.machine-readout')).not.toBeNull();
+  });
+
+  it('explains a missing machine-state tag instead of showing zero', () => {
+    start();
+    respond('all', true, undefined, machineFor('all', 'not_configured'));
+    expect(readout('Machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
+    expect(readout('Machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe('Machine state tag not configured');
+    expect(element().querySelector('app-machine-state-chart')?.textContent).toContain('Machine state tag not configured');
+    expect(element().querySelector('.machine-readout')?.textContent).not.toContain('0s');
+  });
+
+  it('keeps production figures when the machine-state request fails', () => {
+    start();
+    take('summary')[0].flush(summaryFor('all'));
+    take('hourly')[0].flush(hourlyFor('all'));
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush({ detail: 'error' }, { status: 500, statusText: 'Server Error' });
+    fixture.detectChanges();
+    expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
+    expect(element().querySelector('.machine-readout')).toBeNull();
+  });
+
+  it('notifies once per idle episode and again on recovery', () => {
+    const toasts = () => Array.from(element().querySelectorAll('app-machine-alerts .toast'));
+    start();
+    respond('all', true, undefined, machineFor('all', 'available', [idleAlert()]));
+    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual(['Machine Idle Alert']);
+    tick(POLL_INTERVAL_MS);
+    respond('all', true, nextSummary(), machineFor('all', 'available', [idleAlert()]));
+    expect(toasts().length).toBe(1);
+    tick(POLL_INTERVAL_MS);
+    respond('all', true, nextSummary(), machineFor('all', 'available', [idleAlert('recovered')]));
+    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual(['Machine Recovered', 'Machine Idle Alert']);
+  });
+
+  it('keeps the monthly production panel at the bottom of the overview', () => {
+    start();
+    respond('all');
+    const panels = Array.from(element().querySelectorAll('.grid > section.panel'));
+    expect(panels[panels.length - 1].querySelector('h2')?.textContent).toBe('Monthly production');
+    expect(panels.findIndex((panel) => panel.querySelector('h2')?.textContent === 'Machine state')).toBeLessThan(panels.length - 1);
   });
 
   it('requests the selected historical date', () => {

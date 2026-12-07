@@ -11,8 +11,10 @@ from collector.services.station_runner import DetectedProductionEvent
 
 
 class FakeRunner:
+    # Same contract as StationRunner: results are polled fast, snapshots at the station interval.
     station_id = "MIDDLE-TESTING"
     polling_interval_ms = 1000
+    result_polling_interval_ms = 200
 
     def __init__(self):
         self.events = []
@@ -48,6 +50,10 @@ class StationCollectorTests(SimpleTestCase):
             self.runner,
             save_event=self.save_event,
         )
+
+    def test_loop_follows_result_polling_and_snapshots_follow_station_polling(self):
+        self.assertEqual(self.collector.polling_interval_seconds, 0.2)
+        self.assertEqual(self.collector.snapshot_interval_seconds, 1.0)
 
     def test_detected_event_is_delivered(self):
         event = make_event()

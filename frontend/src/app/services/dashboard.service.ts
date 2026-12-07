@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, forkJoin, of } from 'rxjs';
+import { Observable, catchError, forkJoin, of } from 'rxjs';
 
 export interface StationNode {
   id: number;
@@ -168,6 +168,56 @@ export interface DashboardFilters {
   date: string | null;
 }
 
+export type MachineState = 'RUNNING' | 'IDLE' | 'UNKNOWN';
+/** Machine-seconds; all null when machine state is not configured. */
+export interface MachineFigures {
+  running_seconds: number | null;
+  idle_seconds: number | null;
+  unknown_seconds: number | null;
+  monitored_seconds: number | null;
+  elapsed_seconds: number | null;
+  utilization_percent: number | null;
+  idle_percent: number | null;
+}
+export interface MachineHour extends MachineFigures {
+  hour_start: string;
+  hour_end: string;
+  label: string;
+  is_current: boolean;
+  is_future: boolean;
+  total_production: number;
+  avg_cycle_time_seconds: number | null;
+}
+export interface MachineAlert {
+  /** One alert per idle episode and threshold. */
+  id: string;
+  episode_id: number;
+  status: 'active' | 'recovered';
+  current_state: MachineState;
+  plant: Ref;
+  line: Ref;
+  station: Ref;
+  plc: Ref;
+  idle_started_at: string;
+  alerted_at: string;
+  recovered_at: string | null;
+  idle_seconds: number;
+  threshold_seconds: number;
+}
+export interface MachineUtilization {
+  scope: ScopeInfo;
+  period: Period;
+  date: string;
+  timezone: string;
+  status: 'available' | 'not_configured';
+  message: string | null;
+  configuration: { stations: number; configured_stations: number; machines: number; default_idle_alert_threshold_seconds: number };
+  summary: MachineFigures;
+  hourly: MachineHour[];
+  alerts: MachineAlert[];
+  generated_at: string;
+}
+
 export interface MonthlyDay { date: string; day: number; total: number; pass: number; fail: number; }
 export interface MonthlyProduction { scope: ScopeInfo; month: string; timezone: string; totals: { total: number; pass: number; fail: number }; days: MonthlyDay[]; }
 
@@ -176,6 +226,8 @@ export interface DashboardSnapshot {
   hourly: Hourly;
   events: RecentEvents;
   live: StationLive | null;
+  /** Null when the machine-state request failed; production figures still load. */
+  machine: MachineUtilization | null;
 }
 
 export const RECENT_EVENT_LIMIT = 15;
@@ -228,13 +280,20 @@ export class DashboardService {
     });
   }
 
-  /** Everything the overview needs for one refresh; fails as a unit. */
+  machineUtilization(filters: DashboardFilters): Observable<MachineUtilization> {
+    return this.http.get<MachineUtilization>(`${apiBase()}/dashboard/machine-utilization/`, {
+      params: filterParams(filters), withCredentials: true,
+    });
+  }
+
+  /** Everything the overview needs for one refresh; production figures fail as a unit. */
   snapshot(filters: DashboardFilters): Observable<DashboardSnapshot> {
     return forkJoin({
       summary: this.summary(filters),
       hourly: this.hourly(filters),
       events: this.recentEvents(filters),
       live: filters.stationId ? this.stationLive(filters) : of(null),
+      machine: this.machineUtilization(filters).pipe(catchError(() => of(null))),
     });
   }
 }

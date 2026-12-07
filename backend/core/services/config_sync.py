@@ -1,6 +1,7 @@
 from django.db import transaction
 
 from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag
+from core.services.machine_state import parse_machine_state_config
 from core.services.plc_config import load_plc_config
 from core.services.station_tables import ensure_station_table
 
@@ -51,6 +52,9 @@ def sync_plc_config(dry_run: bool = False) -> dict[str, int]:
                             "0": "NOT_TESTED", "1": "PASS", "2": "FAIL",
                         }
                         station.save(update_fields=["tag_state_mapping", "updated_at"])
+                    if "machine_state" in station_config:
+                        station.machine_state_config = parse_machine_state_config(station_config["machine_state"]) or {}
+                        station.save(update_fields=["machine_state_config", "updated_at"])
                     stats[f"stations_{'created' if created else 'updated'}"] += 1
                     for plc_config in station_config["plcs"]:
                         plc, created = PLCDevice.objects.update_or_create(

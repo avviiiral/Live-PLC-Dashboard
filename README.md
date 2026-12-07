@@ -23,6 +23,7 @@ The repository currently contains a Django REST backend, an Angular dashboard, a
 - [Hourly production data](#hourly-production-data)
 - [Monthly production](#monthly-production)
 - [Cycle time](#cycle-time)
+- [Machine idle time and utilization](#machine-idle-time-and-utilization)
 - [Production dashboard](#production-dashboard)
 - [Analytics API](#analytics-api)
 - [Upgrading an existing installation](#upgrading-an-existing-installation)
@@ -231,6 +232,7 @@ The backend loads the root-level `.env` file. The committed `.env.example` docum
 | `LIVE_SNAPSHOT_STALE_SECONDS` | Minimum age (seconds) after which a PLC reading counts as stale; the effective threshold is the larger of this and 3 × the station polling interval | `15` |
 | `DASHBOARD_MAX_RANGE_DAYS` | Longest date range accepted by the analytics endpoints | `31` |
 | `CYCLE_TIME_MAX_POLL_GAP_FACTOR` | A cycle time is discarded (stored as NULL) if two reads during the cycle are further apart than this multiple of the polling interval | `5` |
+| `MACHINE_IDLE_ALERT_THRESHOLD_SECONDS` | Default idle-alert threshold; a station's machine-state mapping may override it | `900` |
 | `SQLITE_WAL` | Optional: enable SQLite WAL journal mode so dashboard reads do not wait for collector writes | `false` |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated frontend origins | Local port 4200 |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated trusted frontend origins | Local port 4200 |
@@ -394,6 +396,32 @@ No PLC tag is used as a cycle-time source. The sample workbook contains a `Start
 
 `Station.ideal_cycle_time_seconds` is the expected time for one unit on one PLC of the station, from processing start to result. It is empty until a superuser sets it on the **PLC Configuration** page (select a station, then *Production analytics*) or through `PATCH /api/v1/config/stations/<id>/` with `{"ideal_cycle_time_seconds": 12.5}` (`null` clears it). It is never defaulted. When it is set, the station dashboard shows the ideal next to the measured average and a theoretical capacity of 3600 / ideal units per hour per PLC (× active PLCs for the station, assuming its PLCs run cycles in parallel). Without it the dashboard says that the ideal is not configured. The dashboard does not compute OEE or efficiency, because availability and planned production time are not recorded.
 
+## Machine idle time and utilization
+
+Machine idle time is separate from Ideal Cycle Time and Average Cycle Time, which are unchanged. It is measured only from a PLC signal that says whether the machine is running. PASS/FAIL event gaps are never used as machine idle time. The existing "idle time" column in the cycle-time table remains an event-gap figure (gaps beyond the 60-second threshold) and is unrelated.
+
+| Metric | Meaning |
+|---|---|
+| Machine Running Time | Time the machine-state signal reported a configured *running* value |
+| Machine Idle Time | Time the signal reported a configured *stopped* value |
+| Unknown / Unmonitored Time | Time with no reliable signal: PLC disconnected or read failing, a value that is neither running nor stopped, or the collector not running. Time after now is not elapsed and is not counted |
+| Monitored Time | Running + Idle (unknown time is excluded) |
+| Machine Utilization | Running / Monitored × 100 (`null` when nothing was monitored) |
+| Idle Percentage | Idle / Monitored × 100; utilization + idle percentage = 100 |
+
+**Configuring the signal.** No machine-state signal exists in the shipped configuration and no memory address is assumed.
+
+1. In the PLC Excel workbook, give the PLC's running/busy tag the Role `machine_state` (at most one per PLC; any even `MW` address). Each PLC and station can use its own tag and address.
+2. On **PLC Configuration → Production analytics**, enter the station's *running values* and *stopped values* (comma-separated INT16 values, e.g. `1` and `0`) and, optionally, the idle-alert threshold in minutes. The same mapping is accepted by `PATCH /api/v1/config/stations/<id>/` as `{"machine_state_config": {"running_values": [1], "stopped_values": [0], "idle_alert_threshold_seconds": 900}}` (`null` turns machine state off) and by the private JSON bootstrap as a station-level `"machine_state"` object. Saving the mapping reloads running collectors.
+
+Until both a `machine_state` tag and a mapping exist, the dashboard shows "Machine state tag not configured", reports no idle, running or utilization figures, and raises no idle alerts.
+
+**Collection.** The collector reads the `machine_state` tag through the existing PLC adapter and station thread (no extra connection or thread), once per station `polling_interval_ms`, while the result tag keeps its faster polling. Each state change is stored once in `MachineStateInterval` (station, PLC, previous state, state, start, source tag, raw value, connection status, detail); unchanged samples only move the row's `last_observed_at` heartbeat forward. Time is counted only from `started_at` to `last_observed_at`, so a collector or backend that stops, crashes or restarts never credits the downtime to the previous state. A read failure closes the previous interval at its last successful observation and starts an `UNKNOWN` interval; after reconnection a fresh reading starts a new interval. If the heartbeat gap exceeds max(`LIVE_SNAPSHOT_STALE_SECONDS`, 3 × polling interval), the old interval is closed at its last observation and the gap stays unknown. A shorter gap, such as a configuration reload, continues the same interval.
+
+**Aggregation.** Each PLC with a `machine_state` tag is one machine; the PLCs of a station are independent testers that each record their own production events, so their times are added (machine-seconds), not merged. Station, line and plant figures sum running, idle and elapsed machine time and then compute percentages, so utilization is weighted by monitored time, never an average of percentages. Intervals are split at reporting-hour boundaries in `PRODUCTION_REPORTING_TIMEZONE` using half-open hours (an idle period from 10:45 to 11:15 is 15 minutes in each hour), including across midnight. For every hour and for the day, running + idle + unknown = elapsed machine time.
+
+**Idle alerts.** When a machine stays idle for longer than its station's threshold (default `MACHINE_IDLE_ALERT_THRESHOLD_SECONDS`, 15 minutes), the Overview shows a dismissible warning, for example *Machine Idle Alert: Middle Testing has been idle for 15m.*, with plant, line, PLC, idle start, threshold, current state and time. When the machine runs again it shows *Machine Recovered: Middle Testing has resumed production.* Alerts are derived from the stored intervals and keyed by idle episode and threshold, so each episode alerts once, a dashboard refresh never repeats it, and a collector restart does not create a duplicate. If the PLC becomes unreachable during an idle episode, its idle duration stops growing and the current state is shown as unknown. Notifications appear while the Overview page is open (they use its 4-second refresh); they are in-page notifications, not browser notifications, and they follow the selected scope (all plants by default).
+
 ## Production dashboard
 
 The **Overview** page shows all plants by default. Filters (one row, above everything they scope):
@@ -406,6 +434,7 @@ Every view shows units produced, PASS, FAIL, PASS rate, average measured cycle t
 Charts (custom SVG, no extra dependency; each has a hover/keyboard readout and a table view):
 
 - **Hourly production:** PASS and FAIL columns per hour.
+- **Machine state:** running, idle and unknown machine-minutes per hour, with running time, idle time, utilization and unknown time cards under the production figures (see [Machine idle time and utilization](#machine-idle-time-and-utilization)).
 - **Monthly production:** daily grouped bars for total production, PASS and FAIL, with a month selector and monthly totals. It is the final panel on the Overview page.
 - **Cycle time:** measured hourly average; at station level against the configured ideal (dashed). Hours without measurements leave gaps.
 - **PASS / FAIL split:** overall share plus a split per plant, line, station or PLC.
@@ -427,6 +456,7 @@ All endpoints are `GET`, require an authenticated session (or HTTP Basic, as for
 | `/api/v1/dashboard/monthly-production/` | Daily production, PASS and FAIL counts for the selected `month=YYYY-MM` and current plant/line/station scope; every calendar day is returned, including zero-count days |
 | `/api/v1/dashboard/station-live/` | Active PLCs in scope with effective status (including `STALE`), last read times, last error and latest tag values |
 | `/api/v1/dashboard/recent-events/` | Latest events in scope and period; `limit` 1–100 (default 20); tag values at station scope |
+| `/api/v1/dashboard/machine-utilization/` | `status` (`available` / `not_configured`), configured stations and machines, running / idle / unknown / monitored / elapsed seconds with utilization and idle percentages for the period and for every hour (plus hourly production and average cycle time), and current idle alerts in scope |
 
 Ideal cycle time: `GET`/`PATCH /api/v1/config/stations/<id>/` (superuser, CSRF token required for session requests). `GET /api/v1/config/stations/?line_id=` and `POST /api/v1/config/stations/` also return and accept `ideal_cycle_time_seconds`.
 
@@ -437,6 +467,8 @@ cd backend
 python manage.py migrate
 python manage.py sync_station_tables --backfill
 ```
+
+Migration `0007` adds the machine-state tag role, the station `machine_state_config` field and the `MachineStateInterval` table; existing data and station tables are unchanged.
 
 `migrate` adds the new columns and models and back-fills hour buckets for existing `ProductionEvent` rows (their cycle time stays empty because it was never measured). `sync_station_tables --backfill` creates each station's table and copies the existing ledger events into it; it skips events that are already there, so it can be re-run.
 

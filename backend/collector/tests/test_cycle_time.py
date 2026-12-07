@@ -135,14 +135,18 @@ class RunnerCycleTimeTests(SimpleTestCase):
         self.assertIsNone(event.cycle_time_seconds)
 
     def test_plc_cycles_are_timed_independently(self):
+        # Polls stay within the stall limit (5 x 200 ms result polling); longer gaps
+        # discard the measurement, see test_large_poll_gap_discards_the_measurement.
         other = self.runner.adapters["PLC-2"]
         self.runner.poll_once()
         self.plc.set_value("Result_MW3112", 3)
         self.runner.poll_once()
-        self.clock.advance(2)
-        other.set_value("Result_MW3112", 3)
-        self.runner.poll_once()
-        self.clock.advance(3)
+        for second in range(5):
+            self.clock.advance(1)
+            if second == 1:
+                other.set_value("Result_MW3112", 3)
+            if second < 4:
+                self.runner.poll_once()
         self.plc.set_value("Result_MW3112", 1)
         other.set_value("Result_MW3112", 2)
         events = {event.plc_id: event for event in self.runner.poll_once()}

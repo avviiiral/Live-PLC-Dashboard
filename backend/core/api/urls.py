@@ -2,6 +2,7 @@ from django.urls import path
 
 from core.api.dashboard import (
     DashboardHierarchyView, DashboardSummaryView, DashboardHourlyView, DashboardMonthlyProductionView,
+    DashboardMachineUtilizationView,
     DashboardStationLiveView, DashboardRecentEventsView,
 )
 from core.api.views import (
@@ -28,6 +29,7 @@ urlpatterns = [
     path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
     path("dashboard/hourly/", DashboardHourlyView.as_view(), name="dashboard-hourly"),
     path("dashboard/monthly-production/", DashboardMonthlyProductionView.as_view(), name="dashboard-monthly-production"),
+    path("dashboard/machine-utilization/", DashboardMachineUtilizationView.as_view(), name="dashboard-machine-utilization"),
     path("dashboard/station-live/", DashboardStationLiveView.as_view(), name="dashboard-station-live"),
     path("dashboard/recent-events/", DashboardRecentEventsView.as_view(), name="dashboard-recent-events"),
 ]

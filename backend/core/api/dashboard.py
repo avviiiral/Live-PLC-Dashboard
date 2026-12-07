@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.services import analytics
+from core.services import machine_state
 from core.services import monthly_analytics as analytics_monthly
 
 DEFAULT_RECENT_EVENTS = 20
@@ -43,6 +44,13 @@ class DashboardHourlyView(DashboardAPIView):
         scope = analytics.resolve_scope(request.query_params)
         period = analytics.resolve_period(request.query_params, require_dates=True)
         return Response(analytics.hourly(scope, period))
+
+
+class DashboardMachineUtilizationView(DashboardAPIView):
+    def get(self, request):
+        scope = analytics.resolve_scope(request.query_params)
+        period = analytics.resolve_period(request.query_params, require_dates=True)
+        return Response(machine_state.machine_utilization(scope, period))
 
 
 class DashboardMonthlyProductionView(DashboardAPIView):

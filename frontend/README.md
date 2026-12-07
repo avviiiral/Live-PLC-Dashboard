@@ -48,6 +48,8 @@ The Overview page supports plant, production-line, and station scope, a producti
 
 The Monthly production panel is positioned at the bottom of the Overview page. Its month selector displays daily Production, PASS, and FAIL counts and monthly totals for the currently selected plant, line, or station scope. It is separate from the single-day filter used by the other Overview charts.
 
+Machine state: below the production figures, four cards show Machine Running Time, Machine Idle Time, Machine Utilization and Unknown / Unmonitored Time for the selected scope and date, and the *Machine state* chart shows running, idle and unknown machine-minutes for every hour. Without a configured machine-state signal they show "Machine state tag not configured" instead of zeros. Idle alerts and recovery notifications appear bottom-right as dismissible, non-blocking notifications fed by the same 4-second refresh; each idle episode is announced once, also across page reloads. The data comes from `GET /api/v1/dashboard/machine-utilization/`; if that request fails, the production figures still load.
+
 ## Backend dependency
 
 The frontend does not collect PLC data directly. PLC communication, event detection, persistence, and analytics are handled by the Django backend and collector. Start and configure those services by following the root [README](../README.md).

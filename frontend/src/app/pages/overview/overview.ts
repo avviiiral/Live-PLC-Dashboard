@@ -15,13 +15,15 @@ import { CycleTimeChart } from './charts/cycle-time-chart';
 import { DistributionChart } from './charts/distribution-chart';
 import { HourlyChart } from './charts/hourly-chart';
 import { HourlyFailureChart } from './charts/hourly-failure-chart';
+import { MachineStateChart } from './charts/machine-state-chart';
 import { MonthlyProductionChart } from './charts/monthly-production-chart';
 import {
   ALL_FILTERS, findLine, findPlant, findStation, sameFilters, sanitizeFilters, withLine, withPlant, withStation,
 } from './dashboard-state';
 import {
-  formatClock, formatCount, formatDay, formatPercent, formatSeconds, relativeAge,
+  formatClock, formatCount, formatDay, formatDuration, formatPercent, formatSeconds, relativeAge,
 } from './format';
+import { MachineAlerts } from './machine-alerts';
 
 export const POLL_INTERVAL_MS = 4000;
 export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
@@ -53,7 +55,10 @@ function pageVisible(): boolean {
   selector: 'app-overview',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart],
+  imports: [
+    RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
+    MachineStateChart, MachineAlerts,
+  ],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
 })
@@ -80,6 +85,7 @@ export class Overview {
   protected readonly count = formatCount;
   protected readonly percent = formatPercent;
   protected readonly seconds = formatSeconds;
+  protected readonly duration = formatDuration;
   protected readonly day = formatDay;
   protected readonly statusText = STATUS_TEXT;
   protected readonly pollSeconds = POLL_INTERVAL_MS / 1000;
@@ -145,6 +151,14 @@ export class Overview {
   readonly failureReasonTotal = computed(() => this.summary()?.failure_analysis.failed_test_occurrences ?? 0);
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
   readonly live = computed(() => this.snapshot()?.live ?? null);
+  readonly machine = computed(() => this.snapshot()?.machine ?? null);
+  /** Durations are only meaningful once something was actually observed; zero is not shown as a measurement. */
+  readonly machineMeasured = computed(() => (this.machine()?.summary.monitored_seconds ?? 0) > 0);
+  readonly machineNote = computed(() => {
+    const machine = this.machine();
+    if (machine?.status !== 'available') return machine?.message ?? 'Machine state tag not configured';
+    return this.machineMeasured() ? null : 'No machine-state readings in this period';
+  });
   readonly events = computed(() => this.snapshot()?.events.events ?? []);
   readonly isHistorical = computed(() => {
     const period = this.summary()?.period;

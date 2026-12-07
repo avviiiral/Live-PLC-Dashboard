@@ -1,11 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Type } from '@angular/core';
-import { bucket, summaryFor } from '../../../../testing/dashboard-fixtures';
+import { bucket, machineFor, summaryFor } from '../../../../testing/dashboard-fixtures';
 import { ComparisonChart } from './comparison-chart';
 import { CycleTimeChart } from './cycle-time-chart';
 import { DistributionChart } from './distribution-chart';
 import { HourlyChart } from './hourly-chart';
 import { HourlyFailureChart } from './hourly-failure-chart';
+import { MachineStateChart } from './machine-state-chart';
 
 function render<T>(component: Type<T>, inputs: Record<string, unknown>): ComponentFixture<T> {
   const fixture = TestBed.createComponent(component);
@@ -108,7 +109,7 @@ describe('CycleTimeChart', () => {
     expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
     const configuredOnly = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
     expect(configuredOnly.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
-    expect(text(configuredOnly)).toContain('Showing the backend-entered cycle time only.');
+    expect(text(configuredOnly)).toContain('No actual cycle-time samples in this period. Idle gaps, when present, are available in the table view.');
     expect(configuredOnly.nativeElement.querySelector('path.viz-line').getAttribute('d')).toBe('');
   });
 });
@@ -153,5 +154,35 @@ describe('ComparisonChart', () => {
     fixture.componentInstance.rowSelected.subscribe((id) => opened.push(id));
     (all(fixture, 'button.open')[1] as HTMLButtonElement).click();
     expect(opened).toEqual([1]);
+  });
+});
+
+describe('MachineStateChart', () => {
+  it('draws every reporting hour, including hours without activity', () => {
+    const fixture = render(MachineStateChart, { hours: machineFor('station').hourly });
+    expect(all(fixture, 'rect.viz-hit').length).toBe(24);
+    expect(all(fixture, 'path.seg.running').length).toBe(3);
+    expect(all(fixture, 'path.seg.idle').length).toBe(3);
+    expect(all(fixture, 'path.seg.unknown').length).toBe(13); // hours 0–12; future hours stay empty
+  });
+
+  it('shows unknown time separately in the tooltip and the table', () => {
+    const fixture = render(MachineStateChart, { hours: machineFor('station').hourly });
+    all(fixture, 'rect.viz-hit')[10].dispatchEvent(new Event('pointerenter'));
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('10:00–11:00');
+    expect(text(fixture)).toContain('45m running');
+    expect(text(fixture)).toContain('10m idle');
+    expect(text(fixture)).toContain('5m unknown');
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(text(fixture)).toContain('Unknown');
+    expect(text(fixture)).toContain('81.8%');
+  });
+
+  it('explains a missing machine-state tag instead of drawing zeros', () => {
+    const fixture = render(MachineStateChart, { hours: machineFor('station', 'not_configured').hourly, configured: false });
+    expect(text(fixture)).toContain('Machine state tag not configured');
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
   });
 });

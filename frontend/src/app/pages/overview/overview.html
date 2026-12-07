@@ -160,6 +160,31 @@
       </div>
     </section>
 
+    @if (machine(); as m) {
+      <section class="readout machine-readout" aria-label="Machine state figures">
+        <div class="figure">
+          <span class="label">Machine running time</span>
+          <span class="value">{{ machineMeasured() ? duration(m.summary.running_seconds) : '—' }}</span>
+          <span class="sub">{{ machineNote() ?? percent(m.summary.utilization_percent) + ' of monitored time' }}</span>
+        </div>
+        <div class="figure">
+          <span class="label">Machine idle time</span>
+          <span class="value">{{ machineMeasured() ? duration(m.summary.idle_seconds) : '—' }}</span>
+          <span class="sub">{{ machineNote() ?? percent(m.summary.idle_percent) + ' of monitored time' }}</span>
+        </div>
+        <div class="figure">
+          <span class="label">Machine utilization</span>
+          <span class="value">{{ percent(m.summary.utilization_percent) }}</span>
+          <span class="sub">{{ machineNote() ?? 'Running ÷ (running + idle) time' }}</span>
+        </div>
+        <div class="figure">
+          <span class="label">Unknown / unmonitored time</span>
+          <span class="value">{{ m.status === 'available' ? duration(m.summary.unknown_seconds) : '—' }}</span>
+          <span class="sub">{{ m.status === 'available' ? 'No reliable PLC signal; never counted as idle' : m.message }}</span>
+        </div>
+      </section>
+    }
+
     <div class="grid">
       <section class="panel span-8">
         <header><h2>Hourly production</h2><p>PASS and FAIL units per hour, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
@@ -172,6 +197,13 @@
         <header><h2>PASS / FAIL split</h2><p>{{ s.breakdown.items.length > 1 ? 'Overall, then by ' + breakdownNoun() : 'Share of units in this period' }}</p></header>
         <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
       </section>
+
+      @if (machine(); as m) {
+        <section class="panel span-12">
+          <header><h2>Machine state</h2><p>Running, idle and unknown machine time per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+          <app-machine-state-chart [hours]="m.hourly" [configured]="m.status === 'available'" [machines]="m.configuration.machines || 1" />
+        </section>
+      }
 
       <section class="panel span-4 failure-panel">
         <header><h2>Failure reason split</h2><p>{{ count(s.failure_analysis.failed_events) }} failed products · {{ count(s.failure_analysis.failed_test_occurrences) }} test failures · {{ day(s.period.date_from) }}</p></header>
@@ -371,3 +403,5 @@
 } @else {
   <section class="loading" role="status">Loading production data…</section>
 }
+
+<app-machine-alerts [alerts]="machine()?.alerts ?? []" [timeZone]="timezone()" />
