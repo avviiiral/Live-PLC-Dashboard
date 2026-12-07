@@ -130,14 +130,17 @@
       <div class="figure">
         <span class="label">Average cycle time</span>
         <span class="value">{{ seconds(s.production.avg_cycle_time_seconds) }}</span>
-        <span class="sub"
-              [attr.title]="'Average uses ' + count(s.production.cycle_time_samples) + ' valid measured durations from ' + count(s.production.total) + ' completed cycles.'">
+        <span class="sub" [attr.title]="'Average uses ' + count(s.production.cycle_time_samples) + ' valid measured durations from ' + count(s.production.total) + ' completed cycles.'">
           {{ count(s.production.cycle_time_samples) }} / {{ count(s.production.total) }} cycles measured
-          @if (s.scope.level === 'station') {
-            · {{ s.ideal.configured ? 'Ideal ' + seconds(s.ideal.ideal_cycle_time_seconds) : 'Ideal not configured' }}
-          }
         </span>
       </div>
+      @if (s.scope.level === 'station') {
+        <div class="figure">
+          <span class="label">Inputted cycle time (backend)</span>
+          <span class="value">{{ s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not set' }}</span>
+          <span class="sub">{{ cycleTimeComparison(s.production.avg_cycle_time_seconds, s.ideal.ideal_cycle_time_seconds) }}</span>
+        </div>
+      }
       @if (s.scope.level === 'station') {
         <div class="figure">
           <span class="label">Capacity at ideal</span>
@@ -228,7 +231,7 @@
         </header>
         @if (s.scope.level === 'station' && !s.ideal.configured) {
           <p class="inline-note">
-            No ideal cycle time is configured for this station, so there is nothing to compare against yet.
+            No inputted cycle time is configured for this station, so there is nothing to compare against yet.
             @if (auth.user()?.is_superuser) { <a routerLink="/configuration">Set it in PLC configuration</a>. }
           </p>
         }
@@ -241,7 +244,7 @@
           <dl class="facts">
             <div><dt>Station ID</dt><dd>{{ liveData.station?.code }}</dd></div>
             <div><dt>Polling interval</dt><dd>{{ count(liveData.station?.polling_interval_ms) }} ms</dd></div>
-            <div><dt>Ideal cycle time</dt><dd>{{ s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not configured' }}</dd></div>
+            <div><dt>Inputted cycle time</dt><dd>{{ s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not configured' }}</dd></div>
             <div><dt>Cycles measured</dt><dd>{{ count(s.production.cycle_time_samples) }} of {{ count(s.production.total) }}</dd></div>
             <div><dt>Fastest / slowest</dt><dd>{{ seconds(s.production.min_cycle_time_seconds) }} / {{ seconds(s.production.max_cycle_time_seconds) }}</dd></div>
             @if (liveData.station?.table_name) { <div class="wide"><dt>Database table</dt><dd><code>{{ liveData.station?.table_name }}</code></dd></div> }
