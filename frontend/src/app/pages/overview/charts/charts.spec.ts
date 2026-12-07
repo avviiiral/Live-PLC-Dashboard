@@ -96,7 +96,7 @@ describe('CycleTimeChart', () => {
     expect(path.match(/L/g)?.length).toBe(1);
     expect(fixture.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
     expect(text(fixture)).toContain('Configured 12.0 s');
-    expect(text(fixture)).toContain('Configured cycle time (backend)');
+    expect(text(fixture)).toContain('Inputted cycle time (backend)');
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(text(fixture)).toContain('5 / 5');
