@@ -214,8 +214,8 @@
 
 
       <section class="panel span-4">
-        <header><h2>PASS / FAIL split</h2><p>{{ s.breakdown.items.length > 1 ? 'Overall, then by ' + breakdownNoun() : 'Share of units in this period' }}</p></header>
-        <app-distribution-chart [production]="s.production" [items]="s.breakdown.items" [itemLabel]="breakdownLabel()" />
+        <header><h2>PASS / FAIL split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }})</p></header>
+        <app-distribution-chart [production]="currentHourProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
       </section>
 
       @if (machine()?.status === 'available') {
@@ -228,9 +228,9 @@
       }
 
       <section class="panel span-4 failure-panel">
-        <header><h2>Failure reason split</h2><p>{{ count(s.failure_analysis.failed_events) }} failed products · {{ count(s.failure_analysis.failed_test_occurrences) }} test failures · {{ day(s.period.date_from) }}</p></header>
-        @if (!s.failure_analysis.failed_events) {
-          <div class="viz-empty compact"><strong>No failed products</strong><span>Failure reasons appear when a product is recorded as NG.</span></div>
+        <header><h2>Failure reason split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} classified test failure(s)</p></header>
+        @if (!failureReasonTotal()) {
+          <div class="viz-empty compact"><strong>No classified failure reasons this hour</strong><span>Failure reasons appear here when an NG result with configured test tags is recorded.</span></div>
         } @else {
           <div class="failure-pie-layout">
             <div class="failure-pie" role="img"
@@ -262,9 +262,6 @@
             </div>
           }
           <p class="fine">Each failed test is counted once. One product may contribute an occurrence to multiple reasons.</p>
-          @if (s.failure_analysis.unclassified_failed_events) {
-            <p class="fine">{{ count(s.failure_analysis.unclassified_failed_events) }} failed product(s) have no configured NG test tag recorded.</p>
-          }
         }
       </section>
 
