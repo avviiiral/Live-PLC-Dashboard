@@ -165,9 +165,9 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
 
     # Seed the current episode at the exact first-notification due time.
     for station_id, last_result_at in latest_by_station.items():
+        # The dispatcher runs every few seconds; seed episode checkpoint exactly
+        # at the 2-minute deadline, not only after it has passed.
         if now - last_result_at <= live:
-            continue
-        if now - last_result_at <= first:
             continue
         StationStatusNotification.objects.get_or_create(
             station_id=station_id, last_result_at=last_result_at,
