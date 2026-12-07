@@ -91,6 +91,8 @@ export class Overview {
       ? [...measured].sort((a, b) => (b.elapsed_seconds ?? 0) - (a.elapsed_seconds ?? 0))[0]
       : null;
   });
+  readonly idleStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'idle').length ?? 0);
+  readonly liveStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'live').length ?? 0);
   readonly month = signal(new Date().toISOString().slice(0, 7));
 
   private readonly filters$ = new BehaviorSubject<DashboardFilters>(ALL_FILTERS);
