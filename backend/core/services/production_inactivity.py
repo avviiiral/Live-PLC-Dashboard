@@ -45,10 +45,9 @@ def production_inactivity_data(scope, now=None):
     for station in stations:
         line = station.production_line
         plant = line.plant
-        latest = latest_by_station.get(station.pk)
-        if latest is None:
-            # No baseline: do not invent an idle duration or alert.
-            status = {
+        last_result_at = latest_by_station.get(station.pk)
+        if last_result_at is None:
+            statuses.append({
                 "id": f"station:{station.pk}:no-data",
                 "station": {"id": station.pk, "name": station.name, "code": station.station_id},
                 "line": {"id": line.pk, "name": line.name, "code": line.line_id},
@@ -59,11 +58,9 @@ def production_inactivity_data(scope, now=None):
                 "status": "no_data",
                 "connection_status": _connection_status(station, now),
                 "next_notification_at": None,
-            }
-            statuses.append(status)
+            })
             continue
 
-        last_result_at = latest["last_result_at"]
         elapsed = max(0.0, (now - last_result_at).total_seconds())
         current_status = "live" if elapsed <= LIVE_THRESHOLD_SECONDS else "idle"
         item = {
@@ -77,15 +74,16 @@ def production_inactivity_data(scope, now=None):
             "status": current_status,
             "connection_status": _connection_status(station, now),
             "next_notification_at": (
-                (last_result_at + timedelta(seconds=FIRST_ALERT_SECONDS)).isoformat()
-                if elapsed < FIRST_ALERT_SECONDS else
-                (last_result_at + timedelta(seconds=(FIRST_ALERT_SECONDS +
-                    int((elapsed - FIRST_ALERT_SECONDS) // REPEAT_ALERT_SECONDS + 1) * REPEAT_ALERT_SECONDS))).isoformat()
-            ) if current_status == "idle" else None,
+                last_result_at + timedelta(seconds=FIRST_ALERT_SECONDS)
+            ).isoformat() if elapsed < FIRST_ALERT_SECONDS else (
+                last_result_at + timedelta(
+                    seconds=FIRST_ALERT_SECONDS +
+                    (int((elapsed - FIRST_ALERT_SECONDS) // REPEAT_ALERT_SECONDS) + 1) * REPEAT_ALERT_SECONDS
+                )
+            ).isoformat() if current_status == "idle" else None,
         }
         statuses.append(item)
-        if current_status == "idle" and elapsed >= FIRST_ALERT_SECONDS:
-            item["idle_duration_seconds"] = round(elapsed, 3)
+        if current_status == "idle" and elapsed > FIRST_ALERT_SECONDS:
             alerts.append(item)
 
     return {
