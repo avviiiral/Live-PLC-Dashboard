@@ -8,7 +8,7 @@ import {
 } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import {
-  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, MonthlyProduction, PlcStatus, StationStatusResponse,
+  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, HourlyBucket, LivePlc, MonthlyProduction, PlcStatus, ProductionFigures, StationStatusResponse,
 } from '../../services/dashboard.service';
 import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
@@ -144,9 +144,19 @@ export class Overview {
 
   readonly summary = computed(() => this.snapshot()?.summary ?? null);
   readonly activeFailureReasonCode = signal<string | null>(null);
-  readonly failureReasons = computed(() =>
-    this.summary()?.failure_analysis.reasons.filter((reason) => reason.count > 0) ?? []
+  readonly currentHourBucket = computed<HourlyBucket | null>(() =>
+    this.hourly()?.buckets.find((bucket) => bucket.is_current) ?? null
   );
+  readonly currentHourProduction = computed<ProductionFigures>(() => this.currentHourBucket() ?? ({
+    total: 0, pass: 0, fail: 0, pass_rate: null, avg_cycle_time_seconds: null, cycle_time_samples: 0,
+  }));
+  readonly failureReasons = computed<FailureReason[]>(() => {
+    const reasons = this.currentHourBucket()?.failure_reasons ?? [];
+    const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
+    return reasons.filter((reason) => reason.count > 0).map((reason) => ({
+      ...reason, percentage: total ? (reason.count * 100) / total : 0,
+    }));
+  });
   readonly topNotOkReason = computed(() => {
     const reasons = this.failureReasons();
     if (!reasons.length) return null;
@@ -155,7 +165,7 @@ export class Overview {
   readonly activeFailureReason = computed(() =>
     this.failureReasons().find((reason) => reason.code === this.activeFailureReasonCode()) ?? null
   );
-  readonly failureReasonTotal = computed(() => this.summary()?.failure_analysis.failed_test_occurrences ?? 0);
+  readonly failureReasonTotal = computed(() => this.failureReasons().reduce((sum, reason) => sum + reason.count, 0));
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
   readonly live = computed(() => this.snapshot()?.live ?? null);
   readonly machine = computed(() => this.snapshot()?.machine ?? null);
