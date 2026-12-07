@@ -178,8 +178,7 @@
       </div>
     </section>
 
-    @if (machine()?.status === 'available') {
-      @if (machine(); as m) {
+    @if (machine(); as m) {
       <section class="readout machine-readout" aria-label="Physical machine state figures">
         <div class="figure">
           <span class="label">Physical machine running time</span>
@@ -202,8 +201,6 @@
           <span class="sub">{{ m.status === 'available' ? 'No reliable PLC signal; never counted as idle' : m.message }}</span>
         </div>
       </section>
-      }
-    }
 
     <div class="grid">
       <section class="panel span-8">
@@ -218,13 +215,11 @@
         <app-distribution-chart [production]="currentHourProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
       </section>
 
-      @if (machine()?.status === 'available') {
-        @if (machine(); as m) {
+      @if (machine(); as m) {
         <section class="panel span-12">
           <header><h2>Physical machine state</h2><p>Requires a configured PLC machine-state signal · Running, idle and unknown machine time per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
-          <app-machine-state-chart [hours]="m.hourly" [configured]="true" [machines]="m.configuration.machines || 1" />
+          <app-machine-state-chart [hours]="m.hourly" [configured]="m.status === 'available'" [machines]="m.configuration.machines || 1" />
         </section>
-        }
       }
 
       <section class="panel span-4 failure-panel">
