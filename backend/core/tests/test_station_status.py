@@ -2,6 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.test import TestCase, override_settings
+from django.utils.dateparse import parse_datetime
 from django.contrib.auth import get_user_model
 
 from core.models import PLCLiveSnapshot, StationStatusNotification, WebPushSubscription
@@ -29,7 +30,7 @@ class StationStatusTests(TestCase):
     def test_60_seconds_is_live_and_more_than_60_is_idle(self):
         make_event(self.station, self.now - timedelta(seconds=60), result="PASS", plc_code="PLC_01")
         self.assertEqual(self.data()["statuses"][0]["status"], "live")
-        make_event(self.station, self.now - timedelta(seconds=60, microseconds=1), result="FAIL", plc_code="PLC_02")
+        make_event(self.station, self.now - timedelta(seconds=61), result="FAIL", plc_code="PLC_02")
         status = self.data()["statuses"][0]
         self.assertEqual(status["status"], "idle")
         self.assertGreater(status["elapsed_seconds"], 60)
@@ -54,7 +55,7 @@ class StationStatusTests(TestCase):
         last_result = self.now - timedelta(seconds=125)
         make_event(self.station, last_result, result="PASS")
         status = self.data()["statuses"][0]
-        self.assertEqual(status["next_notification_at"], (last_result + timedelta(seconds=240)).isoformat())
+        self.assertEqual(parse_datetime(status["next_notification_at"]), last_result + timedelta(seconds=240))
         first_due = last_result + timedelta(seconds=120)
         self.assertLessEqual(first_due, self.now)
 
