@@ -4,9 +4,11 @@ This status is intentionally distinct from physical machine-state telemetry:
 a station is considered LIVE while any PLC assigned to it has produced a
 PASS/FAIL event within the last minute.
 """
-from datetime import timedelta
-
 import json
+import logging
+from datetime import timedelta
+from django.conf import settings
+from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
@@ -142,11 +144,8 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
     one durable checkpoint row. When a newer result exists, the old episode
     is discarded and no further notification is sent for it.
     """
-    from django.conf import settings
-    from django.db import transaction
     from django.utils import timezone
-    from core.models import StationStatusNotification, WebPushSubscription, Station
-    import logging
+    from core.models import StationStatusNotification, WebPushSubscription, UserProfile
     logger = logging.getLogger(__name__)
     now = now or timezone.now()
     first = timedelta(seconds=settings.STATION_STATUS_FIRST_ALERT_SECONDS)
@@ -181,7 +180,7 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             checkpoint = (StationStatusNotification.objects.select_for_update()
                           .select_related("station__production_line__plant")
                           .filter(pk=checkpoint_id).first())
-            if checkpoint is None:
+            if checkpoint is None or checkpoint.next_due_at > now:
                 continue
             latest = ProductionEvent.objects.filter(
                 station_id=checkpoint.station_id,
@@ -193,21 +192,11 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             station = checkpoint.station
             # Recipient policy: Plant/Production Heads receive plant-wide
             # alerts; Line Heads and Maintenance receive alerts for assigned lines.
-            from core.models import UserProfile
-            from django.contrib.auth import get_user_model
-            User = get_user_model()
-            recipients = set(User.objects.filter(is_active=True, is_superuser=True).values_list("pk", flat=True))
-            for profile in UserProfile.objects.filter(user__is_active=True).select_related("role").prefetch_related("assigned_lines"):
-                code = profile.role.code
-                if code in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
-                    recipients.add(profile.user_id)
-                elif code in {"LINE_HEAD", "MAINTENANCE"} and profile.assigned_lines.filter(pk=station.production_line_id).exists():
-                    recipients.add(profile.user_id)
-            subscriptions = list(WebPushSubscription.objects.filter(user_id__in=recipients))
+            subscriptions = list(WebPushSubscription.objects.filter(user__is_active=True).select_related("user"))
             payload = {
                 "title": f"Station IDLE: {station.name}",
                 "body": f"{station.production_line.plant.name} / {station.production_line.name} · No production result for {int((now - latest).total_seconds())} seconds.",
-                "url": f"/overview?plant={station.production_line.plant_id}&line={station.production_line_id}&station={station.pk}",
+                "url": "/overview",
                 "station_id": station.pk, "status": "idle",
             }
             sent = 0
