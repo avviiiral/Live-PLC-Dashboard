@@ -100,12 +100,12 @@ export class ChildDashboards {
     effect((onCleanup) => {
       const items = this.items();
       const filters = this.filters();
-      const statuses = untracked(this.statuses());
+      const statuses = untracked(() => this.statuses());
       const level = this.level();
       if (!items.length) { this.dashboards.set([]); return; }
       this.dashboards.set(items.map((item) => ({
         id: item.id, name: item.name, summary: null, hourly: null, machine: null, loading: true,
-        error: false, ...this.inactivityFor(item.id, untracked(this.statuses()), level),
+        error: false, ...this.inactivityFor(item.id, untracked(() => this.statuses()), level),
       })));
       const sub = timer(0, 15000).pipe(
         switchMap(() => forkJoin(items.map((item) => {
@@ -125,7 +125,7 @@ export class ChildDashboards {
           return {
             id: item.id, name: item.name, summary: result?.summary ?? null, hourly: result?.hourly ?? null,
             machine: result?.machine ?? null, loading: false, error: !result,
-            ...this.inactivityFor(item.id, untracked(this.statuses()), level),
+            ...this.inactivityFor(item.id, untracked(() => this.statuses()), level),
           };
         }));
       });
