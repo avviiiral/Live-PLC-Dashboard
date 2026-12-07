@@ -134,3 +134,106 @@ def _connection_status(station, now):
 def production_inactivity_alerts(scope, now=None):
     """Compatibility helper returning stations currently past the first alert threshold."""
     return production_inactivity_data(scope, now=now)["alerts"]
+
+
+def dispatch_due_station_status_notifications(now=None, limit=200):
+    """Send due idle/repeat notifications and persist the next due time.
+
+    Safe across dispatcher restarts: each station/last-result timestamp has
+    one durable checkpoint row. When a newer result exists, the old episode
+    is discarded and no further notification is sent for it.
+    """
+    from django.conf import settings
+    from django.db import transaction
+    from django.utils import timezone
+    from core.models import StationStatusNotification, WebPushSubscription, Station
+    import json
+    import logging
+    logger = logging.getLogger(__name__)
+    now = now or timezone.now()
+    first = timedelta(seconds=settings.STATION_STATUS_FIRST_ALERT_SECONDS)
+    repeat = timedelta(seconds=settings.STATION_STATUS_REPEAT_SECONDS)
+    live = timedelta(seconds=settings.STATION_STATUS_LIVE_SECONDS)
+    delivered = 0
+
+    latest_rows = ProductionEvent.objects.filter(
+        station__is_active=True, station__production_line__is_active=True,
+        station__production_line__plant__is_active=True,
+        result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
+    ).values("station_id").annotate(last_result_at=Max("occurred_at"))
+    latest_by_station = {row["station_id"]: row["last_result_at"] for row in latest_rows}
+
+    # Seed the current episode at the exact first-notification due time.
+    for station_id, last_result_at in latest_by_station.items():
+        if now - last_result_at <= live:
+            continue
+        if now - last_result_at <= first:
+            continue
+        StationStatusNotification.objects.get_or_create(
+            station_id=station_id, last_result_at=last_result_at,
+            defaults={"next_due_at": last_result_at + first},
+        )
+
+    due_ids = list(StationStatusNotification.objects.filter(
+        next_due_at__lte=now, station__is_active=True,
+        station__production_line__is_active=True, station__production_line__plant__is_active=True,
+    ).order_by("next_due_at").values_list("pk", flat=True)[:limit])
+    for checkpoint_id in due_ids:
+        with transaction.atomic():
+            checkpoint = (StationStatusNotification.objects.select_for_update()
+                          .select_related("station__production_line__plant")
+                          .filter(pk=checkpoint_id).first())
+            if checkpoint is None:
+                continue
+            latest = ProductionEvent.objects.filter(
+                station_id=checkpoint.station_id,
+                result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
+            ).aggregate(last_result_at=Max("occurred_at"))["last_result_at"]
+            if latest is None or latest != checkpoint.last_result_at or now - latest <= live:
+                checkpoint.delete()
+                continue
+            subscriptions = list(WebPushSubscription.objects.filter(user__is_active=True))
+            station = checkpoint.station
+            payload = {
+                "title": f"Station IDLE: {station.name}",
+                "body": f"{station.production_line.plant.name} / {station.production_line.name} · No production result for {int((now - latest).total_seconds())} seconds.",
+                "url": f"/overview?plant={station.production_line.plant_id}&line={station.production_line_id}&station={station.pk}",
+                "station_id": station.pk, "status": "idle",
+            }
+            sent = 0
+            for subscription in subscriptions:
+                try:
+                    _send_web_push(subscription, payload)
+                    subscription.last_success_at = now
+                    subscription.last_error = ""
+                    subscription.save(update_fields=["last_success_at", "last_error", "updated_at"])
+                    sent += 1
+                except Exception as exc:
+                    message = str(exc)[:2000]
+                    subscription.last_error = message
+                    subscription.save(update_fields=["last_error", "updated_at"])
+                    if "410" in message or "404" in message:
+                        subscription.delete()
+                    logger.warning("Web Push failed for subscription %s: %s", subscription.pk, message)
+            checkpoint.notification_number += 1
+            checkpoint.last_sent_at = now
+            checkpoint.next_due_at = latest + first + repeat * checkpoint.notification_number
+            checkpoint.save(update_fields=["notification_number", "last_sent_at", "next_due_at", "updated_at"])
+            delivered += sent
+    return {"deliveries": delivered, "due_episodes": len(due_ids)}
+
+
+def _send_web_push(subscription, payload):
+    from django.conf import settings
+    from pywebpush import webpush
+    if not settings.WEB_PUSH_VAPID_PUBLIC_KEY or not settings.WEB_PUSH_VAPID_PRIVATE_KEY:
+        raise RuntimeError("Web Push VAPID keys are not configured.")
+    webpush(
+        subscription_info={
+            "endpoint": subscription.endpoint,
+            "keys": {"p256dh": subscription.p256dh, "auth": subscription.auth},
+        },
+        data=json.dumps(payload),
+        vapid_private_key=settings.WEB_PUSH_VAPID_PRIVATE_KEY,
+        vapid_claims={"sub": settings.WEB_PUSH_VAPID_CLAIMS_EMAIL},
+    )
