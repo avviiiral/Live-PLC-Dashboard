@@ -50,6 +50,20 @@ The Monthly production panel is positioned at the bottom of the Overview page. I
 
 Machine state: below the production figures, four cards show Machine Running Time, Machine Idle Time, Machine Utilization and Unknown / Unmonitored Time for the selected scope and date, and the *Machine state* chart shows running, idle and unknown machine-minutes for every hour. Without a configured machine-state signal they show "Machine state tag not configured" instead of zeros. Idle alerts and recovery notifications appear bottom-right as dismissible, non-blocking notifications fed by the same 4-second refresh; each idle episode is announced once, also across page reloads. The data comes from `GET /api/v1/dashboard/machine-utilization/`; if that request fails, the production figures still load.
 
+### Station status and browser push notifications
+
+The Overview also shows each station's production-activity status across its active PLCs:
+
+- **LIVE:** latest PASS/FAIL event is no more than 60 seconds old.
+- **IDLE:** latest PASS/FAIL event is more than 60 seconds old.
+- **NO DATA:** no PASS/FAIL event has been recorded for the station.
+
+This status is based on production results, not a physical machine-state signal. PLC communication health is displayed separately. A station can become IDLE if its PLC or collector stops delivering results; use the connection status to help distinguish communication loss from an actual production stop.
+
+The **Enable push notifications** control registers the signed-in user's browser subscription with Django. The browser must support notifications, Service Workers and Push API; notification permission must be granted; and the frontend must be served from localhost or HTTPS. The backend must have VAPID keys configured and its `send_station_status_push` management command running in a separate process. The first push is due after two minutes without a production result and repeats every two minutes during the same idle episode; a new PASS/FAIL event resets that episode.
+
+For VAPID generation, backend migration, dispatcher startup, and browser troubleshooting, follow the root [README — Station status and browser push notifications](../README.md#station-status-and-browser-push-notifications).
+
 ## Backend dependency
 
 The frontend does not collect PLC data directly. PLC communication, event detection, persistence, and analytics are handled by the Django backend and collector. Start and configure those services by following the root [README](../README.md).
