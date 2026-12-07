@@ -38,6 +38,27 @@ class StationRunnerTests(SimpleTestCase):
     def tearDown(self):
         self.runner.disconnect_all()
 
+    def test_only_reads_measurements_after_a_completed_result(self):
+        adapter = self.runner.adapters["PLC-1"]
+        calls = []
+        original = adapter.read_measurements
+        adapter.read_measurements = lambda trigger: (calls.append(trigger) or original(trigger))
+
+        self.runner.poll_once()  # Initial idle observation.
+        adapter.set_value("Result_MW3112", 3)
+        self.runner.poll_once()  # Processing is not a completed event.
+        self.assertEqual(calls, [])
+
+        adapter.set_value("Coil_Short_MW3008", 2)
+        adapter.set_value("Result_MW3112", 2)
+        events = self.runner.poll_once()
+        self.assertEqual(calls, ["Result_MW3112"])
+        self.assertEqual(events[0].tag_values["Coil_Short_MW3008"], 2)
+
+    def test_result_polling_and_idle_threshold_defaults(self):
+        self.assertEqual(self.runner.result_polling_interval_ms, 200)
+        self.assertEqual(self.runner.idle_threshold_seconds, 60)
+
     def test_first_poll_arms_both_plcs_at_zero(self):
         self.assertEqual(self.runner.poll_once(), [])
         self.assertEqual(self.runner.detectors["PLC-1"].state, "waiting_processing")
