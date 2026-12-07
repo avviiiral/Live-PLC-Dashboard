@@ -134,18 +134,18 @@
           {{ count(s.production.cycle_time_samples) }} / {{ count(s.production.total) }} cycles measured
         </span>
       </div>
-      @if (s.scope.level === 'station') {
+      @if (s.scope.level === 'station' || s.stations.length === 1) {
         <div class="figure">
-          <span class="label">Inputted cycle time (backend)</span>
-          <span class="value">{{ s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not set' }}</span>
-          <span class="sub">{{ cycleTimeComparison(s.production.avg_cycle_time_seconds, s.ideal.ideal_cycle_time_seconds) }}</span>
+          <span class="label">Inputted cycle time (PLC Configuration)</span>
+          <span class="value">{{ s.scope.level === 'station' ? (s.ideal.configured ? seconds(s.ideal.ideal_cycle_time_seconds) : 'Not set') : (s.stations[0].ideal_cycle_time_seconds !== null ? seconds(s.stations[0].ideal_cycle_time_seconds) : 'Not set') }}</span>
+          <span class="sub">{{ cycleTimeComparison(s.production.avg_cycle_time_seconds, s.scope.level === 'station' ? s.ideal.ideal_cycle_time_seconds : s.stations[0].ideal_cycle_time_seconds) }}</span>
         </div>
       }
-      @if (s.scope.level === 'station') {
+      @if (s.scope.level === 'station' || s.stations.length === 1) {
         <div class="figure">
           <span class="label">Capacity at inputted cycle time</span>
-          <span class="value">{{ s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—' }}</span>
-          <span class="sub">{{ s.ideal.configured ? 'Based on the backend-entered station cycle time' : 'Set an inputted cycle time' }}</span>
+          <span class="value">{{ s.scope.level === 'station' ? (s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—') : (s.stations[0].capacity?.per_hour !== null && s.stations[0].capacity?.per_hour !== undefined ? count(s.stations[0].capacity!.per_hour) + '/h' : '—') }}</span>
+          <span class="sub">Target calculated from the PLC Configuration cycle time</span>
         </div>
       }
       <div class="figure">
@@ -222,8 +222,8 @@
         <header>
           <h2>Cycle time</h2>
           <p>
-            @if (s.scope.level === 'station') {
-              Actual average per hour against the inputted cycle time saved in the backend
+            @if (s.scope.level === 'station' || s.stations.length === 1) {
+              Actual average per hour against the cycle time entered in PLC Configuration
             } @else {
               Average across {{ count(s.hierarchy.stations) }} stations; inputted cycle times differ per station, so compare them below
             }
@@ -234,8 +234,14 @@
             No inputted cycle time is configured for this station, so there is nothing to compare against yet.
             @if (auth.user()?.is_superuser) { <a routerLink="/configuration">Set it in PLC configuration</a>. }
           </p>
+        } @else if (s.scope.level !== 'station' && s.stations.length === 1 && s.stations[0].ideal_cycle_time_seconds === null) {
+          <p class="inline-note">
+            No inputted cycle time is configured for this station.
+            @if (auth.user()?.is_superuser) { <a routerLink="/configuration">Set it in PLC configuration</a>. }
+          </p>
         }
-        <app-cycle-time-chart [buckets]="hourly()?.buckets ?? []" [ideal]="s.scope.level === 'station' ? s.ideal.ideal_cycle_time_seconds : null" />
+        <app-cycle-time-chart [buckets]="hourly()?.buckets ?? []"
+          [ideal]="s.scope.level === 'station' ? s.ideal.ideal_cycle_time_seconds : (s.stations.length === 1 ? s.stations[0].ideal_cycle_time_seconds : null)" />
       </section>
 
       @if (s.scope.level === 'station' && live(); as liveData) {
