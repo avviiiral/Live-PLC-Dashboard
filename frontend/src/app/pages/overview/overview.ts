@@ -320,6 +320,18 @@ export class Overview {
     this.activeFailureReasonCode.set(selected?.code ?? null);
   }
 
+  /** Compare the measured station average with its backend-entered cycle time. */
+  cycleTimeComparison(actual: number | null, inputted: number | null): string {
+    if (actual === null || actual === undefined) return 'No measured average yet';
+    if (inputted === null || inputted === undefined || inputted <= 0) return 'No valid backend cycle time entered';
+    const difference = actual - inputted;
+    if (Math.abs(difference) < 0.005) return 'Actual average matches the inputted cycle time';
+    const direction = difference > 0 ? 'slower' : 'faster';
+    const sign = difference > 0 ? '+' : '−';
+    const percentage = (Math.abs(difference) / inputted * 100).toFixed(1);
+    return `Actual is ${Math.abs(difference).toFixed(2)} s ${direction} (${sign}${percentage}% vs input)`;
+  }
+
   clock(iso: string | null | undefined, withSeconds = true): string {
     return formatClock(iso, this.timezone(), withSeconds);
   }
