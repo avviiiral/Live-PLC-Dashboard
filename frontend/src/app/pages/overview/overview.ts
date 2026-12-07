@@ -26,7 +26,6 @@ import {
 import { MachineAlerts } from './machine-alerts';
 import { ProductionInactivityAlerts } from './production-inactivity-alerts';
 import { ProductionInactivityStatusComponent } from './production-inactivity-status';
-import { ChildDashboards } from './child-dashboards';
 
 export const POLL_INTERVAL_MS = 4000;
 export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
@@ -60,7 +59,7 @@ function pageVisible(): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
-    MachineStateChart, MachineAlerts, ProductionInactivityAlerts, ProductionInactivityStatusComponent, ChildDashboards,
+    MachineStateChart, MachineAlerts, ProductionInactivityAlerts, ProductionInactivityStatusComponent,
   ],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
