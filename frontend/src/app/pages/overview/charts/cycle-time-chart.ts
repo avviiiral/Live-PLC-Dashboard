@@ -26,17 +26,17 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
     @if (!points().length && ideal() === null) {
       <div class="viz-empty" role="status">
         <strong>No actual cycle-time samples in this period</strong>
-        <span>PLC-measured processing durations or same-PLC intervals between completed results appear here when available. Gaps over one hour are excluded.</span>
+        <span>PLC-measured processing durations or short same-PLC intervals appear here when available. Gaps exceeding the 60-second idle threshold are reported separately.</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Average cycle time</th><th scope="col">Samples / total</th><th scope="col">Inputted cycle time (backend)</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">Average cycle time</th><th scope="col">Samples / total</th><th scope="col">Inputted cycle time (backend)</th><th scope="col">Idle time</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.cycle_time_samples">
                 <th scope="row">{{ bucket.label }}</th><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td>
-                <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td>
+                <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td><td>{{ seconds(bucket.idle_time_seconds) }}</td>
               </tr>
             }
           </tbody>
@@ -88,6 +88,9 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
             }
             @if (ideal() !== null) {
               <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>inputted cycle time</span></div>
+            }
+            @if (bucket.idle_gap_count) {
+              <div class="viz-tooltip-row"><strong>{{ seconds(bucket.idle_time_seconds) }}</strong><span>excess idle time ({{ bucket.idle_gap_count }} gap{{ bucket.idle_gap_count === 1 ? '' : 's' }})</span></div>
             }
           </div>
         }
@@ -172,7 +175,7 @@ export class CycleTimeChart {
   protected readonly ariaLabel = computed(() => {
     const ideal = this.ideal();
     return `Average cycle time per hour${ideal !== null ? `, inputted cycle time ${formatSeconds(ideal)}` : ''}. `
-      + 'Cycle time uses measured PLC durations or same-PLC event intervals up to one hour. Use arrow keys to read each hour, or switch to the table view.';
+      + 'Cycle time uses measured PLC durations or same-PLC event intervals up to the 60-second idle threshold. Longer gaps are shown as idle time. Use arrow keys to read each hour, or switch to the table view.';
   });
 
   constructor() {
