@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { MonthlyDay } from '../../../services/dashboard.service';
 import { formatCount } from '../format';
 @Component({
@@ -13,7 +13,7 @@ import { formatCount } from '../format';
       <div class="viz-table-wrap"><table class="viz-table"><thead><tr><th>Date</th><th>Production</th><th>PASS</th><th>FAIL</th></tr></thead><tbody>
         @for (d of days(); track d.date) { <tr><th>{{ d.date }}</th><td>{{ count(d.total) }}</td><td>{{ count(d.pass) }}</td><td>{{ count(d.fail) }}</td></tr> }
       </tbody></table></div>
-    } @else if (!days().some(d => d.total > 0)) { <div class="viz-empty"><strong>No production in this month</strong><span>Completed PASS and FAIL events will appear here.</span></div> } @else {
+    } @else if (!hasProduction()) { <div class="viz-empty"><strong>No production in this month</strong><span>Completed PASS and FAIL events will appear here.</span></div> } @else {
       <div class="chart-scroll"><div class="chart" [style.gridTemplateColumns]="'repeat(' + days().length + ', minmax(22px, 1fr))">
         @for (d of days(); track d.date) {
           <div class="day-column" [title]="d.date + ' | Production: ' + d.total + ' | PASS: ' + d.pass + ' | FAIL: ' + d.fail">
@@ -31,6 +31,7 @@ import { formatCount } from '../format';
 export class MonthlyProductionChart {
   readonly days = input.required<MonthlyDay[]>();
   table = false;
+  protected readonly hasProduction = computed(() => this.days().some(day => day.total > 0));
   protected readonly count = formatCount;
   protected height(value: number): number {
     const max = Math.max(1, ...this.days().map(d => d.total));
