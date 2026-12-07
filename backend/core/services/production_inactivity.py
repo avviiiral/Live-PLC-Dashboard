@@ -7,6 +7,7 @@ PASS/FAIL event within the last minute.
 import json
 import logging
 from datetime import timedelta
+
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Max
