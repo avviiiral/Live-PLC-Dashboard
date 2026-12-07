@@ -98,9 +98,11 @@ export class ChildDashboards {
 
   constructor() {
     effect((onCleanup) => {
-      const items = this.items();
+      // Parent overview refreshes its snapshot every 4 seconds and supplies a new
+      // breakdown array each time. Read that array untracked so child dashboards
+      // do not tear down and restart their polling on every parent refresh.
+      const items = untracked(() => this.items());
       const filters = this.filters();
-      const statuses = untracked(() => this.statuses());
       const level = this.level();
       if (!items.length) { this.dashboards.set([]); return; }
       this.dashboards.set(items.map((item) => ({
