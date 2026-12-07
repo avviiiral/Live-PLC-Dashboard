@@ -143,9 +143,9 @@
       }
       @if (s.scope.level === 'station') {
         <div class="figure">
-          <span class="label">Capacity at ideal</span>
+          <span class="label">Capacity at inputted cycle time</span>
           <span class="value">{{ s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—' }}</span>
-          <span class="sub">{{ s.ideal.configured ? 'Based on station ideal cycle time' : 'Set an ideal cycle time' }}</span>
+          <span class="sub">{{ s.ideal.configured ? 'Based on the backend-entered station cycle time' : 'Set an inputted cycle time' }}</span>
         </div>
       }
       <div class="figure">
@@ -223,9 +223,9 @@
           <h2>Cycle time</h2>
           <p>
             @if (s.scope.level === 'station') {
-              Actual average per hour against the configured backend cycle time
+              Actual average per hour against the inputted cycle time saved in the backend
             } @else {
-              Average across {{ count(s.hierarchy.stations) }} stations; ideals differ per station, so compare them below
+              Average across {{ count(s.hierarchy.stations) }} stations; inputted cycle times differ per station, so compare them below
             }
           </p>
         </header>
@@ -305,7 +305,7 @@
         <app-comparison-chart [rows]="comparisonRows()" [itemLabel]="s.scope.level === 'station' ? 'PLC' : 'Station'"
           [showIdeal]="s.scope.level !== 'station'" (rowSelected)="openStation($event)" />
         @if (s.scope.level !== 'station' && s.ideal.stations_missing_ideal) {
-          <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no ideal cycle time configured.</p>
+          <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no inputted cycle time configured.</p>
         }
       </section>
 
