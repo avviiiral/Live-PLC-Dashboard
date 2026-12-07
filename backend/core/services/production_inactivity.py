@@ -77,7 +77,7 @@ def production_inactivity_data(scope, now=None):
             "station": {"id": station.pk, "name": station.name, "code": station.station_id},
             "line": {"id": line.pk, "name": line.name, "code": line.line_id},
             "plant": {"id": plant.pk, "name": plant.name, "code": plant.plant_id},
-            "last_result": None,
+            "last_result": latest_results.get(station.pk),
             "last_result_at": last_result_at.isoformat(),
             "elapsed_seconds": round(elapsed, 3),
             "status": current_status,
