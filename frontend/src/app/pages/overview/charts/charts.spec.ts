@@ -108,7 +108,7 @@ describe('CycleTimeChart', () => {
     expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
     const configuredOnly = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
     expect(configuredOnly.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
-    expect(text(configuredOnly)).toContain('Showing the configured backend value only.');
+    expect(text(configuredOnly)).toContain('Showing the backend-entered cycle time only.');
     expect(configuredOnly.nativeElement.querySelector('path.viz-line').getAttribute('d')).toBe('');
   });
 });
