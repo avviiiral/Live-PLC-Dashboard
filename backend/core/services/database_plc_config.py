@@ -38,7 +38,9 @@ def load_database_plc_config():
             })
         if not active_plcs:
             continue
-        detection = station.event_detection_config or {}
+        detection = dict(station.event_detection_config or {})
+        detection.setdefault("result_polling_interval_ms", 200)
+        detection.setdefault("idle_threshold_seconds", 60)
         required = {"trigger_tag", "active_values", "rearm_value", "result_mapping"}
         if not required.issubset(detection):
             raise DatabasePLCConfigError(
