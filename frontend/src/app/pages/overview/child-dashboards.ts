@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, forkJoin, of, switchMap, timer } from 'rxjs';
 import { DashboardFilters, DashboardService, BreakdownItem, Summary, Hourly, MachineUtilization, ProductionInactivityStatus } from '../../services/dashboard.service';
@@ -29,7 +29,7 @@ interface ChildDashboard {
     <section class="child-overviews" aria-label="Detailed child dashboards">
       <header class="section-heading">
         <div><h2>{{ heading() }}</h2><p>Each section is calculated from that plant, line or station's own production events and configuration</p></div>
-        <span>Auto-refresh · 4 seconds</span>
+        <span>Auto-refresh · 15 seconds</span>
       </header>
       @for (item of dashboards(); track item.id) {
         <article class="child-card">
@@ -100,14 +100,14 @@ export class ChildDashboards {
     effect((onCleanup) => {
       const items = this.items();
       const filters = this.filters();
-      const statuses = this.statuses();
+      const statuses = untracked(this.statuses());
       const level = this.level();
       if (!items.length) { this.dashboards.set([]); return; }
       this.dashboards.set(items.map((item) => ({
         id: item.id, name: item.name, summary: null, hourly: null, machine: null, loading: true,
-        error: false, ...this.inactivityFor(item.id, statuses, level),
+        error: false, ...this.inactivityFor(item.id, untracked(this.statuses()), level),
       })));
-      const sub = timer(0, 4000).pipe(
+      const sub = timer(0, 15000).pipe(
         switchMap(() => forkJoin(items.map((item) => {
           const childFilters: DashboardFilters = level === 'plant'
             ? { plantId: item.id, lineId: null, stationId: null, date: filters.date }
@@ -125,7 +125,7 @@ export class ChildDashboards {
           return {
             id: item.id, name: item.name, summary: result?.summary ?? null, hourly: result?.hourly ?? null,
             machine: result?.machine ?? null, loading: false, error: !result,
-            ...this.inactivityFor(item.id, statuses, level),
+            ...this.inactivityFor(item.id, untracked(this.statuses()), level),
           };
         }));
       });
