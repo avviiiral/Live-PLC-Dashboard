@@ -320,9 +320,17 @@ export interface ProductionInactivityAlert {
   status: 'active';
 }
 
-export type ProductionInactivityStatus = Omit<ProductionInactivityAlert, 'status'> & {
-  status: 'normal' | 'active';
-};
+export interface ProductionInactivityStatus {
+  id: string;
+  station: { id: number; name: string; code: string };
+  line: { id: number; name: string; code: string };
+  plant: { id: number; name: string; code: string };
+  last_result: 'PASS' | 'FAIL' | null;
+  last_result_at: string | null;
+  elapsed_seconds: number | null;
+  threshold_seconds: number | null;
+  status: 'normal' | 'active' | 'no_data';
+}
 
 export interface ProductionInactivityResponse {
   scope: {
