@@ -35,9 +35,6 @@ interface FailureBar {
         @for (reason of reasons(); track reason.code; let i = $index) {
           <span><i class="reason-swatch" [style.background]="color(i)"></i>{{ reason.name }}</span>
         }
-        @if (hasUnclassified()) {
-          <span><i class="reason-swatch unclassified"></i>Unclassified</span>
-        }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
         {{ showTable() ? 'Chart view' : 'Table view' }}
@@ -53,7 +50,6 @@ interface FailureBar {
         <table class="viz-table">
           <thead><tr><th scope="col">Hour</th><th scope="col">Failed products</th>
             @for (reason of reasons(); track reason.code) { <th scope="col">{{ reason.name }}</th> }
-            @if (hasUnclassified()) { <th scope="col">Unclassified</th> }
           </tr></thead>
           <tbody>
             @for (bar of bars(); track bar.bucket.hour_start) {
@@ -62,7 +58,6 @@ interface FailureBar {
                 @for (reason of reasons(); track reason.code) {
                   <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code)) }}</td>
                 }
-                @if (hasUnclassified()) { <td>{{ count(bar.bucket.unclassified_failures) }}</td> }
               </tr>
             }
           </tbody>
@@ -108,7 +103,6 @@ interface FailureBar {
   styles: [`
     :host { display:block; min-width:0; }
     .reason-swatch { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; }
-    .reason-swatch.unclassified { background:#87919b; }
     .now-band { fill:#f2f5ef; }
     .dim { opacity:.28; }
     path[tabindex="0"] { cursor:pointer; outline:none; }
@@ -135,13 +129,12 @@ export class HourlyFailureChart {
     }
     return [...seen.values()];
   });
-  protected readonly hasUnclassified = computed(() => this.buckets().some((bucket) => bucket.unclassified_failures > 0));
   protected readonly hasFailures = computed(() => this.buckets().some((bucket) => bucket.fail > 0));
   protected readonly plotHeight = computed(() => CHART_HEIGHT - MARGIN.top - MARGIN.bottom);
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
   protected readonly band = computed(() => Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / Math.max(1, this.buckets().length)));
   protected readonly maximum = computed(() => Math.max(1, ...this.buckets().map((bucket) =>
-    (bucket.failure_reasons ?? []).reduce((sum, reason) => sum + reason.count, 0) + bucket.unclassified_failures)));
+    (bucket.failure_reasons ?? []).reduce((sum, reason) => sum + reason.count, 0))));
   private readonly tickValues = computed(() => niceTicks(this.maximum(), 4, true));
   protected readonly ticks = computed(() => this.tickValues().map((value) => ({
     value, label: formatTick(value), y: this.y(value),
@@ -157,9 +150,6 @@ export class HourlyFailureChart {
         code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code),
         color: this.color(reasonIndex),
       })).filter((reason) => reason.count > 0);
-      if (bucket.unclassified_failures > 0) values.push({
-        code: 'unclassified', name: 'Unclassified', count: bucket.unclassified_failures, color: '#87919b',
-      });
       let accumulated = 0;
       const segments = values.map((value, segmentIndex) => {
         const bottom = this.y(accumulated);
