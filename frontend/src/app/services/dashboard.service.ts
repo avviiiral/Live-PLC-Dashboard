@@ -320,10 +320,15 @@ export interface ProductionInactivityAlert {
   status: 'active';
 }
 
+export interface ProductionInactivityStatus extends ProductionInactivityAlert {
+  status: 'normal' | 'active';
+}
+
 export interface ProductionInactivityResponse {
   scope: {
     level: 'all' | 'plant' | 'line' | 'station';
   };
+  statuses: ProductionInactivityStatus[];
   alerts: ProductionInactivityAlert[];
   generated_at: string;
 }
