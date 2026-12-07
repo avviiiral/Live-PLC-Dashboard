@@ -218,6 +218,16 @@ def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
     for plc_id, station_id, occurred_at, measured_seconds, hour_start in events.iterator(chunk_size=1000):
         plc_key = (station_id, plc_id)
         previous = previous_by_plc.get(plc_key)
+        # Production-day boundaries reset interval inference. An event just
+        # before midnight must not make the first event of the next shift/day
+        # look like one enormous idle gap or cycle-time sample.
+        reporting_tz = reporting_timezone()
+        if (
+            previous is not None
+            and previous.astimezone(reporting_tz).date()
+            != occurred_at.astimezone(reporting_tz).date()
+        ):
+            previous = None
         sample = None
         idle_seconds = 0.0
         interval = (occurred_at - previous).total_seconds() if previous is not None else None
