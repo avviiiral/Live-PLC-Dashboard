@@ -266,19 +266,9 @@ class StationConfigurationDetailView(SuperuserAPIView):
             return Response({"detail": f"Unsupported field(s): {', '.join(sorted(unknown))}."}, status=400)
         if not editable & set(request.data):
             return Response(
-<<<<<<< HEAD
-    {
-        "detail": (
-            "At least one editable station configuration field is required."
-        )
-    },
-    status=400,
-)
-=======
                 {"detail": "At least one editable station configuration field is required."},
                 status=400,
             )
->>>>>>> c71dfcbe767f90bc6e7505abf4f7d9e6f21fa869
         updates = {}
         if "ideal_cycle_time_seconds" in request.data:
             ideal, error = parse_ideal_cycle_time(request.data["ideal_cycle_time_seconds"])
