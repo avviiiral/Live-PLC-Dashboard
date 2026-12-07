@@ -48,6 +48,10 @@ export class ConfigurationPage implements OnInit {
   readonly stateMessage = signal('');
   readonly stateError = signal('');
   readonly savingState = signal(false);
+  readonly inactivityMessage = signal('');
+  readonly inactivityError = signal('');
+  readonly savingInactivity = signal(false);
+  inactivityThresholdDraft = '';
   draftName = '';
   idealDraft = '';
   runningDraft = '';
@@ -175,6 +179,10 @@ export class ConfigurationPage implements OnInit {
       this.stationDetail.set(detail);
       this.idealDraft = detail.ideal_cycle_time_seconds === null ? '' : String(detail.ideal_cycle_time_seconds);
       this.showMachineState(detail.machine_state_config ?? null);
+      this.inactivityThresholdDraft =
+        detail.no_result_alert_threshold_seconds === null
+          ? ''
+          : String(detail.no_result_alert_threshold_seconds);
     } catch (error: any) {
       this.stationDetail.set(null);
       this.errors.set([{
@@ -184,6 +192,59 @@ export class ConfigurationPage implements OnInit {
     }
   }
 
+  async saveInactivityThreshold() {
+    const stationId = this.selectedStation();
+
+    if (!stationId) return;
+
+    const raw = String(
+        this.inactivityThresholdDraft ?? ''
+    ).trim();
+
+    const seconds = raw === '' ? null : Number(raw);
+
+    if (
+        seconds !== null &&
+        (!Number.isInteger(seconds) || seconds < 1)
+    ) {
+        this.inactivityError.set(
+            'Enter a positive whole number of seconds or leave empty to disable monitoring.'
+        );
+        return;
+    }
+
+    this.savingInactivity.set(true);
+    this.inactivityError.set('');
+    this.inactivityMessage.set('');
+
+    try {
+        const detail = await this.api.updateInactivityThreshold(
+            stationId,
+            seconds
+        );
+
+        this.stationDetail.set(detail);
+
+        this.inactivityThresholdDraft =
+            detail.no_result_alert_threshold_seconds === null
+                ? ''
+                : String(detail.no_result_alert_threshold_seconds);
+
+        this.inactivityMessage.set(
+            seconds === null
+                ? 'Production inactivity monitoring disabled.'
+                : 'Production inactivity threshold saved.'
+        );
+
+    } catch (error: any) {
+        this.inactivityError.set(
+            error?.error?.detail ??
+            'Could not save the production inactivity threshold.'
+        );
+    } finally {
+        this.savingInactivity.set(false);
+    }
+}
   async saveIdealCycleTime() {
     const stationId = this.selectedStation();
     if (!stationId) return;

@@ -4,6 +4,7 @@ Every endpoint requires an authenticated session (or HTTP Basic credentials,
 following the project's REST framework defaults). PLC IP addresses and tag
 memory addresses are returned only to superusers.
 """
+from django.utils import timezone
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -11,6 +12,7 @@ from rest_framework.views import APIView
 from core.services import analytics
 from core.services import machine_state
 from core.services import monthly_analytics as analytics_monthly
+from core.services import production_inactivity
 
 DEFAULT_RECENT_EVENTS = 20
 MAX_RECENT_EVENTS = 100
@@ -78,3 +80,25 @@ class DashboardRecentEventsView(DashboardAPIView):
         return Response(analytics.recent_events(
             scope, period, limit, include_tag_values=scope.station is not None,
         ))
+
+class DashboardProductionInactivityView(DashboardAPIView):
+
+    def get(self, request):
+        scope = analytics.resolve_scope(request.query_params)
+
+        alerts = production_inactivity.production_inactivity_alerts(
+            scope
+        )
+
+        return Response({
+            "scope": {
+                "level": (
+                    "station" if scope.station else
+                    "line" if scope.line else
+                    "plant" if scope.plant else
+                    "all"
+                )
+            },
+            "alerts": alerts,
+            "generated_at": timezone.now().isoformat(),
+        })
