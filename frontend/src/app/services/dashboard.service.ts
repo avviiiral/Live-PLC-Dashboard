@@ -168,6 +168,9 @@ export interface DashboardFilters {
   date: string | null;
 }
 
+export interface MonthlyDay { date: string; day: number; total: number; pass: number; fail: number; }
+export interface MonthlyProduction { scope: ScopeInfo; month: string; timezone: string; totals: { total: number; pass: number; fail: number }; days: MonthlyDay[]; }
+
 export interface DashboardSnapshot {
   summary: Summary;
   hourly: Hourly;
@@ -191,6 +194,11 @@ export function filterParams(filters: DashboardFilters): HttpParams {
 @Injectable({ providedIn: 'root' })
 export class DashboardService {
   private readonly http = inject(HttpClient);
+
+  monthlyProduction(filters: DashboardFilters, month: string): Observable<MonthlyProduction> {
+    const params = filterParams({ ...filters, date: null }).set('month', month);
+    return this.http.get<MonthlyProduction>(`${apiBase()}/dashboard/monthly-production/`, { params, withCredentials: true });
+  }
 
   hierarchy(): Observable<Hierarchy> {
     return this.http.get<Hierarchy>(`${apiBase()}/dashboard/hierarchy/`, { withCredentials: true });
