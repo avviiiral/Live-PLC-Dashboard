@@ -24,8 +24,8 @@ import {
   formatClock, formatCount, formatDay, formatDuration, formatPercent, formatSeconds, relativeAge,
 } from './format';
 import { MachineAlerts } from './machine-alerts';
-import { ProductionInactivityAlerts } from './production-inactivity-alerts';
 import { ProductionInactivityStatusComponent } from './production-inactivity-status';
+import { NotificationService } from '../../services/notification.service';
 
 export const POLL_INTERVAL_MS = 4000;
 export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
@@ -59,7 +59,7 @@ function pageVisible(): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
-    MachineStateChart, MachineAlerts, ProductionInactivityAlerts, ProductionInactivityStatusComponent,
+    MachineStateChart, MachineAlerts, ProductionInactivityStatusComponent,
   ],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
@@ -67,6 +67,7 @@ function pageVisible(): boolean {
 export class Overview {
   private readonly api = inject(DashboardService);
   protected readonly auth = inject(AuthService);
+  protected readonly notifications = inject(NotificationService);
 
   readonly hierarchy = signal<Hierarchy | null>(null);
   readonly filters = signal<DashboardFilters>(ALL_FILTERS);
@@ -84,7 +85,7 @@ export class Overview {
 
   /** Longest measured elapsed time since PASS/FAIL in the selected scope. */
   readonly longestProductionInactivity = computed(() => {
-    const measured = (this.productionInactivity()?.statuses ?? [])
+    const measured = (this.stationStatus()?.statuses ?? [])
       .filter((item) => item.elapsed_seconds !== null);
     return measured.length
       ? [...measured].sort((a, b) => (b.elapsed_seconds ?? 0) - (a.elapsed_seconds ?? 0))[0]
