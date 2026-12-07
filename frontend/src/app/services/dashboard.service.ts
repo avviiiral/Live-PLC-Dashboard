@@ -99,9 +99,9 @@ export interface HourlyBucket extends ProductionFigures {
   is_future: boolean;
   failure_reasons: HourlyFailureReason[];
   unclassified_failures: number;
-  idle_time_seconds: number;
-  idle_gap_count: number;
-  max_idle_time_seconds: number;
+  idle_time_seconds?: number;
+  idle_gap_count?: number;
+  max_idle_time_seconds?: number;
 }
 export interface Hourly {
   scope: ScopeInfo;
