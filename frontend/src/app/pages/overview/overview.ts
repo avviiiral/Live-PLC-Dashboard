@@ -81,6 +81,13 @@ export class Overview {
   readonly expandedEvent = signal<string | null>(null);
   readonly monthlyData = signal<MonthlyProduction | null>(null);
   readonly productionInactivity = signal<ProductionInactivityResponse | null>(null);
+
+  /** Longest elapsed time since a station's latest PASS/FAIL in the selected scope. */
+  readonly longestProductionInactivity = computed(() => {
+    const statuses = this.productionInactivity()?.statuses ?? [];
+    if (!statuses.length) return null;
+    return [...statuses].sort((a, b) => b.elapsed_seconds - a.elapsed_seconds)[0];
+  });
   readonly month = signal(new Date().toISOString().slice(0, 7));
 
   private readonly filters$ = new BehaviorSubject<DashboardFilters>(ALL_FILTERS);
