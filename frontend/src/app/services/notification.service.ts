@@ -50,9 +50,14 @@ export class NotificationService {
     this.enabled.set(!!(await registration?.pushManager.getSubscription()));
   }
 
-  private decodeBase64Url(value: string): Uint8Array {
+  private decodeBase64Url(value: string): ArrayBuffer {
     const normalized = value.replace(/-/g, '+').replace(/_/g, '/');
     const raw = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '='));
-    return Uint8Array.from(raw, (character) => character.charCodeAt(0));
+    const buffer = new ArrayBuffer(raw.length);
+    const bytes = new Uint8Array(buffer);
+    for (let index = 0; index < raw.length; index += 1) {
+      bytes[index] = raw.charCodeAt(index);
+    }
+    return buffer;
   }
 }
