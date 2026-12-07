@@ -24,8 +24,6 @@ class DetectedProductionEvent:
     occurred_at: datetime = field(default_factory=timezone.now)
     cycle_start_at: datetime | None = None
     cycle_time_seconds: float | None = None
-    inter_cycle_interval_seconds: float | None = None
-    idle_time_seconds: float = 0.0
 
 
 class ConnectionStatus:
@@ -78,6 +76,7 @@ class StationRunner:
         if self.idle_threshold_seconds < 0:
             raise ValueError("idle_threshold_seconds cannot be negative.")
         self.previous_completed_at: dict[str, datetime] = {}
+        self.pending_detections: dict[str, tuple[Any, datetime]] = {}
         processing_value = detection.get("processing_value", 3)
         factory = adapter_factory or MockPLCAdapter
         gap_factor = getattr(settings, "CYCLE_TIME_MAX_POLL_GAP_FACTOR", 5)
@@ -141,33 +140,31 @@ class StationRunner:
 
                 current_values = dict(self.plc_states[plc_id].tag_values)
                 current_values[self.trigger_tag] = result_value
-                event_values = None
                 if detection is not None:
+                    # Keep the completed result pending until its measurement snapshot
+                    # is read successfully. A transient measurement-read failure must
+                    # not silently discard an already-detected production event.
+                    self.pending_detections[plc_id] = (detection, observed_at)
+
+                pending = self.pending_detections.get(plc_id)
+                if pending is not None:
+                    pending_result, event_occurred_at = pending
                     if hasattr(adapter, "read_measurements"):
                         measurements = adapter.read_measurements(self.trigger_tag)
                     else:
                         measurements = adapter.read_all()
                         measurements.pop(self.trigger_tag, None)
-                    event_values = {**measurements, self.trigger_tag: result_value}
+                    event_values = {**measurements, self.trigger_tag: pending_result.raw_value}
                     current_values.update(event_values)
-                    previous_at = self.previous_completed_at.get(plc_id)
-                    if previous_at is not None:
-                        interval = max(0.0, (observed_at - previous_at).total_seconds())
-                        idle_seconds = max(0.0, interval - self.idle_threshold_seconds)
-                    else:
-                        interval = None
-                        idle_seconds = 0.0
-                    self.previous_completed_at[plc_id] = observed_at
                     events.append(DetectedProductionEvent(
                         plant_id=self.plant_id, line_id=self.line_id,
                         station_id=self.station_id, plc_id=plc_id,
-                        result=detection.result, raw_result_value=detection.raw_value,
-                        tag_values=event_values, occurred_at=observed_at,
-                        cycle_start_at=detection.cycle_started_at,
-                        cycle_time_seconds=detection.cycle_time_seconds,
-                        inter_cycle_interval_seconds=interval,
-                        idle_time_seconds=idle_seconds,
+                        result=pending_result.result, raw_result_value=pending_result.raw_value,
+                        tag_values=event_values, occurred_at=event_occurred_at,
+                        cycle_start_at=pending_result.cycle_started_at,
+                        cycle_time_seconds=pending_result.cycle_time_seconds,
                     ))
+                    self.pending_detections.pop(plc_id, None)
 
                 self.plc_states[plc_id] = PLCReadingState(
                     plc_id=plc_id, status=ConnectionStatus.CONNECTED, tag_values=current_values,
