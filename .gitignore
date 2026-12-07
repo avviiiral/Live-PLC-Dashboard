@@ -1,4 +1,4 @@
-﻿# Private PLC configuration
+# Private PLC configuration
 config/plc_config.json
 
 # Environment variables and secrets
@@ -33,3 +33,6 @@ collector_data/
 # OS
 .DS_Store
 Thumbs.db
+
+# Generated Web Push VAPID private key
+backend/vapid_private.pem
