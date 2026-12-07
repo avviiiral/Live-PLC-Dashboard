@@ -36,7 +36,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.cycle_time_samples">
                 <th scope="row">{{ bucket.label }}</th><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td>
-                <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td><td>{{ seconds(bucket.idle_time_seconds) }}</td>
+                <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td><td>{{ seconds(bucket.idle_time_seconds ?? 0) }}</td>
               </tr>
             }
           </tbody>
