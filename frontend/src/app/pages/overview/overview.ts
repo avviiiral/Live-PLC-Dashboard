@@ -8,7 +8,7 @@ import {
 } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import {
-  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, PlcStatus,
+  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, MonthlyProduction, PlcStatus,
 } from '../../services/dashboard.service';
 import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
@@ -53,7 +53,7 @@ function pageVisible(): boolean {
   selector: 'app-overview',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, HourlyChart, HourlyFailureChart, CycleTimeChart, DistributionChart, ComparisonChart],
+  imports: [RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
 })
@@ -72,6 +72,8 @@ export class Overview {
   readonly authRequired = signal(false);
   readonly now = signal(Date.now());
   readonly expandedEvent = signal<string | null>(null);
+  readonly monthlyData = signal<MonthlyProduction | null>(null);
+  readonly month = signal(new Date().toISOString().slice(0, 7));
 
   private readonly filters$ = new BehaviorSubject<DashboardFilters>(ALL_FILTERS);
 
