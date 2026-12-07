@@ -207,6 +207,35 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('Inputted cycle time (backend)');
   });
 
+  it('limits PASS/FAIL and failure reason splits to the current hour', () => {
+    start();
+    const summary = take('summary')[0];
+    summary.flush(summaryFor('all'));
+    const hourly = hourlyFor('all');
+    const current = hourly.buckets.find((bucket) => bucket.is_current)!;
+    current.pass = 5;
+    current.fail = 2;
+    current.total = 7;
+    current.pass_rate = 71.43;
+    current.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 2 },
+    ];
+    take('hourly')[0].flush(hourly);
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
+    fixture.detectChanges();
+
+    const split = element().querySelector('app-distribution-chart') as HTMLElement;
+    expect(split.textContent).toContain('PASS 5');
+    expect(split.textContent).toContain('FAIL 2');
+    expect(split.textContent).not.toContain('PASS 96');
+    expect(split.textContent).not.toContain('FAIL 4');
+
+    expect(text()).toContain('Current hour');
+    expect(text()).toContain('Coil Short');
+    expect(text()).not.toContain('Continuity ON');
+  });
+
   it('renders hourly failure reasons from the hourly API response', () => {
     start();
     respond('all');
