@@ -444,6 +444,59 @@ The **Monthly production** panel appears at the bottom of the Overview page, aft
 
 The page polls every 4 seconds while visible. A new refresh never starts while the previous one is outstanding, changing filters cancels the outstanding refresh, and requests time out after 15 seconds. The header shows the last successful refresh. After 12 seconds without one the page says updates are paused and keeps the last figures on screen. Empty periods show an explanation instead of empty charts. Signing in is required; PLC IP addresses, tag memory addresses and table names are shown to superusers only.
 
+
+
+## Station Status and browser push notifications
+
+The overview replaces the former Production Inactivity panel with **Station Status**. Status is derived from the station's most recent PASS/FAIL production result across **all active PLCs assigned to that station**; it does not require a physical machine-state tag.
+
+| State | Rule |
+|---|---|
+| LIVE | Latest PASS/FAIL result is no more than 60 seconds old |
+| IDLE | Latest PASS/FAIL result is more than 60 seconds old |
+| NO DATA | No PASS/FAIL result has ever been recorded for the station |
+
+Idle duration is always measured from the actual timestamp of the latest PASS/FAIL result, including the first 60 seconds. PLC communication health is shown separately, so a stale/disconnected PLC is not silently represented as a physical machine stop.
+
+After 2 minutes without a result, the backend sends the first browser push notification. While the same idle episode continues, notifications repeat every 2 minutes. A newer PASS/FAIL event changes the episode identity and stops the old notification schedule. Stations with no production history remain NO DATA and are not alerted.
+
+### Enable browser push
+
+1. Add a VAPID public/private key pair to the root `.env` file:
+
+```dotenv
+WEB_PUSH_VAPID_PUBLIC_KEY=<VAPID public key>
+WEB_PUSH_VAPID_PRIVATE_KEY=<VAPID private key>
+WEB_PUSH_VAPID_CLAIMS_EMAIL=mailto:admin@example.com
+```
+
+Keep the private key only in `.env`; never commit it. `WEB_PUSH_VAPID_PUBLIC_KEY` is returned to authenticated browsers so they can subscribe.
+
+2. Install backend dependencies and apply migrations:
+
+```powershell
+cd backend
+..\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python manage.py migrate
+```
+
+3. Start the Django backend/collector as usual. Start the station push dispatcher in a **separate terminal** and keep it running:
+
+```powershell
+cd backend
+..\.venv\Scripts\Activate.ps1
+python manage.py send_station_status_push
+```
+
+The dispatcher checks every 5 seconds by default. It persists each station idle episode and next due time in the database, so its schedule survives process restarts. Run only one dispatcher process per database. For a single diagnostic pass use `python manage.py send_station_status_push --once`.
+
+4. Run the Angular app on `http://localhost:4200` (or serve it over HTTPS outside local development), sign in, and select **Enable push notifications** on the overview. Allow browser notifications when prompted. Push requires a secure context: HTTPS in deployment or localhost for local development.
+
+5. Push subscriptions are stored per authenticated user. Every active subscription currently receives station idle notifications. Users can disable notifications from the same overview control.
+
+**Important:** This status is a production-activity inference, not a confirmed physical machine state. If the collector/PLC is disconnected, the station may become IDLE because no result arrives; the separate PLC communication column helps distinguish that situation. Push delivery is dependent on browser permission, valid VAPID keys, internet access to the browser push service, and the dispatcher process remaining active.
+
 ## Analytics API
 
 All endpoints are `GET`, require an authenticated session (or HTTP Basic, as for the rest of the API) and accept the scope parameters `plant_id`, `line_id` or `station_id` (database ids; the most specific one wins and they must belong together) plus `date_from` / `date_to` (`YYYY-MM-DD`, local reporting dates, default today, at most `DASHBOARD_MAX_RANGE_DAYS`). Invalid parameters return 400; unknown ids return 404.
