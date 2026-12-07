@@ -3,7 +3,7 @@ from django.urls import path
 from core.api.dashboard import (
     DashboardHierarchyView, DashboardSummaryView, DashboardHourlyView, DashboardMonthlyProductionView,
     DashboardMachineUtilizationView,
-    DashboardStationLiveView, DashboardRecentEventsView,
+    DashboardStationLiveView, DashboardRecentEventsView,DashboardProductionInactivityView
 )
 from core.api.views import (
     CsrfCookieView, CurrentUserView, SessionLoginView, SessionLogoutView,
@@ -32,4 +32,9 @@ urlpatterns = [
     path("dashboard/machine-utilization/", DashboardMachineUtilizationView.as_view(), name="dashboard-machine-utilization"),
     path("dashboard/station-live/", DashboardStationLiveView.as_view(), name="dashboard-station-live"),
     path("dashboard/recent-events/", DashboardRecentEventsView.as_view(), name="dashboard-recent-events"),
+    path(
+    "dashboard/production-inactivity/",
+    DashboardProductionInactivityView.as_view(),
+    name="dashboard-production-inactivity",
+),
 ]

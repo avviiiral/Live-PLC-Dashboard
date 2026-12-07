@@ -83,6 +83,14 @@ class Station(models.Model):
         max_digits=9, decimal_places=3, null=True, blank=True,
         validators=[MinValueValidator(Decimal("0.001"))],
     )
+    # Alert when no PASS or FAIL production result is recorded
+    # within this station-specific time threshold.
+    # NULL means inactivity monitoring is not configured.
+    no_result_alert_threshold_seconds = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(1)],
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

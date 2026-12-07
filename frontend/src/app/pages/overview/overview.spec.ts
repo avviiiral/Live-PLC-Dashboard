@@ -17,6 +17,7 @@ import {
   summaryFor,
 } from '../../../testing/dashboard-fixtures';
 import { MachineUtilization, ScopeInfo } from '../../services/dashboard.service';
+import { ProductionInactivityAlerts } from './production-inactivity-alerts';
 
 describe('Overview dashboard', () => {
   let http: HttpTestingController;
@@ -45,7 +46,10 @@ describe('Overview dashboard', () => {
   }
 
   function respond(
-    level: ScopeInfo['level'], produced = true, summary?: TestRequest, machine: MachineUtilization = machineFor(level),
+    level: ScopeInfo['level'],
+    produced = true,
+    summary?: TestRequest,
+    machine: MachineUtilization = machineFor(level),
   ): void {
     (summary ?? take('summary')[0]).flush(summaryFor(level, produced));
     take('hourly')[0].flush(hourlyFor(level, produced));
@@ -55,8 +59,9 @@ describe('Overview dashboard', () => {
     fixture.detectChanges();
   }
   const readout = (label: string) =>
-    Array.from(element().querySelectorAll('.machine-readout .figure'))
-      .find((figure) => figure.querySelector('.label')?.textContent?.trim() === label);
+    Array.from(element().querySelectorAll('.machine-readout .figure')).find(
+      (figure) => figure.querySelector('.label')?.textContent?.trim() === label,
+    );
 
   function nextSummary(): TestRequest {
     const requests = take('summary');
@@ -256,7 +261,9 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('Production data could not be loaded');
     expect(text()).toContain('Django is running');
   });
-
+readonly inactivityAlerts = signal<
+  ProductionInactivityAlert[]
+>([]);
   it('asks the user to sign in when the API rejects the session', () => {
     fixture = TestBed.createComponent(Overview);
     fixture.detectChanges();
@@ -293,10 +300,16 @@ describe('Overview dashboard', () => {
   it('shows machine running, idle, utilization and unknown time', () => {
     start();
     respond('all');
-    expect(readout('Machine running time')?.querySelector('.value')?.textContent?.trim()).toBe('2h 15m');
+    expect(readout('Machine running time')?.querySelector('.value')?.textContent?.trim()).toBe(
+      '2h 15m',
+    );
     expect(readout('Machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('30m');
-    expect(readout('Machine utilization')?.querySelector('.value')?.textContent?.trim()).toBe('81.8%');
-    expect(readout('Unknown / unmonitored time')?.querySelector('.value')?.textContent?.trim()).toBe('10h 15m');
+    expect(readout('Machine utilization')?.querySelector('.value')?.textContent?.trim()).toBe(
+      '81.8%',
+    );
+    expect(
+      readout('Unknown / unmonitored time')?.querySelector('.value')?.textContent?.trim(),
+    ).toBe('10h 15m');
     expect(element().querySelectorAll('app-machine-state-chart rect.viz-hit').length).toBe(24);
   });
 
@@ -322,8 +335,12 @@ describe('Overview dashboard', () => {
     start();
     respond('all', true, undefined, machineFor('all', 'not_configured'));
     expect(readout('Machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
-    expect(readout('Machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe('Machine state tag not configured');
-    expect(element().querySelector('app-machine-state-chart')?.textContent).toContain('Machine state tag not configured');
+    expect(readout('Machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe(
+      'Machine state tag not configured',
+    );
+    expect(element().querySelector('app-machine-state-chart')?.textContent).toContain(
+      'Machine state tag not configured',
+    );
     expect(element().querySelector('.machine-readout')?.textContent).not.toContain('0s');
   });
 
@@ -332,7 +349,10 @@ describe('Overview dashboard', () => {
     take('summary')[0].flush(summaryFor('all'));
     take('hourly')[0].flush(hourlyFor('all'));
     take('recent-events')[0].flush(eventsFor(true));
-    take('machine-utilization')[0].flush({ detail: 'error' }, { status: 500, statusText: 'Server Error' });
+    take('machine-utilization')[0].flush(
+      { detail: 'error' },
+      { status: 500, statusText: 'Server Error' },
+    );
     fixture.detectChanges();
     expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
     expect(element().querySelector('.machine-readout')).toBeNull();
@@ -342,13 +362,18 @@ describe('Overview dashboard', () => {
     const toasts = () => Array.from(element().querySelectorAll('app-machine-alerts .toast'));
     start();
     respond('all', true, undefined, machineFor('all', 'available', [idleAlert()]));
-    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual(['Machine Idle Alert']);
+    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual([
+      'Machine Idle Alert',
+    ]);
     tick(POLL_INTERVAL_MS);
     respond('all', true, nextSummary(), machineFor('all', 'available', [idleAlert()]));
     expect(toasts().length).toBe(1);
     tick(POLL_INTERVAL_MS);
     respond('all', true, nextSummary(), machineFor('all', 'available', [idleAlert('recovered')]));
-    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual(['Machine Recovered', 'Machine Idle Alert']);
+    expect(toasts().map((toast) => toast.querySelector('strong')?.textContent)).toEqual([
+      'Machine Recovered',
+      'Machine Idle Alert',
+    ]);
   });
 
   it('keeps the monthly production panel at the bottom of the overview', () => {
@@ -356,7 +381,9 @@ describe('Overview dashboard', () => {
     respond('all');
     const panels = Array.from(element().querySelectorAll('.grid > section.panel'));
     expect(panels[panels.length - 1].querySelector('h2')?.textContent).toBe('Monthly production');
-    expect(panels.findIndex((panel) => panel.querySelector('h2')?.textContent === 'Machine state')).toBeLessThan(panels.length - 1);
+    expect(
+      panels.findIndex((panel) => panel.querySelector('h2')?.textContent === 'Machine state'),
+    ).toBeLessThan(panels.length - 1);
   });
 
   it('requests the selected historical date', () => {
