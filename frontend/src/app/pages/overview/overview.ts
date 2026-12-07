@@ -8,7 +8,7 @@ import {
 } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import {
-  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, MonthlyProduction, PlcStatus, ProductionInactivityResponse,
+  DashboardFilters, DashboardService, DashboardSnapshot, FailureReason, Hierarchy, LivePlc, MonthlyProduction, PlcStatus, StationStatusResponse,
 } from '../../services/dashboard.service';
 import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
@@ -80,7 +80,7 @@ export class Overview {
   readonly now = signal(Date.now());
   readonly expandedEvent = signal<string | null>(null);
   readonly monthlyData = signal<MonthlyProduction | null>(null);
-  readonly productionInactivity = signal<ProductionInactivityResponse | null>(null);
+  readonly stationStatus = signal<StationStatusResponse | null>(null);
 
   /** Longest measured elapsed time since PASS/FAIL in the selected scope. */
   readonly longestProductionInactivity = computed(() => {
@@ -212,13 +212,13 @@ export class Overview {
       distinctUntilChanged(sameFilters),
       switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
         filter((tick) => tick === 0 || pageVisible()),
-        exhaustMap(() => this.api.productionInactivity(filters).pipe(
+        exhaustMap(() => this.api.stationStatus(filters).pipe(
           timeout(REQUEST_TIMEOUT_MS),
           catchError(() => of(null)),
         )),
       )),
       takeUntilDestroyed(),
-    ).subscribe((response) => this.productionInactivity.set(response));
+    ).subscribe((response) => this.stationStatus.set(response));
 
     timer(0, HIERARCHY_REFRESH_MS).pipe(
       switchMap(() => this.api.hierarchy().pipe(catchError((error) => {
