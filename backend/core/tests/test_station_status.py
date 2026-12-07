@@ -1,10 +1,7 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.conf import settings
 from django.test import TestCase, override_settings
-from django.utils import timezone
-from rest_framework.test import APIClient
 from django.contrib.auth import get_user_model
 
 from core.models import PLCLiveSnapshot, StationStatusNotification, WebPushSubscription
