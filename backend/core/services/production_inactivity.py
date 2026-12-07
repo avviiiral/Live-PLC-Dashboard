@@ -145,7 +145,7 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
     is discarded and no further notification is sent for it.
     """
     from django.utils import timezone
-    from core.models import StationStatusNotification, WebPushSubscription, UserProfile
+    from core.models import StationStatusNotification, WebPushSubscription
     logger = logging.getLogger(__name__)
     now = now or timezone.now()
     first = timedelta(seconds=settings.STATION_STATUS_FIRST_ALERT_SECONDS)
@@ -190,8 +190,6 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
                 checkpoint.delete()
                 continue
             station = checkpoint.station
-            # Recipient policy: Plant/Production Heads receive plant-wide
-            # alerts; Line Heads and Maintenance receive alerts for assigned lines.
             subscriptions = list(WebPushSubscription.objects.filter(user__is_active=True).select_related("user"))
             payload = {
                 "title": f"Station IDLE: {station.name}",
