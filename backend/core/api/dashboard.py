@@ -171,9 +171,12 @@ class StationMaintenanceView(DashboardAPIView):
             station.save(update_fields=["maintenance_started_at", "maintenance_until", "updated_at"])
             StationStatusNotification.objects.filter(station=station).delete()
         else:
-            station.maintenance_started_at = None
-            station.maintenance_until = None
-            station.save(update_fields=["maintenance_started_at", "maintenance_until", "updated_at"])
+            # Close the active window at the actual toggle-off time. Retain
+            # both timestamps so the station idle clock excludes the elapsed
+            # maintenance interval after monitoring resumes.
+            if station.maintenance_started_at and station.maintenance_until and station.maintenance_until > now:
+                station.maintenance_until = now
+                station.save(update_fields=["maintenance_until", "updated_at"])
             StationStatusNotification.objects.filter(station=station).delete()
 
         return Response({
