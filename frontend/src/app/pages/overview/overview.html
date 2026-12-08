@@ -156,6 +156,22 @@
           <span class="sub">Target calculated from the PLC Configuration cycle time</span>
         </div>
       }
+      @if (s.scope.level === 'station') {
+        <div class="figure">
+          <span class="label">Daily Production Ideal Time</span>
+          <span class="value">{{ s.ideal.daily_production_ideal_time_seconds !== null && s.ideal.daily_production_ideal_time_seconds !== undefined ? duration(s.ideal.daily_production_ideal_time_seconds) : 'No shift configured' }}</span>
+          <span class="sub">
+            @if (s.ideal.daily_production_ideal_time_seconds === null || s.ideal.daily_production_ideal_time_seconds === undefined) {
+              Configure a production shift to calculate this value
+            } @else if ((s.ideal.maintenance_excluded_seconds ?? 0) > 0) {
+              {{ duration(s.ideal.maintenance_excluded_seconds ?? 0) }} excluded for maintenance
+            } @else {
+              Scheduled shift time less breaks and maintenance
+            }
+            · {{ day(s.period.date_from) }}
+          </span>
+        </div>
+      }
       <div class="figure">
         <span class="label">Top Not OK Reason</span>
         @if (topNotOkReason(); as reason) {

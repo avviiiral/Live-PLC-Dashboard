@@ -100,7 +100,10 @@ def _status_item(station, evaluation, now):
         "configuration_issues": config.issues,
     }
     if evaluation.status == "maintenance":
-        item["maintenance_until"] = station.maintenance_until.isoformat()
+        item["maintenance_started_at"] = (
+            station.maintenance_started_at.isoformat() if station.maintenance_started_at else None
+        )
+        item["maintenance_until"] = _iso(station.maintenance_until)
     return item
 
 

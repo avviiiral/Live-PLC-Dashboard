@@ -391,6 +391,37 @@ class MachineStateInterval(models.Model):
         return f"{self.plc} / {self.state} from {self.started_at}"
 
 
+class StationMaintenanceInterval(models.Model):
+    """One maintenance episode with its manually entered start time."""
+
+    station = models.ForeignKey(
+        Station, on_delete=models.CASCADE, related_name="maintenance_intervals",
+    )
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
+        indexes = [
+            models.Index(fields=["station", "started_at"], name="maintenance_station_start_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["station"], condition=Q(ended_at__isnull=True),
+                name="one_open_maintenance",
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gt=models.F("started_at")),
+                name="maintenance_end_after_start",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.station} maintenance from {self.started_at}"
+
+
 class StationDataTable(models.Model):
     """Registry of the physical per-station production table.
 
