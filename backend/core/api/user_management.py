@@ -62,22 +62,25 @@ class UserManagementView(APIView):
             current = profile.role.code
             next_role = ROLE_ORDER[ROLE_ORDER.index(current) + 1] if current in ROLE_ORDER and ROLE_ORDER.index(current) < len(ROLE_ORDER)-1 else None
         lines = [{"id": line.id, "name": line.name, "plant": line.plant.name} for line in allowed_lines(request.user, profile).select_related("plant").order_by("plant__name", "name")]
-        return Response({"users": users, "next_role": next_role, "next_role_label": ROLE_LABELS.get(next_role), "lines": lines})
+        return Response({"users": users, "next_role": next_role, "next_role_label": ROLE_LABELS.get(next_role), "lines": lines, "is_superuser": request.user.is_superuser, "roles": [{"code": code, "name": ROLE_LABELS[code]} for code in ROLE_ORDER] if request.user.is_superuser else []})
 
     def post(self, request):
         profile = profile_for(request.user)
         if not request.user.is_superuser and not profile:
             return Response({"detail": "Your account has no management role assigned."}, status=403)
         if request.user.is_superuser:
-            expected_role = "PLANT_HEAD"
+            expected_role = None
+            role_code = str(request.data.get("role") or "").strip()
+            if role_code not in ROLE_ORDER:
+                return Response({"detail": "Select one of the five user roles."}, status=400)
         else:
             current = profile.role.code
             expected_role = ROLE_ORDER[ROLE_ORDER.index(current) + 1] if current in ROLE_ORDER and ROLE_ORDER.index(current) < len(ROLE_ORDER)-1 else None
-        if not expected_role:
-            return Response({"detail": "Your role cannot create additional users."}, status=403)
-        role_code = str(request.data.get("role") or expected_role).strip()
-        if role_code != expected_role:
-            return Response({"detail": f"You can only create {ROLE_LABELS[expected_role]} accounts."}, status=403)
+            if not expected_role:
+                return Response({"detail": "Your role cannot create additional users."}, status=403)
+            role_code = str(request.data.get("role") or expected_role).strip()
+            if role_code != expected_role:
+                return Response({"detail": f"You can only create {ROLE_LABELS[expected_role]} accounts."}, status=403)
         name = str(request.data.get("name", "")).strip()
         surname = str(request.data.get("surname", "")).strip()
         email = str(request.data.get("email", "")).strip().lower()
@@ -112,6 +115,8 @@ class UserManagementView(APIView):
             return Response({"detail": "User not found."}, status=404)
         if not request.user.is_superuser and target.manager_id != profile.id:
             return Response({"detail": "You can update only users created directly under your account."}, status=403)
+        if target.user.is_superuser and not request.user.is_superuser:
+            return Response({"detail": "Only a superuser can modify a superuser account."}, status=403)
         user = target.user
         for key, field in (("name", "first_name"), ("surname", "last_name"), ("email", "email")):
             if key in request.data:
@@ -125,6 +130,37 @@ class UserManagementView(APIView):
             target.whatsapp_number = str(request.data["whatsapp_number"]).strip()
         if "is_active" in request.data:
             user.is_active = bool(request.data["is_active"])
+        if "role" in request.data:
+            if not request.user.is_superuser:
+                return Response({"detail": "Only a superuser can change user roles."}, status=403)
+            role_code = str(request.data["role"]).strip()
+            if role_code not in ROLE_ORDER:
+                return Response({"detail": "Invalid user role."}, status=400)
+            role, _ = Role.objects.get_or_create(code=role_code, defaults={"name": ROLE_LABELS[role_code]})
+            target.role = role
+        if "line_ids" in request.data:
+            if not request.user.is_superuser:
+                return Response({"detail": "Only a superuser can change assigned production lines."}, status=403)
+            line_ids = request.data["line_ids"]
+            if not isinstance(line_ids, list):
+                return Response({"detail": "line_ids must be a list."}, status=400)
+            selected = ProductionLine.objects.filter(id__in=line_ids, is_active=True, plant__is_active=True)
+            if selected.count() != len(set(line_ids)):
+                return Response({"detail": "One or more selected production lines are invalid."}, status=400)
+            target.assigned_lines.set(selected)
         user.save()
         target.save()
         return Response({"detail": "User updated."})
+
+    def delete(self, request, user_id):
+        if not request.user.is_superuser:
+            return Response({"detail": "Only a superuser can permanently delete user accounts."}, status=403)
+        User = get_user_model()
+        if request.user.pk == user_id:
+            return Response({"detail": "You cannot delete the account currently in use."}, status=400)
+        try:
+            user = User.objects.get(pk=user_id)
+        except User.DoesNotExist:
+            return Response({"detail": "User not found."}, status=404)
+        user.delete()
+        return Response({"detail": "User account permanently deleted."})
