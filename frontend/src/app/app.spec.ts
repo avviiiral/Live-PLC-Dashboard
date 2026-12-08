@@ -35,18 +35,18 @@ describe('App authentication shell', () => {
     return fixture;
   }
 
-  it('should create the app', () => {
+  it('should create the app', async () => {
     expect((await createApp(false)).componentInstance).toBeTruthy();
   });
 
-  it('should not render the platform shell before authentication', () => {
+  it('should not render the platform shell before authentication', async () => {
     const fixture = await createApp(false);
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.app-shell')).toBeNull();
     expect(compiled.querySelector('.brand-copy strong')).toBeNull();
   });
 
-  it('should render the IIoT platform shell after authentication', () => {
+  it('should render the IIoT platform shell after authentication', async () => {
     const fixture = await createApp(true);
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.brand-copy strong')?.textContent).toContain('IIoT');
