@@ -130,7 +130,8 @@ class StationMaintenanceView(DashboardAPIView):
                 "maintenance_until": station.maintenance_until.isoformat() if station.maintenance_until else None,
                 "maintenance_duration_minutes": (
                     int((station.maintenance_until - station.maintenance_started_at).total_seconds() // 60)
-                    if station.maintenance_started_at and station.maintenance_until else None
+                    if station.maintenance_started_at and station.maintenance_until
+                    and station.maintenance_until > now else None
                 ),
             } for station in stations],
             "duration_options": list(self.DURATION_OPTIONS),
