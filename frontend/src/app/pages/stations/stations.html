@@ -1,0 +1,190 @@
+<section class="page-heading">
+  <div>
+    <div class="eyebrow">PLANT OPERATIONS / STATIONS</div>
+    <h1>Stations</h1>
+    <p>Ideal cycle times, shifts and breaks that decide when a station counts as IDLE.</p>
+  </div>
+  <span class="access-pill">SUPERUSER ACCESS</span>
+</section>
+
+@if (accessError()) {
+  <div class="notice error" role="alert">{{ accessError() }}</div>
+} @else {
+  <section class="panel">
+    <div class="panel-title">
+      <div><span class="step">01</span><strong>Select production line and station</strong></div>
+      <small>Line defaults apply to every station that inherits them</small>
+    </div>
+    <div class="selectors">
+      <label>Plant
+        <select [ngModel]="selectedPlant()" (ngModelChange)="onPlantChange($event)">
+          <option [ngValue]="null">Select plant</option>
+          @for (plant of plants(); track plant.id) {
+            <option [ngValue]="plant.id">{{ plant.name }} · {{ plant.plant_id }}</option>
+          }
+        </select>
+      </label>
+      <label>Production line
+        <select [ngModel]="selectedLine()" (ngModelChange)="onLineChange($event)" [disabled]="!selectedPlant()">
+          <option [ngValue]="null">Select line</option>
+          @for (item of lines(); track item.id) {
+            <option [ngValue]="item.id">{{ item.name }} · {{ item.line_id }}</option>
+          }
+        </select>
+      </label>
+      <label>Station
+        <select [ngModel]="selectedStation()" (ngModelChange)="onStationChange($event)" [disabled]="!selectedLine()">
+          <option [ngValue]="null">Select station</option>
+          @for (item of stations(); track item.id) {
+            <option [ngValue]="item.id">{{ item.name }} · {{ item.station_id }}</option>
+          }
+        </select>
+      </label>
+    </div>
+    @if (hierarchyError()) { <div class="notice error spaced" role="alert">{{ hierarchyError() }}</div> }
+  </section>
+
+  @if (selectedLine()) {
+    <section class="panel" aria-labelledby="line-defaults-title">
+      <div class="panel-title">
+        <div><span class="step">02</span><strong id="line-defaults-title">Production line defaults</strong></div>
+        @if (lineState.dirty()) { <span class="unsaved">Unsaved changes</span> }
+      </div>
+      @if (lineState.loading()) {
+        <p class="muted" role="status">Loading production line schedule…</p>
+      } @else if (line(); as data) {
+        <div class="cycle-grid">
+          <label>Default ideal cycle time (seconds per part)
+            <input name="lineCycleTime" type="number" min="0.001" step="0.001" inputmode="decimal"
+              [(ngModel)]="lineCycleDraft" (ngModelChange)="lineState.dirty.set(true)" placeholder="Not configured" />
+          </label>
+          <div class="threshold">
+            <small>Idle threshold</small>
+            <strong>{{ seconds(threshold(lineCycleTime())) }}</strong>
+            <span>(2 × Ideal Cycle Time) + 30 seconds · timezone {{ data.timezone }}</span>
+          </div>
+        </div>
+        <h3>Shifts and breaks</h3>
+        <app-shift-editor [shifts]="lineShifts" (changed)="lineState.dirty.set(true)" />
+        <div class="inheriting">
+          <strong>Stations inheriting these defaults</strong>
+          @for (item of data.inheriting_stations; track item.id) {
+            <span class="chip">{{ item.name }} · {{ item.inherits_cycle_time && item.inherits_schedule ? 'cycle time and schedule' : item.inherits_cycle_time ? 'cycle time' : 'schedule' }}</span>
+          } @empty {
+            <span class="muted">No station inherits from this line.</span>
+          }
+        </div>
+      }
+      @for (problem of lineState.dirty() ? lineProblems() : []; track $index) {
+        <div class="notice warning">{{ problem }}</div>
+      }
+      @for (error of lineState.errors(); track $index) { <div class="notice error" role="alert">{{ error }}</div> }
+      @if (lineState.message()) { <div class="notice success" role="status">{{ lineState.message() }}</div> }
+      @if (line()) {
+        <div class="actions">
+          <button class="primary" type="button" (click)="saveLine()" [disabled]="lineState.saving() || !lineState.dirty()">
+            {{ lineState.saving() ? 'Saving…' : 'Save line defaults' }}
+          </button>
+        </div>
+      }
+    </section>
+  }
+
+  @if (selectedStation()) {
+    <section class="panel" aria-labelledby="station-config-title">
+      <div class="panel-title">
+        <div><span class="step">03</span><strong id="station-config-title">Station configuration</strong></div>
+        @if (stationState.dirty()) { <span class="unsaved">Unsaved changes</span> }
+      </div>
+      @if (stationState.loading()) {
+        <p class="muted" role="status">Loading station configuration…</p>
+      } @else if (station(); as data) {
+        <h3>Station</h3>
+        <dl class="facts">
+          <div><dt>Name</dt><dd>{{ data.station.name }}</dd></div>
+          <div><dt>Code</dt><dd>{{ data.station.station_id }}</dd></div>
+          <div><dt>Production line</dt><dd>{{ data.station.plant.name }} / {{ data.station.line.name }}</dd></div>
+          <div><dt>Status</dt><dd>{{ data.station.is_active ? 'Active' : 'Inactive' }}</dd></div>
+        </dl>
+
+        <h3>Ideal cycle time <span class="source" [class.custom]="cycleMode === 'CUSTOM'">{{ sourceLabel(cycleMode) }}</span></h3>
+        <div class="mode" role="radiogroup" aria-label="Ideal cycle time source">
+          <label class="radio"><input type="radio" name="cycleMode" [checked]="cycleMode === 'INHERIT'" (change)="setCycleMode('INHERIT')" />
+            Inherit from line ({{ seconds(data.line_defaults.default_ideal_cycle_time_seconds) }})</label>
+          <label class="radio"><input type="radio" name="cycleMode" [checked]="cycleMode === 'CUSTOM'" (change)="setCycleMode('CUSTOM')" />
+            Custom for this station</label>
+        </div>
+        <div class="cycle-grid">
+          @if (cycleMode === 'CUSTOM') {
+            <label>Ideal cycle time (seconds per part)
+              <input name="stationCycleTime" type="number" min="0.001" step="0.001" inputmode="decimal"
+                [(ngModel)]="stationCycleDraft" (ngModelChange)="stationState.dirty.set(true)" />
+            </label>
+          }
+          <div class="threshold">
+            <small>Idle threshold</small>
+            <strong>{{ seconds(threshold(draftCycleTime())) }}</strong>
+            <span>(2 × Ideal Cycle Time) + 30 seconds</span>
+          </div>
+        </div>
+
+        <h3>Shifts and breaks <span class="source" [class.custom]="scheduleMode === 'CUSTOM'">{{ sourceLabel(scheduleMode) }}</span></h3>
+        <div class="mode" role="radiogroup" aria-label="Shift and break schedule source">
+          <label class="radio"><input type="radio" name="scheduleMode" [checked]="scheduleMode === 'INHERIT'" (change)="setScheduleMode('INHERIT')" />
+            Inherit from line</label>
+          <label class="radio"><input type="radio" name="scheduleMode" [checked]="scheduleMode === 'CUSTOM'" (change)="setScheduleMode('CUSTOM')" />
+            Custom for this station</label>
+        </div>
+        @if (scheduleMode === 'CUSTOM') {
+          <app-shift-editor [shifts]="stationShifts" (changed)="stationState.dirty.set(true)" />
+        } @else {
+          <ul class="summary-list">
+            @for (shift of data.line_defaults.shifts; track $index) {
+              <li [class.off]="!shift.is_enabled">
+                <strong>{{ shift.name }}</strong> {{ shift.start_time }}–{{ shift.end_time }} · {{ dayLabels(shift.working_days) }}{{ shift.is_enabled ? '' : ' · disabled' }}
+                @for (item of shift.breaks; track $index) { <span class="chip">{{ item.name }} {{ item.start_time }}–{{ item.end_time }}{{ item.is_enabled ? '' : ' (disabled)' }}</span> }
+              </li>
+            } @empty { <li class="muted">The line has no shifts yet.</li> }
+          </ul>
+        }
+
+        @for (problem of stationState.dirty() ? stationProblems() : []; track $index) {
+          <div class="notice warning">{{ problem }}</div>
+        }
+        @for (error of stationState.errors(); track $index) { <div class="notice error" role="alert">{{ error }}</div> }
+        @if (stationState.message()) { <div class="notice success" role="status">{{ stationState.message() }}</div> }
+        <div class="actions">
+          <button class="primary" type="button" (click)="saveStation()" [disabled]="stationState.saving() || !stationState.dirty()">
+            {{ stationState.saving() ? 'Saving…' : 'Save station configuration' }}
+          </button>
+          <button class="secondary" type="button" (click)="restoreLineDefaults()"
+            [disabled]="stationState.saving() || (data.cycle_time_mode === 'INHERIT' && data.schedule_mode === 'INHERIT')">
+            Restore line defaults
+          </button>
+        </div>
+
+        <section class="effective" aria-labelledby="effective-title">
+          <h3 id="effective-title">Effective configuration <small>what the backend uses now{{ stationState.dirty() ? ', before your unsaved changes' : '' }}</small></h3>
+          @if (data.effective; as effective) {
+            <dl class="facts">
+              <div><dt>Ideal cycle time</dt><dd>{{ seconds(effective.cycle_time_seconds) }} <span class="source" [class.custom]="effective.cycle_time_source === 'station'">{{ sourceLabel(effective.cycle_time_source) }}</span></dd></div>
+              <div><dt>Idle threshold</dt><dd>{{ seconds(effective.idle_threshold_seconds) }} · repeat every {{ effective.repeat_notification_seconds }} s</dd></div>
+              <div><dt>Schedule</dt><dd><span class="source" [class.custom]="effective.schedule_source === 'station'">{{ sourceLabel(effective.schedule_source) }}</span></dd></div>
+              <div><dt>Working days</dt><dd>{{ dayLabels(effective.working_days) }}</dd></div>
+              <div><dt>Timezone</dt><dd>{{ effective.timezone }}</dd></div>
+              <div><dt>Idle monitoring</dt><dd [class.bad]="!effective.monitoring_enabled">{{ effective.monitoring_enabled ? 'Enabled' : 'Schedule not configured' }}</dd></div>
+            </dl>
+            <ul class="summary-list">
+              @for (shift of effective.shifts; track $index) {
+                <li><strong>{{ shift.name }}</strong> {{ shift.start_time }}–{{ shift.end_time }} · {{ dayLabels(shift.working_days) }}
+                  @for (item of shift.breaks; track $index) { <span class="chip">{{ item.name }} {{ item.start_time }}–{{ item.end_time }}</span> }
+                </li>
+              }
+            </ul>
+            @for (issue of effective.issues; track $index) { <div class="notice warning">{{ issue }} Idle notifications are suppressed.</div> }
+          }
+        </section>
+      }
+    </section>
+  }
+}

@@ -1,0 +1,29 @@
+h3 { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:20px 0 10px; font-size:12.5px; color:#2f3d33; }
+h3 small { color:#8a958c; font-size:10px; font-weight:500; }
+.spaced { margin:14px 0 0; }
+.unsaved { border-radius:20px; padding:5px 9px; background:#fff3dc; color:#8a5a12; font-size:9.5px; font-weight:700; }
+.cycle-grid { display:grid; grid-template-columns:minmax(200px,280px) 1fr; gap:14px; align-items:end; margin-bottom:6px; }
+.threshold { display:grid; gap:3px; padding:9px 12px; border-radius:8px; background:#f5f8f3; }
+.threshold small,.threshold span { color:#76827a; font-size:10px; }
+.threshold strong { font-size:15px; font-variant-numeric:tabular-nums; }
+.mode { display:flex; flex-wrap:wrap; gap:16px; margin-bottom:12px; }
+.radio { display:flex; align-items:center; gap:7px; font-weight:500; color:#36443a; }
+.radio input { width:15px; height:15px; }
+.source { border-radius:20px; padding:3px 8px; background:#eef3ec; color:#4c6a48; font-size:9.5px; font-weight:700; }
+.source.custom { background:#e9eef9; color:#34508f; }
+.inheriting { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin:16px 0 4px; font-size:11px; }
+.chip { display:inline-block; margin:2px 4px 2px 0; border-radius:6px; padding:3px 7px; background:#f2f4f1; color:#536057; font-size:10px; }
+.facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin:0; }
+.facts div { padding:10px 12px; border:1px solid #edf0eb; border-radius:8px; background:#fafbf9; }
+.facts dt { color:#89938c; font-size:9.5px; margin-bottom:4px; }
+.facts dd { margin:0; font-size:12px; font-weight:600; }
+.facts dd.bad { color:#9d443a; }
+.summary-list { display:grid; gap:6px; margin:10px 0 0; padding:0; list-style:none; font-size:11.5px; }
+.summary-list li { padding:8px 10px; border-radius:7px; background:#fafbf9; }
+.summary-list li.off { opacity:.6; }
+.actions { display:flex; flex-wrap:wrap; gap:9px; margin-top:16px; }
+.effective { margin-top:20px; padding-top:4px; border-top:1px solid #edf0eb; }
+.notice { margin:10px 0 0; }
+.notice.warning { background:#fff8eb; color:#835716; }
+.muted { color:#879188; font-size:11px; }
+@media (max-width:800px) { .cycle-grid { grid-template-columns:1fr; } }

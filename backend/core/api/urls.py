@@ -12,6 +12,7 @@ from core.api.views import (
     StationConfigurationDetailView, PLCImportTemplateView,
     PLCImportPreviewView, PLCImportConfirmView, WebPushSubscriptionView, WebPushPublicKeyView,
 )
+from core.api.production_schedule import LineProductionScheduleView, StationProductionScheduleView
 
 urlpatterns = [
     path("auth/csrf/", CsrfCookieView.as_view(), name="api-csrf"),
@@ -23,6 +24,14 @@ urlpatterns = [
     path("config/plants/", PlantListView.as_view(), name="config-plants"),
     path("config/lines/", LineListView.as_view(), name="config-lines"),
     path("config/stations/", StationListView.as_view(), name="config-stations"),
+    path(
+        "config/lines/<int:line_id>/production-schedule/",
+        LineProductionScheduleView.as_view(), name="config-line-production-schedule",
+    ),
+    path(
+        "config/stations/<int:station_id>/production-schedule/",
+        StationProductionScheduleView.as_view(), name="config-station-production-schedule",
+    ),
     path("config/stations/<int:station_id>/", StationConfigurationDetailView.as_view(), name="config-station-detail"),
     path("config/stations/<int:station_id>/plcs/", StationPLCListView.as_view(), name="config-station-plcs"),
     path("config/plc-import/template/", PLCImportTemplateView.as_view(), name="plc-import-template"),

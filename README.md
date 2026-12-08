@@ -398,6 +398,14 @@ No PLC tag is used as a cycle-time source. The sample workbook contains a `Start
 
 ### Ideal cycle time
 
+### Station production schedule and idle detection
+
+Open **Stations** (superuser) to configure, per production line, a default ideal cycle time and its shifts (name, start/end, working days, enabled) with breaks inside each shift. A station either inherits the line values or overrides them: the cycle time and the shift/break schedule are overridden independently (`cycle_time_mode` and `schedule_mode`, `INHERIT` or `CUSTOM`). Inherited values are read from the line at evaluation time, so a line change reaches every inheriting station at once; **Restore line defaults** removes a station's overrides. Times are plant-local in `PRODUCTION_REPORTING_TIMEZONE`; an end at or before the start continues into the next day and belongs to the start day's working day.
+
+A station is IDLE once it has had no PASS/FAIL result from any of its PLCs for `2 × ideal cycle time + 30 s` of eligible time: inside an enabled shift, outside its enabled breaks and outside maintenance. Outside a shift or during a break the clock pauses and the station shows OUTSIDE SHIFT or ON BREAK; without an effective cycle time or an enabled shift it shows SCHEDULE NOT CONFIGURED and sends no notifications. The first push is sent at the threshold and then every 120 further eligible seconds; a new result ends the episode. The dashboard status and `send_station_status_push` use the same calculation (`core/services/production_schedule.py`).
+
+API (superuser, CSRF token required for session requests): `GET`/`PUT /api/v1/config/lines/<id>/production-schedule/` and `GET`/`PUT /api/v1/config/stations/<id>/production-schedule/` (the station response includes the `effective` configuration and its sources). Existing stations keep their own ideal cycle time as a CUSTOM override after migrating; no cycle time is invented, and no station is monitored until its line or the station has shifts.
+
 `Station.ideal_cycle_time_seconds` is the expected time for one unit on one PLC of the station, from processing start to result. It is empty until a superuser sets it on the **PLC Configuration** page (select a station, then *Production analytics*) or through `PATCH /api/v1/config/stations/<id>/` with `{"ideal_cycle_time_seconds": 12.5}` (`null` clears it). It is never defaulted. When it is set, the station dashboard shows the ideal next to the measured average and a theoretical capacity of 3600 / ideal units per hour per PLC (× active PLCs for the station, assuming its PLCs run cycles in parallel). Without it the dashboard says that the ideal is not configured. The dashboard does not compute OEE or efficiency, because availability and planned production time are not recorded.
 
 ## Machine idle time and utilization

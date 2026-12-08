@@ -500,7 +500,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
     )
     result = []
     for station in stations:
-        ideal = station.ideal_cycle_time_seconds
+        ideal = station.effective_ideal_cycle_time_seconds
         production = _production(rows.get(station.pk))
         if cycle_metrics is not None:
             production.update(cycle_metrics["by_station"].get(station.pk, {
@@ -569,7 +569,7 @@ def summary(scope: Scope, period: Period) -> dict:
                    )}
     if scope.station:
         station_row = next((item for item in stations if item["id"] == scope.station.pk), None)
-        ideal = scope.station.ideal_cycle_time_seconds
+        ideal = scope.station.effective_ideal_cycle_time_seconds
         ideal_block.update({
             "ideal_cycle_time_seconds": _ideal(ideal),
             "configured": ideal is not None,
@@ -619,17 +619,14 @@ def hourly(scope: Scope, period: Period) -> dict:
             "max_idle_time_seconds": cycle_metrics.get(start, {}).get("max_idle_time_seconds", 0.0),
             **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
-    ideal = scope.station.ideal_cycle_time_seconds if scope.station else None
-    target_stations = (
-        Station.objects.filter(
-            scope.station_filter(), is_active=True,
-            production_line__is_active=True, production_line__plant__is_active=True,
-        )
-        .values_list("ideal_cycle_time_seconds", flat=True)
-    )
+    ideal = scope.station.effective_ideal_cycle_time_seconds if scope.station else None
+    target_stations = Station.objects.filter(
+        scope.station_filter(), is_active=True,
+        production_line__is_active=True, production_line__plant__is_active=True,
+    ).select_related("production_line")
     target_units_per_hour = sum(
         3600 / float(cycle_time)
-        for cycle_time in target_stations
+        for cycle_time in (station.effective_ideal_cycle_time_seconds for station in target_stations)
         if cycle_time is not None and cycle_time > 0
     )
     return {
@@ -722,7 +719,7 @@ def station_live(scope: Scope, include_private: bool) -> dict:
         payload["station"] = {
             "id": station.pk, "code": station.station_id, "name": station.name,
             "polling_interval_ms": station.polling_interval_ms,
-            "ideal_cycle_time_seconds": _ideal(station.ideal_cycle_time_seconds),
+            "ideal_cycle_time_seconds": _ideal(station.effective_ideal_cycle_time_seconds),
         }
         if include_private:
             data_table = getattr(station, "data_table", None)
@@ -748,7 +745,7 @@ def hierarchy() -> dict:
                         "stations": [
                             {
                                 "id": station.pk, "code": station.station_id, "name": station.name,
-                                "ideal_cycle_time_seconds": _ideal(station.ideal_cycle_time_seconds),
+                                "ideal_cycle_time_seconds": _ideal(station.effective_ideal_cycle_time_seconds),
                                 "polling_interval_ms": station.polling_interval_ms,
                                 "active_plcs": station.active_plc_count,
                             }
