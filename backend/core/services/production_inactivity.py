@@ -36,6 +36,9 @@ def production_inactivity_data(scope, now=None):
     elif scope.plant is not None:
         stations = stations.filter(production_line__plant=scope.plant)
 
+    station_maintenance = {
+        row.pk: row for row in stations.only("id", "maintenance_started_at", "maintenance_until")
+    }
     latest_by_station = {
         row["station_id"]: row["last_result_at"]
         for row in ProductionEvent.objects.filter(
@@ -56,6 +59,25 @@ def production_inactivity_data(scope, now=None):
         line = station.production_line
         plant = line.plant
         last_result_at = latest_by_station.get(station.pk)
+        maintenance = station_maintenance.get(station.pk)
+        maintenance_active = bool(
+            maintenance and maintenance.maintenance_until and maintenance.maintenance_until > now
+        )
+        if maintenance_active:
+            statuses.append({
+                "id": f"station:{station.pk}:maintenance",
+                "station": {"id": station.pk, "name": station.name, "code": station.station_id},
+                "line": {"id": line.pk, "name": line.name, "code": line.line_id},
+                "plant": {"id": plant.pk, "name": plant.name, "code": plant.plant_id},
+                "last_result": latest_results.get(station.pk),
+                "last_result_at": last_result_at.isoformat() if last_result_at else None,
+                "elapsed_seconds": None,
+                "status": "maintenance",
+                "connection_status": _connection_status(station, now),
+                "next_notification_at": None,
+                "maintenance_until": maintenance.maintenance_until.isoformat(),
+            })
+            continue
         if last_result_at is None:
             statuses.append({
                 "id": f"station:{station.pk}:no-data",
@@ -71,7 +93,13 @@ def production_inactivity_data(scope, now=None):
             })
             continue
 
-        elapsed = max(0.0, (now - last_result_at).total_seconds())
+        effective_last_result_at = _effective_last_result_at(
+            last_result_at,
+            maintenance.maintenance_started_at if maintenance else None,
+            maintenance.maintenance_until if maintenance else None,
+            now,
+        )
+        elapsed = max(0.0, (now - effective_last_result_at).total_seconds())
         current_status = "live" if elapsed <= LIVE_THRESHOLD_SECONDS else "idle"
         item = {
             "id": f"station:{station.pk}:{last_result_at.isoformat()}",
@@ -84,9 +112,9 @@ def production_inactivity_data(scope, now=None):
             "status": current_status,
             "connection_status": _connection_status(station, now),
             "next_notification_at": (
-                last_result_at + timedelta(seconds=FIRST_ALERT_SECONDS)
+                effective_last_result_at + timedelta(seconds=FIRST_ALERT_SECONDS)
             ).isoformat() if elapsed < FIRST_ALERT_SECONDS else (
-                last_result_at + timedelta(
+                effective_last_result_at + timedelta(
                     seconds=FIRST_ALERT_SECONDS +
                     (int((elapsed - FIRST_ALERT_SECONDS) // REPEAT_ALERT_SECONDS) + 1) * REPEAT_ALERT_SECONDS
                 )
@@ -105,6 +133,17 @@ def production_inactivity_data(scope, now=None):
             "repeat_notification_seconds": REPEAT_ALERT_SECONDS,
         },
     }
+
+
+
+def _effective_last_result_at(last_result_at, maintenance_started_at, maintenance_until, now):
+    """Shift the idle-clock origin by the portion of a completed maintenance window."""
+    if not maintenance_started_at or not maintenance_until:
+        return last_result_at
+    pause_start = max(last_result_at, maintenance_started_at)
+    pause_end = min(now, maintenance_until)
+    paused_seconds = max(0.0, (pause_end - pause_start).total_seconds())
+    return last_result_at + timedelta(seconds=paused_seconds)
 
 
 def _connection_status(station, now):
@@ -161,16 +200,28 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
         station__production_line__is_active=True,
         station__production_line__plant__is_active=True,
         result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
-    ).values("station_id").annotate(last_result_at=Max("occurred_at"))
+    ).values(
+        "station_id", "station__maintenance_started_at", "station__maintenance_until"
+    ).annotate(last_result_at=Max("occurred_at"))
 
     # Create checkpoints before the first due time so the first alert is sent
     # at last_result + 120 seconds, not 5 seconds late on the next loop.
     for row in latest_rows:
-        if now - row["last_result_at"] > live:
+        maintenance_until = row["station__maintenance_until"]
+        if maintenance_until and maintenance_until > now:
+            StationStatusNotification.objects.filter(station_id=row["station_id"]).delete()
+            continue
+        effective_last = _effective_last_result_at(
+            row["last_result_at"],
+            row["station__maintenance_started_at"],
+            maintenance_until,
+            now,
+        )
+        if now - effective_last > live:
             StationStatusNotification.objects.get_or_create(
                 station_id=row["station_id"],
                 last_result_at=row["last_result_at"],
-                defaults={"next_due_at": row["last_result_at"] + first},
+                defaults={"next_due_at": effective_last + first},
             )
 
     due_ids = list(StationStatusNotification.objects.filter(
@@ -178,6 +229,8 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
         station__is_active=True,
         station__production_line__is_active=True,
         station__production_line__plant__is_active=True,
+    ).exclude(
+        station__maintenance_until__gt=now,
     ).order_by("next_due_at").values_list("pk", flat=True)[:limit])
 
     deliveries = 0
@@ -200,9 +253,15 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
                 checkpoint.delete()
                 continue
             station = checkpoint.station
+            if station.maintenance_until and station.maintenance_until > now:
+                checkpoint.delete()
+                continue
+            effective_last = _effective_last_result_at(
+                latest, station.maintenance_started_at, station.maintenance_until, now
+            )
             checkpoint.notification_number += 1
             checkpoint.last_sent_at = now
-            checkpoint.next_due_at = latest + first + repeat * checkpoint.notification_number
+            checkpoint.next_due_at = effective_last + first + repeat * checkpoint.notification_number
             checkpoint.save(update_fields=["notification_number", "last_sent_at", "next_due_at", "updated_at"])
             subscriptions = list(WebPushSubscription.objects.filter(user__is_active=True).select_related("user"))
             dispatch = {
