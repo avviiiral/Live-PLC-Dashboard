@@ -154,7 +154,7 @@ class StationPushDispatcherTests(TestCase):
         self.assertEqual(result["deliveries"], 1)
         send.assert_called_once()
         checkpoint = StationStatusNotification.objects.get(station=self.station)
-        self.assertEqual(checkpoint.next_due_at, last + timedelta(minutes=12))
+        self.assertEqual(checkpoint.next_due_at, last + timedelta(minutes=14))
 
     @patch("core.services.production_inactivity._send_web_push")
     def test_new_result_resets_episode_and_stops_old_repeat_notifications(self, send):
