@@ -416,10 +416,31 @@
       </section>
     </div>
   </div>
+  } @else if (s.scope.level === 'line') {
+    <div class="content" [class.switching]="switching()">
+      <section class="panel span-12">
+        <header>
+          <h2>Station comparison</h2>
+          <p>Compare production output, PASS rate and average cycle time across stations in {{ selectedLine()?.name }}. Select a station row to open its detailed dashboard.</p>
+        </header>
+        @if (!comparisonRows().length) {
+          <div class="viz-empty compact">
+            <strong>No stations available for comparison</strong>
+            <span>Stations configured under this production line will appear here.</span>
+          </div>
+        } @else {
+          <app-comparison-chart [rows]="comparisonRows()" itemLabel="Station"
+            [showIdeal]="true" (rowSelected)="openStation($event)" />
+          @if (s.ideal.stations_missing_ideal) {
+            <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no inputted cycle time configured.</p>
+          }
+        }
+      </section>
+    </div>
   } @else {
     <section class="notice station-selection" aria-live="polite">
       <strong>Select a station to view production analytics</strong>
-      <p>Choose a plant, then a production line, and finally a station. Production figures, charts, machine status, PLC readings and production history will appear after a station is selected.</p>
+      <p>Choose a plant, then a production line, and finally a station. Station comparison is available when a production line is selected. Detailed production figures, charts, machine status, PLC readings and production history appear after a station is selected.</p>
     </section>
   }
 } @else {
