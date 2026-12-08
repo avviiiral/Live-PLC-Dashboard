@@ -11,6 +11,7 @@ from core.services.production_inactivity import (
     dispatch_due_station_status_notifications, production_inactivity_data,
 )
 from core.tests.factories import ist, make_event, make_station
+from rest_framework.test import APIClient
 
 
 class StationStatusTests(TestCase):
@@ -167,3 +168,57 @@ class StationPushDispatcherTests(TestCase):
         dispatch_due_station_status_notifications(now=self.now + timedelta(seconds=5))
         send.assert_not_called()
         self.assertFalse(StationStatusNotification.objects.filter(station=self.station).exists())
+
+
+class StationMaintenanceApiTests(TestCase):
+    def setUp(self):
+        self.station = make_station()
+        self.user = get_user_model().objects.create_user("maintenance-user", password="pw")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.now = ist(2026, 12, 8, 12, 0)
+
+    @patch("core.api.dashboard.timezone.now")
+    def test_maintenance_can_be_enabled_for_an_allowed_duration(self, mocked_now):
+        mocked_now.return_value = self.now
+        response = self.client.post(
+            "/api/v1/dashboard/station-maintenance/",
+            {"station_id": self.station.pk, "under_maintenance": True, "duration_minutes": 30},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["maintenance_active"])
+        self.assertEqual(
+            parse_datetime(response.data["maintenance_until"]),
+            self.now + timedelta(minutes=30),
+        )
+
+    @patch("core.api.dashboard.timezone.now")
+    def test_maintenance_can_be_ended_early_and_idle_pause_is_retained(self, mocked_now):
+        start = self.now
+        mocked_now.return_value = start
+        self.client.post(
+            "/api/v1/dashboard/station-maintenance/",
+            {"station_id": self.station.pk, "under_maintenance": True, "duration_minutes": 60},
+            format="json",
+        )
+        end = start + timedelta(minutes=12)
+        mocked_now.return_value = end
+        response = self.client.post(
+            "/api/v1/dashboard/station-maintenance/",
+            {"station_id": self.station.pk, "under_maintenance": False},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.data["maintenance_active"])
+        self.station.refresh_from_db()
+        self.assertEqual(self.station.maintenance_started_at, start)
+        self.assertEqual(self.station.maintenance_until, end)
+
+    def test_unsupported_duration_is_rejected(self):
+        response = self.client.post(
+            "/api/v1/dashboard/station-maintenance/",
+            {"station_id": self.station.pk, "under_maintenance": True, "duration_minutes": 20},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
