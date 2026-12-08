@@ -112,17 +112,6 @@
       </dl>
     }
 
-    <section class="push-controls" aria-label="Browser push notification settings">
-      <div><strong>Station push notifications</strong><small>Receive an alert when a station remains IDLE for more than 2 minutes, then every 2 minutes until it is LIVE.</small></div>
-      @if (notifications.enabled()) {
-        <button type="button" (click)="notifications.disable()" [disabled]="notifications.busy()">Disable push notifications</button>
-      } @else {
-        <button type="button" (click)="notifications.enable()" [disabled]="notifications.busy() || !notifications.supported">
-          {{ notifications.busy() ? 'Enabling…' : 'Enable push notifications' }}
-        </button>
-      }
-      @if (notifications.error()) { <p role="alert">{{ notifications.error() }}</p> }
-    </section>
     <app-production-inactivity-status [statuses]="stationStatus()?.statuses ?? []" [scopeLevel]="s.scope.level" />
 
     <section class="readout" aria-label="Production figures">
@@ -179,7 +168,7 @@
       </div>
     </section>
 
-    @if (machine(); as m) {
+    @if (s.scope.level !== 'station' && machine(); as m) {
       <section class="readout machine-readout" aria-label="Physical machine state figures">
         <div class="figure">
           <span class="label">Physical machine running time</span>
