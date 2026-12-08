@@ -205,6 +205,37 @@ export class Overview {
     }));
   });
 
+  /** Aggregate station metrics by production line for the plant-level comparison. */
+  readonly lineComparisonRows = computed<ComparisonRow[]>(() => {
+    const summary = this.summary();
+    if (!summary || summary.scope.level !== 'plant') return [];
+    const grouped = new Map<number, {
+      id: number; name: string; total: number; pass: number; cycleSamples: number;
+      weightedCycleTotal: number;
+    }>();
+    for (const station of summary.stations) {
+      const line = grouped.get(station.line.id) ?? {
+        id: station.line.id, name: station.line.name, total: 0, pass: 0,
+        cycleSamples: 0, weightedCycleTotal: 0,
+      };
+      line.total += station.total;
+      line.pass += station.pass;
+      line.cycleSamples += station.cycle_time_samples;
+      if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
+        line.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
+      }
+      grouped.set(station.line.id, line);
+    }
+    return [...grouped.values()].map((line) => ({
+      id: line.id,
+      name: line.name,
+      total: line.total,
+      pass_rate: line.total > 0 ? (line.pass / line.total) * 100 : null,
+      avg_cycle_time_seconds: line.cycleSamples > 0 ? line.weightedCycleTotal / line.cycleSamples : null,
+      selectable: true,
+    }));
+  });
+
   readonly statusRows = computed(() => {
     const byStatus = this.summary()?.connectivity.by_status ?? {};
     return (Object.keys(STATUS_TEXT) as PlcStatus[]).map((status) => ({
@@ -341,6 +372,14 @@ export class Overview {
     this.applyFilters({
       plantId: station.plant.id, lineId: station.line.id, stationId: station.id, date: this.filters().date,
     });
+  }
+
+  /** Drill down from a plant-level line comparison to the selected line. */
+  openLine(lineId: number): void {
+    const plantId = this.filters().plantId;
+    const line = this.selectedPlant()?.lines.find((item) => item.id === lineId);
+    if (!plantId || !line) return;
+    this.applyFilters({ plantId, lineId: line.id, stationId: null, date: this.filters().date });
   }
 
   toggleEvent(uuid: string): void {
