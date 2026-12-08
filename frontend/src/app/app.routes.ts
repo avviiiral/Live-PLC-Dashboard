@@ -18,10 +18,7 @@ export const routes: Routes = [
     path: 'events', component: FeaturePage,
     data: { title: 'Production Events', description: 'Review production results and historical events.' },
   },
-  {
-    path: 'users', component: FeaturePage,
-    data: { title: 'User Management', description: 'Manage users, roles and production-line permissions.' },
-  },
+  { path: 'users', component: UserManagementPage },
   {
     path: 'settings', component: FeaturePage,
     data: { title: 'Settings', description: 'Manage platform configuration and system preferences.' },
