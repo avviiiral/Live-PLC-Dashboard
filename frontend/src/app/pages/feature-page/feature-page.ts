@@ -1,6 +1,9 @@
 ﻿import { Component, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { NotificationService } from '../../services/notification.service';
+import { DashboardService, StationMaintenanceItem } from '../../services/dashboard.service';
+import { firstValueFrom } from 'rxjs';
+import { signal } from '@angular/core';
 
 @Component({
   selector: 'app-feature-page',
@@ -11,7 +14,53 @@ import { NotificationService } from '../../services/notification.service';
       <h1>{{ title }}</h1>
       <p>{{ description }}</p>
 
-      @if (title === 'Settings') {
+      @if (title === 'Production Events') {
+        <section class="events-maintenance" aria-labelledby="station-maintenance-heading">
+          <div class="events-toolbar">
+            <div>
+              <h2 id="station-maintenance-heading">Station maintenance</h2>
+              <p>Temporarily pause station idle tracking and idle notifications during planned maintenance.</p>
+            </div>
+            <button type="button" class="settings-action secondary" (click)="loadMaintenance()" [disabled]="maintenanceLoading()">Refresh</button>
+          </div>
+          @if (maintenanceError()) { <p class="settings-error" role="alert">{{ maintenanceError() }}</p> }
+          @if (maintenanceLoading() && !maintenanceStations().length) {
+            <p class="settings-note">Loading configured stations…</p>
+          } @else if (!maintenanceStations().length) {
+            <p class="settings-note">No active stations are configured.</p>
+          } @else {
+            <div class="maintenance-list">
+              @for (station of maintenanceStations(); track station.id) {
+                <article class="maintenance-row">
+                  <div class="maintenance-identity">
+                    <strong>{{ station.name }}</strong>
+                    <span>{{ station.plant }} / {{ station.line }} · {{ station.code }}</span>
+                    @if (station.maintenance_active && station.maintenance_until) {
+                      <small class="maintenance-until">Under maintenance until {{ formatMaintenanceTime(station.maintenance_until) }}</small>
+                    }
+                  </div>
+                  <label class="duration-control">
+                    <span>Duration</span>
+                    <select [value]="maintenanceDurations()[station.id] ?? station.maintenance_duration_minutes ?? 15"
+                      (change)="setMaintenanceDuration(station.id, $any($event.target).value)"
+                      [disabled]="station.maintenance_active || maintenanceBusy()[station.id]">
+                      @for (duration of maintenanceDurationOptions; track duration) {
+                        <option [value]="duration">{{ duration }} minutes</option>
+                      }
+                    </select>
+                  </label>
+                  <label class="maintenance-toggle">
+                    <input type="checkbox" [checked]="station.maintenance_active"
+                      (change)="toggleMaintenance(station, $any($event.target).checked)"
+                      [disabled]="maintenanceBusy()[station.id]" />
+                    <span>{{ maintenanceBusy()[station.id] ? 'Saving…' : station.maintenance_active ? 'Under Maintenance' : 'Normal monitoring' }}</span>
+                  </label>
+                </article>
+              }
+            </div>
+          }
+        </section>
+      } @else if (title === 'Settings') {
         <section class="settings-card" aria-labelledby="station-notifications-title">
           <div class="settings-copy">
             <h2 id="station-notifications-title">Station push notifications</h2>
@@ -106,6 +155,33 @@ import { NotificationService } from '../../services/notification.service';
       .settings-card { align-items: stretch; flex-direction: column; }
     }
 
+    .events-maintenance {
+      margin-top: 28px;
+      background: #fff;
+      border: 1px solid #e7e9e5;
+      border-radius: 12px;
+      padding: 22px;
+    }
+    .events-toolbar { display:flex; align-items:center; justify-content:space-between; gap:18px; margin-bottom:18px; }
+    .events-toolbar h2 { margin:0 0 6px; }
+    .events-toolbar p { margin:0; color:#68736b; font-size:13px; line-height:1.6; }
+    .maintenance-list { display:flex; flex-direction:column; }
+    .maintenance-row { display:grid; grid-template-columns:minmax(180px,1fr) 150px auto; align-items:center; gap:20px; padding:16px 0; border-top:1px solid #edf0ec; }
+    .maintenance-identity { display:flex; flex-direction:column; gap:4px; min-width:0; }
+    .maintenance-identity strong { font-size:14px; }
+    .maintenance-identity span,.maintenance-identity small { color:#758174; font-size:12px; }
+    .maintenance-identity .maintenance-until { color:#9a6417; }
+    .duration-control { display:flex; flex-direction:column; gap:5px; color:#68736b; font-size:11px; }
+    .duration-control select { width:100%; border:1px solid #dfe5dc; border-radius:7px; padding:8px; background:#fff; color:#263329; font:inherit; }
+    .maintenance-toggle { display:flex; align-items:center; gap:9px; min-width:160px; font-size:12px; font-weight:600; cursor:pointer; }
+    .maintenance-toggle input { width:17px; height:17px; accent-color:#b7791f; }
+    .settings-action.secondary { background:#eef2ed; color:#315d3a; }
+    @media (max-width:700px) {
+      .maintenance-row { grid-template-columns:1fr 1fr; gap:12px; }
+      .maintenance-toggle { grid-column:1 / -1; }
+      .events-toolbar { align-items:flex-start; }
+    }
+
     .feature-placeholder {
       margin-top: 32px;
       min-height: 280px;
@@ -146,7 +222,14 @@ import { NotificationService } from '../../services/notification.service';
 })
 export class FeaturePage {
   private readonly route = inject(ActivatedRoute);
+  private readonly dashboard = inject(DashboardService);
   protected readonly notifications = inject(NotificationService);
+  protected readonly maintenanceStations = signal<StationMaintenanceItem[]>([]);
+  protected readonly maintenanceLoading = signal(false);
+  protected readonly maintenanceError = signal<string | null>(null);
+  protected readonly maintenanceBusy = signal<Record<number, boolean>>({});
+  protected readonly maintenanceDurations = signal<Record<number, number>>({});
+  protected readonly maintenanceDurationOptions = [15, 30, 45, 60];
 
   readonly title = this.route.snapshot.data['title'] as string;
   readonly description = this.route.snapshot.data['description'] as string;
@@ -155,5 +238,54 @@ export class FeaturePage {
     if (this.title === 'Settings') {
       this.notifications.refreshState().catch(() => undefined);
     }
+    if (this.title === 'Production Events') {
+      void this.loadMaintenance();
+    }
+  }
+
+  async loadMaintenance(): Promise<void> {
+    this.maintenanceLoading.set(true);
+    this.maintenanceError.set(null);
+    try {
+      const response = await firstValueFrom(this.dashboard.stationMaintenance());
+      this.maintenanceStations.set(response.stations);
+      this.maintenanceDurations.update((current) => {
+        const next = { ...current };
+        for (const station of response.stations) {
+          next[station.id] ??= station.maintenance_duration_minutes ?? 15;
+        }
+        return next;
+      });
+    } catch (error) {
+      this.maintenanceError.set(error instanceof Error ? error.message : 'Could not load station maintenance status.');
+    } finally {
+      this.maintenanceLoading.set(false);
+    }
+  }
+
+  setMaintenanceDuration(stationId: number, value: string): void {
+    const duration = Number(value);
+    if (this.maintenanceDurationOptions.includes(duration)) {
+      this.maintenanceDurations.update((current) => ({ ...current, [stationId]: duration }));
+    }
+  }
+
+  async toggleMaintenance(station: StationMaintenanceItem, enabled: boolean): Promise<void> {
+    const stationId = station.id;
+    const duration = this.maintenanceDurations()[stationId] ?? 15;
+    this.maintenanceBusy.update((current) => ({ ...current, [stationId]: true }));
+    this.maintenanceError.set(null);
+    try {
+      await firstValueFrom(this.dashboard.setStationMaintenance(stationId, enabled, duration));
+      await this.loadMaintenance();
+    } catch (error) {
+      this.maintenanceError.set(error instanceof Error ? error.message : 'Could not update station maintenance.');
+    } finally {
+      this.maintenanceBusy.update((current) => ({ ...current, [stationId]: false }));
+    }
+  }
+
+  formatMaintenanceTime(value: string): string {
+    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
   }
 }
