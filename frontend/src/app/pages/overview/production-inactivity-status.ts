@@ -18,7 +18,7 @@ interface StatusRow { id: string; label: string; context: string; latest: Statio
       @if (rows().length) {
         <div class="status-list">
           @for (row of rows(); track row.id) {
-            <article class="status-row" [class.is-idle]="row.latest.status === 'idle'" [class.is-no-data]="row.latest.status === 'no_data'" [class.is-maintenance]="row.latest.status === 'maintenance">
+            <article class="status-row" [class.is-idle]="row.latest.status === 'idle'" [class.is-no-data]="row.latest.status === 'no_data'" [class.is-maintenance]="row.latest.status === 'maintenance'">
               <div class="station"><strong>{{ row.label }}</strong><small>{{ row.context }}</small></div>
               <div class="activity">
                 <span class="state" [attr.data-status]="row.latest.status">{{ row.latest.status === 'live' ? 'LIVE' : row.latest.status === 'idle' ? 'IDLE' : row.latest.status === 'maintenance' ? 'UNDER MAINTENANCE' : 'NO DATA' }}</span>
