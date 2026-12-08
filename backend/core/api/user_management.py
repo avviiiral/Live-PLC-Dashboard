@@ -52,6 +52,7 @@ class UserManagementView(APIView):
             "role": item.role.code,
             "role_label": item.role.name,
             "is_active": item.user.is_active,
+            "is_superuser": item.user.is_superuser,
             "manager": item.manager.user.get_full_name() if item.manager_id else None,
             "lines": [{"id": line.id, "name": line.name, "plant": line.plant.name} for line in item.assigned_lines.all()],
             "line_names": ", ".join(line.name for line in item.assigned_lines.all()),
