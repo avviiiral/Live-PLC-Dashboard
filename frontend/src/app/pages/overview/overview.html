@@ -101,6 +101,7 @@
     </div>
   }
 
+  @if (s.scope.level === 'station') {
   <div class="content" [class.switching]="switching()">
     @if (s.scope.level !== 'station') {
       <dl class="inventory" aria-label="Configured assets in view">
@@ -415,6 +416,12 @@
       </section>
     </div>
   </div>
+  } @else {
+    <section class="notice station-selection" aria-live="polite">
+      <strong>Select a station to view production analytics</strong>
+      <p>Choose a plant, then a production line, and finally a station. Production figures, charts, machine status, PLC readings and production history will appear after a station is selected.</p>
+    </section>
+  }
 } @else {
   <section class="loading" role="status">Loading production data…</section>
 }
