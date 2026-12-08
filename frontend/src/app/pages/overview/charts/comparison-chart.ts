@@ -5,7 +5,10 @@ export interface ComparisonRow {
   id: number;
   name: string;
   context?: string;
+  /** Successful production count; displayed as Output. */
   total: number;
+  /** Failed production count, shown as the red segment. */
+  fail: number;
   pass_rate: number | null;
   avg_cycle_time_seconds: number | null;
   ideal_cycle_time_seconds?: number | null;
@@ -32,14 +35,14 @@ const VISIBLE_ROWS = 12;
       <div class="viz-table-wrap">
         <table class="viz-table">
           <thead><tr>
-            <th scope="col">{{ itemLabel() }}</th><th scope="col">Output</th><th scope="col">PASS rate</th><th scope="col">Avg cycle</th>
+            <th scope="col">{{ itemLabel() }}</th><th scope="col">Output (PASS)</th><th scope="col">FAIL</th><th scope="col">PASS rate</th><th scope="col">Avg cycle</th>
             @if (showIdeal()) { <th scope="col">Ideal</th><th scope="col">Against ideal</th> }
           </tr></thead>
           <tbody>
             @for (row of ranked(); track row.id) {
               <tr>
                 <th scope="row">{{ row.name }}@if (row.context) {<small> {{ row.context }}</small>}</th>
-                <td>{{ count(row.total) }}</td><td>{{ percent(row.pass_rate) }}</td><td>{{ seconds(row.avg_cycle_time_seconds) }}</td>
+                <td>{{ count(row.total) }}</td><td>{{ count(row.fail) }}</td><td>{{ percent(row.pass_rate) }}</td><td>{{ seconds(row.avg_cycle_time_seconds) }}</td>
                 @if (showIdeal()) { <td>{{ idealText(row) }}</td><td>{{ deviation(row) }}</td> }
               </tr>
             }
@@ -49,7 +52,7 @@ const VISIBLE_ROWS = 12;
     } @else {
       <div class="grid" [class.with-ideal]="showIdeal()" role="list">
         <div class="head" aria-hidden="true">
-          <span>{{ itemLabel() }}</span><span>Output</span><span class="num">PASS rate</span><span class="num">Avg cycle</span>
+          <span>{{ itemLabel() }}</span><span>Output (PASS)</span><span class="num">FAIL</span><span class="num">PASS rate</span><span class="num">Avg cycle</span>
           @if (showIdeal()) { <span class="num">Ideal</span> }
         </div>
         @for (row of visible(); track row.id) {
@@ -61,10 +64,16 @@ const VISIBLE_ROWS = 12;
             } @else {
               <span class="name"><strong>{{ row.name }}</strong>@if (row.context) {<small>{{ row.context }}</small>}</span>
             }
-            <span class="track">
-              @if (row.total) { <i class="bar" [style.width.%]="share(row)"></i> }
+            <span class="track" role="img" [attr.aria-label]="'PASS ' + count(row.total) + ', FAIL ' + count(row.fail)">
+              @if (row.total + row.fail > 0) {
+                <span class="stack" [style.width.%]="share(row)">
+                  @if (row.total > 0) { <i class="bar pass-bar" [style.flex]="row.total"></i> }
+                  @if (row.fail > 0) { <i class="bar fail-bar" [style.flex]="row.fail"></i> }
+                </span>
+              }
               <b>{{ count(row.total) }}</b>
             </span>
+            <span class="num">{{ count(row.fail) }}</span>
             <span class="num">{{ percent(row.pass_rate) }}</span>
             <span class="num">{{ seconds(row.avg_cycle_time_seconds) }}</span>
             @if (showIdeal()) {
@@ -81,8 +90,8 @@ const VISIBLE_ROWS = 12;
   styles: [`
     :host { display:block; }
     .grid { display:grid; gap:2px; }
-    .head, .row { display:grid; grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 70px 74px; gap:14px; align-items:center; }
-    .with-ideal .head, .with-ideal .row { grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 70px 74px 92px; }
+    .head, .row { display:grid; grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 52px 70px 74px; gap:14px; align-items:center; }
+    .with-ideal .head, .with-ideal .row { grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 52px 70px 74px 92px; }
     .head { font-size:11px; color:var(--viz-muted); padding:0 0 6px; border-bottom:1px solid var(--viz-grid); }
     .row { padding:9px 0; border-bottom:1px solid var(--viz-grid); }
     .row:last-child { border-bottom:0; }
@@ -91,7 +100,10 @@ const VISIBLE_ROWS = 12;
     .open:hover strong { text-decoration:underline; text-underline-offset:3px; } .name strong { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .name small { font-size:11px; color:var(--viz-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .track { display:flex; align-items:center; gap:8px; min-width:0; }
-    .bar { display:block; height:14px; max-width:calc(100% - 56px); background:var(--viz-measure); border-radius:0 4px 4px 0; }
+    .stack { display:flex; flex:0 1 auto; min-width:0; max-width:calc(100% - 56px); height:14px; overflow:hidden; border-radius:0 4px 4px 0; }
+    .bar { display:block; min-width:0; height:14px; }
+    .pass-bar { background:#16a34a; }
+    .fail-bar { background:#dc2626; }
     .track b { font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
     .num { font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
     .ideal { display:grid; } .ideal small { font-size:10.5px; color:var(--viz-muted); }
@@ -99,7 +111,9 @@ const VISIBLE_ROWS = 12;
     .more { margin:10px 0 0; }
     @media (max-width:700px) {
       .head { display:none; }
-      .row, .with-ideal .row { grid-template-columns:1fr 1fr; row-gap:6px; }
+      .row, .with-ideal .row { grid-template-columns:1fr 64px 64px; row-gap:6px; }
+      .row .name { grid-column:1 / -1; }
+      .row .track { grid-column:1 / -1; order:0; }
       .track { grid-column:1 / -1; order:-1; }
     }
   `],
@@ -123,7 +137,9 @@ export class ComparisonChart {
   private readonly maxTotal = computed(() => Math.max(1, ...this.rows().map((row) => row.total)));
 
   protected share(row: ComparisonRow): number {
-    return Math.max(0.8, (row.total / this.maxTotal()) * 100);
+    const outputTotal = row.total + row.fail;
+    const maxOutput = Math.max(1, ...this.rows().map((item) => item.total + item.fail));
+    return Math.max(0.8, (outputTotal / maxOutput) * 100);
   }
 
   protected idealText(row: ComparisonRow): string {
