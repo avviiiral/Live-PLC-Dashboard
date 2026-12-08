@@ -25,7 +25,6 @@ import {
 } from './format';
 import { MachineAlerts } from './machine-alerts';
 import { ProductionInactivityStatusComponent } from './production-inactivity-status';
-import { NotificationService } from '../../services/notification.service';
 
 export const POLL_INTERVAL_MS = 4000;
 export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
@@ -67,7 +66,6 @@ function pageVisible(): boolean {
 export class Overview {
   private readonly api = inject(DashboardService);
   protected readonly auth = inject(AuthService);
-  protected readonly notifications = inject(NotificationService);
 
   readonly hierarchy = signal<Hierarchy | null>(null);
   readonly filters = signal<DashboardFilters>(ALL_FILTERS);
@@ -277,8 +275,6 @@ export class Overview {
   });
 
   constructor() {
-    this.notifications.refreshState().catch(() => undefined);
-
     this.filters$.pipe(
       distinctUntilChanged(sameFilters),
       switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
