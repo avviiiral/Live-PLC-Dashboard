@@ -192,13 +192,13 @@ export class Overview {
     if (!summary) return [];
     if (summary.scope.level === 'station') {
       return summary.breakdown.items.map((item) => ({
-        id: item.id, name: item.name, context: item.code, total: item.total,
+        id: item.id, name: item.name, context: item.code, total: item.pass, fail: item.fail,
         pass_rate: item.pass_rate, avg_cycle_time_seconds: item.avg_cycle_time_seconds, selectable: false,
       }));
     }
     const showContext = summary.scope.level !== 'line';
     return summary.stations.map((station) => ({
-      id: station.id, name: station.name, total: station.total, pass_rate: station.pass_rate, selectable: true,
+      id: station.id, name: station.name, total: station.pass, fail: station.fail, pass_rate: station.pass_rate, selectable: true,
       avg_cycle_time_seconds: station.avg_cycle_time_seconds,
       ideal_cycle_time_seconds: station.ideal_cycle_time_seconds,
       context: showContext ? `${station.plant.name} / ${station.line.name}` : undefined,
@@ -210,16 +210,16 @@ export class Overview {
     const summary = this.summary();
     if (!summary || summary.scope.level !== 'all') return [];
     const grouped = new Map<number, {
-      id: number; name: string; total: number; pass: number; cycleSamples: number;
+      id: number; name: string; total: number; fail: number; cycleSamples: number;
       weightedCycleTotal: number;
     }>();
     for (const station of summary.stations) {
       const plant = grouped.get(station.plant.id) ?? {
-        id: station.plant.id, name: station.plant.name, total: 0, pass: 0,
+        id: station.plant.id, name: station.plant.name, total: 0, fail: 0,
         cycleSamples: 0, weightedCycleTotal: 0,
       };
-      plant.total += station.total;
-      plant.pass += station.pass;
+      plant.total += station.pass;
+      plant.fail += station.fail;
       plant.cycleSamples += station.cycle_time_samples;
       if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
         plant.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
@@ -230,7 +230,8 @@ export class Overview {
       id: plant.id,
       name: plant.name,
       total: plant.total,
-      pass_rate: plant.total > 0 ? (plant.pass / plant.total) * 100 : null,
+      fail: plant.fail,
+      pass_rate: (plant.total + plant.fail) > 0 ? (plant.total / (plant.total + plant.fail)) * 100 : null,
       avg_cycle_time_seconds: plant.cycleSamples > 0 ? plant.weightedCycleTotal / plant.cycleSamples : null,
       selectable: true,
     }));
@@ -246,11 +247,11 @@ export class Overview {
     }>();
     for (const station of summary.stations) {
       const line = grouped.get(station.line.id) ?? {
-        id: station.line.id, name: station.line.name, total: 0, pass: 0,
+        id: station.line.id, name: station.line.name, total: 0, fail: 0,
         cycleSamples: 0, weightedCycleTotal: 0,
       };
-      line.total += station.total;
-      line.pass += station.pass;
+      line.total += station.pass;
+      line.fail += station.fail;
       line.cycleSamples += station.cycle_time_samples;
       if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
         line.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
@@ -261,7 +262,8 @@ export class Overview {
       id: line.id,
       name: line.name,
       total: line.total,
-      pass_rate: line.total > 0 ? (line.pass / line.total) * 100 : null,
+      fail: line.fail,
+      pass_rate: (line.total + line.fail) > 0 ? (line.total / (line.total + line.fail)) * 100 : null,
       avg_cycle_time_seconds: line.cycleSamples > 0 ? line.weightedCycleTotal / line.cycleSamples : null,
       selectable: true,
     }));
