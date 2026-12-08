@@ -247,6 +247,22 @@ export function filterParams(filters: DashboardFilters): HttpParams {
 export class DashboardService {
   private readonly http = inject(HttpClient);
 
+  stationMaintenance(): Observable<StationMaintenanceList> {
+    return this.http.get<StationMaintenanceList>(`${apiBase()}/dashboard/station-maintenance/`, { withCredentials: true });
+  }
+
+  setStationMaintenance(
+    stationId: number,
+    underMaintenance: boolean,
+    durationMinutes?: number,
+  ): Observable<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }> {
+    return this.http.post<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }>(
+      `${apiBase()}/dashboard/station-maintenance/`,
+      { station_id: stationId, under_maintenance: underMaintenance, duration_minutes: durationMinutes },
+      { withCredentials: true },
+    );
+  }
+
   monthlyProduction(filters: DashboardFilters, month: string): Observable<MonthlyProduction> {
     const params = filterParams({ ...filters, date: null }).set('month', month);
     return this.http.get<MonthlyProduction>(`${apiBase()}/dashboard/monthly-production/`, { params, withCredentials: true });
@@ -355,4 +371,27 @@ export interface ProductionInactivityResponse {
   statuses: ProductionInactivityStatus[];
   alerts: ProductionInactivityAlert[];
   generated_at: string;
+}
+
+
+export interface StationMaintenanceItem {
+  id: number;
+  code: string;
+  name: string;
+  line: string;
+  plant: string;
+  maintenance_active: boolean;
+  maintenance_started_at: string | null;
+  maintenance_until: string | null;
+  maintenance_duration_minutes: number | null;
+}
+export interface StationMaintenanceList {
+  stations: StationMaintenanceItem[];
+  duration_options: number[];
+  generated_at: string;
+}
+export interface StationMaintenanceUpdate {
+  station_id: number;
+  under_maintenance: boolean;
+  duration_minutes?: number;
 }
