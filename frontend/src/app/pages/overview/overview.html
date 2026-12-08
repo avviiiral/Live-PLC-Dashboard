@@ -379,8 +379,7 @@
             <table class="viz-table">
               <thead><tr>
                 <th scope="col">Time</th><th scope="col">Result</th><th scope="col" class="num">Cycle time</th><th scope="col">PLC</th>
-                @if (s.scope.level !== 'station') { <th scope="col">Station</th> }
-                @if (s.scope.level === 'station') { <th scope="col"><span class="sr-only">Tag values</span></th> }
+                <th scope="col">Station</th>
               </tr></thead>
               <tbody>
                 @for (event of events(); track event.event_uuid) {
@@ -389,11 +388,7 @@
                     <td><span class="result" [attr.data-result]="event.result">{{ event.result }}</span></td>
                     <td class="num">{{ seconds(event.cycle_time_seconds) }}</td>
                     <td>{{ event.plc.name }}</td>
-                    @if (s.scope.level !== 'station') { <td>{{ event.station.name }}</td> }
-                    @if (s.scope.level === 'station') {
-                      <td><button type="button" class="link" (click)="toggleEvent(event.event_uuid)" [attr.aria-expanded]="expandedEvent() === event.event_uuid">
-                        {{ expandedEvent() === event.event_uuid ? 'Hide values' : 'Show values' }}</button></td>
-                    }
+                    <td>{{ event.station.name }}</td>
                   </tr>
                   @if (expandedEvent() === event.event_uuid) {
                     <tr class="values-row"><td colspan="5">
