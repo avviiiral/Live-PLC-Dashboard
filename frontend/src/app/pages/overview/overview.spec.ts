@@ -138,9 +138,11 @@ describe('Overview dashboard', () => {
     expect(summary.request.params.get('station_id')).toBe('101');
     expect(summary.request.params.has('line_id')).toBe(false);
     respond('station', true, summary);
-    expect(text()).toContain('PLC devices');
-    expect(text()).toContain('Tester 2');
-    expect(text()).toContain('Connection error');
+    expect(text()).not.toContain('PLC devices');
+    expect(text()).not.toContain('Physical machine state');
+    expect(text()).not.toContain('Recent production');
+    expect(text()).not.toContain('Monthly production');
+    expect(text()).not.toContain('Tester 2');
     expect(text()).toContain('Capacity at inputted cycle time');
     expect(text()).toContain('Inputted cycle time (backend)');
     expect(text()).toContain('12.0 s');
@@ -367,6 +369,7 @@ describe('Overview dashboard', () => {
     take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
     expect(element().querySelector('.machine-readout')).toBeNull();
+    expect(text()).not.toContain('Physical machine state');
   });
 
   it('explains a missing machine-state tag instead of showing zero', () => {
