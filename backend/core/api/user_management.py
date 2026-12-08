@@ -63,7 +63,7 @@ class UserManagementView(APIView):
             current = profile.role.code
             next_role = ROLE_ORDER[ROLE_ORDER.index(current) + 1] if current in ROLE_ORDER and ROLE_ORDER.index(current) < len(ROLE_ORDER)-1 else None
         lines = [{"id": line.id, "name": line.name, "plant": line.plant.name} for line in allowed_lines(request.user, profile).select_related("plant").order_by("plant__name", "name")]
-        return Response({"users": users, "next_role": next_role, "next_role_label": ROLE_LABELS.get(next_role), "lines": lines, "is_superuser": request.user.is_superuser, "roles": [{"code": code, "name": ROLE_LABELS[code]} for code in ROLE_ORDER] if request.user.is_superuser else []})
+        return Response({"users": users, "next_role": next_role, "next_role_label": ROLE_LABELS.get(next_role), "lines": lines, "is_superuser": request.user.is_superuser, "current_user_id": request.user.pk, "roles": [{"code": code, "name": ROLE_LABELS[code]} for code in ROLE_ORDER] if request.user.is_superuser else []})
 
     def post(self, request):
         profile = profile_for(request.user)
@@ -130,7 +130,12 @@ class UserManagementView(APIView):
         if "whatsapp_number" in request.data:
             target.whatsapp_number = str(request.data["whatsapp_number"]).strip()
         if "is_active" in request.data:
-            user.is_active = bool(request.data["is_active"])
+            active_value = request.data["is_active"]
+            if not isinstance(active_value, bool):
+                return Response({"detail": "is_active must be a boolean."}, status=400)
+            if user.pk == request.user.pk and not active_value:
+                return Response({"detail": "You cannot deactivate the account currently in use."}, status=400)
+            user.is_active = active_value
         if "role" in request.data:
             if not request.user.is_superuser:
                 return Response({"detail": "Only a superuser can change user roles."}, status=403)
