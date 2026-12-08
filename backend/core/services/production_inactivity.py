@@ -37,7 +37,7 @@ def production_inactivity_data(scope, now=None):
         stations = stations.filter(production_line__plant=scope.plant)
 
     station_maintenance = {
-        row.pk: row for row in stations.only("id", "maintenance_started_at", "maintenance_until")
+        row.pk: row for row in stations.only("id", "production_line_id", "maintenance_started_at", "maintenance_until")
     }
     latest_by_station = {
         row["station_id"]: row["last_result_at"]
