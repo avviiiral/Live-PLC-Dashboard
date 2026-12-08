@@ -1,9 +1,8 @@
-﻿import { Component, inject } from '@angular/core';
+﻿import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { NotificationService } from '../../services/notification.service';
 import { DashboardService, StationMaintenanceItem } from '../../services/dashboard.service';
 import { firstValueFrom } from 'rxjs';
-import { signal } from '@angular/core';
 
 @Component({
   selector: 'app-feature-page',
