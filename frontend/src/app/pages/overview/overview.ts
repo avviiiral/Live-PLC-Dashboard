@@ -242,7 +242,7 @@ export class Overview {
     const summary = this.summary();
     if (!summary || summary.scope.level !== 'plant') return [];
     const grouped = new Map<number, {
-      id: number; name: string; total: number; pass: number; cycleSamples: number;
+      id: number; name: string; total: number; fail: number; cycleSamples: number;
       weightedCycleTotal: number;
     }>();
     for (const station of summary.stations) {
