@@ -437,10 +437,28 @@
         }
       </section>
     </div>
+  } @else if (s.scope.level === 'plant') {
+    <div class="content" [class.switching]="switching()">
+      <section class="panel span-12">
+        <header>
+          <h2>Production line comparison</h2>
+          <p>Compare total output, PASS rate and average cycle time across all production lines in {{ selectedPlant()?.name }}. Select a line to view its station comparison.</p>
+        </header>
+        @if (!lineComparisonRows().length) {
+          <div class="viz-empty compact">
+            <strong>No production lines available for comparison</strong>
+            <span>Configured lines and their production results will appear here.</span>
+          </div>
+        } @else {
+          <app-comparison-chart [rows]="lineComparisonRows()" itemLabel="Production line"
+            [showIdeal]="false" (rowSelected)="openLine($event)" />
+        }
+      </section>
+    </div>
   } @else {
     <section class="notice station-selection" aria-live="polite">
       <strong>Select a station to view production analytics</strong>
-      <p>Choose a plant, then a production line, and finally a station. Station comparison is available when a production line is selected. Detailed production figures, charts, machine status, PLC readings and production history appear after a station is selected.</p>
+      <p>Choose a plant, then a production line, and finally a station. Plant selection shows a comparison of its production lines; selecting a line shows its station comparison. Detailed production figures, charts, machine status, PLC readings and production history appear after a station is selected.</p>
     </section>
   }
 } @else {
