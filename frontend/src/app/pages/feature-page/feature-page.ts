@@ -72,7 +72,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
         <section class="settings-card" aria-labelledby="station-notifications-title">
           <div class="settings-copy">
             <h2 id="station-notifications-title">Station push notifications</h2>
-            <p>Receive an alert when a station remains IDLE for more than 2 minutes, then every 2 minutes until it is LIVE.</p>
+            <p>Receive an alert when a station records no PASS/FAIL result for 2 × its ideal cycle time + 30 seconds of scheduled shift time, then every 2 minutes of scheduled time until it produces again. Breaks, maintenance and time outside shifts do not count.</p>
             @if (!notifications.supported) {
               <p class="settings-note" role="status">This browser does not support Web Push notifications. Use a supported browser over localhost or HTTPS.</p>
             } @else if (notifications.enabled()) {

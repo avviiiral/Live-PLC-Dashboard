@@ -321,6 +321,9 @@ export class DashboardService {
   }
 }
 
+export type StationActivity =
+  | 'live' | 'idle' | 'maintenance' | 'outside_shift' | 'on_break' | 'no_data' | 'not_configured';
+export interface ScheduleWindow { name: string; start_time: string; end_time: string; }
 export interface StationStatus {
   id: string;
   station: Ref;
@@ -328,17 +331,30 @@ export interface StationStatus {
   plant: Ref;
   last_result: 'PASS' | 'FAIL' | null;
   last_result_at: string | null;
+  /** Same value as active_idle_seconds: scheduled time without a PASS/FAIL result. */
   elapsed_seconds: number | null;
-  status: 'live' | 'idle' | 'no_data' | 'maintenance';
+  active_idle_seconds: number | null;
+  status: StationActivity;
   maintenance_until?: string | null;
   connection_status: 'connected' | 'stale' | 'error' | 'disconnected' | 'unknown' | 'no_plcs';
   next_notification_at: string | null;
+  effective_cycle_time_seconds: number | null;
+  idle_multiplier: number;
+  idle_grace_seconds: number;
+  idle_threshold_seconds: number | null;
+  cycle_time_mode: 'INHERIT' | 'CUSTOM';
+  schedule_mode: 'INHERIT' | 'CUSTOM';
+  effective_schedule_source: 'line' | 'station';
+  current_shift: ScheduleWindow | null;
+  current_break: ScheduleWindow | null;
+  monitoring_enabled: boolean;
+  configuration_issues: string[];
 }
 export interface StationStatusResponse {
   scope: { level: 'all' | 'plant' | 'line' | 'station' };
   statuses: StationStatus[];
   alerts: StationStatus[];
-  thresholds: { live_seconds: number; first_notification_seconds: number; repeat_notification_seconds: number };
+  thresholds: { idle_multiplier: number; idle_grace_seconds: number; repeat_notification_seconds: number };
   generated_at: string;
 }
 export interface ProductionInactivityAlert {

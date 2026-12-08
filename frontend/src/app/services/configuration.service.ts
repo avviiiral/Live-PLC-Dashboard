@@ -61,6 +61,82 @@ export interface ImportResult {
   collector_reload: string;
   collector_reload_error: string | null;
 }
+export type ConfigMode = 'INHERIT' | 'CUSTOM';
+export type ConfigSource = 'line' | 'station';
+export interface ShiftBreakConfig {
+  id?: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  is_enabled: boolean;
+}
+export interface ShiftConfig {
+  id?: number;
+  name: string;
+  start_time: string;
+  end_time: string;
+  /** ISO weekdays of the day the shift starts, Monday = 1. */
+  working_days: number[];
+  is_enabled: boolean;
+  breaks: ShiftBreakConfig[];
+}
+export interface LineSchedule {
+  line: { id: number; line_id: string; name: string; plant: { id: number; name: string } };
+  default_ideal_cycle_time_seconds: number | null;
+  default_idle_threshold_seconds: number | null;
+  timezone: string;
+  shifts: ShiftConfig[];
+  inheriting_stations: {
+    id: number;
+    station_id: string;
+    name: string;
+    inherits_cycle_time: boolean;
+    inherits_schedule: boolean;
+  }[];
+}
+export interface EffectiveShift {
+  name: string;
+  start_time: string;
+  end_time: string;
+  working_days: number[];
+  breaks: { name: string; start_time: string; end_time: string }[];
+}
+export interface EffectiveProductionConfig {
+  cycle_time_seconds: number | null;
+  cycle_time_source: ConfigSource;
+  idle_multiplier: number;
+  idle_grace_seconds: number;
+  idle_threshold_seconds: number | null;
+  repeat_notification_seconds: number;
+  schedule_source: ConfigSource;
+  shifts: EffectiveShift[];
+  working_days: number[];
+  timezone: string;
+  monitoring_enabled: boolean;
+  issues: string[];
+}
+export interface StationSchedule {
+  station: {
+    id: number;
+    station_id: string;
+    name: string;
+    is_active: boolean;
+    line: { id: number; line_id: string; name: string };
+    plant: { id: number; name: string };
+  };
+  cycle_time_mode: ConfigMode;
+  ideal_cycle_time_seconds: number | null;
+  schedule_mode: ConfigMode;
+  shifts: ShiftConfig[];
+  line_defaults: { default_ideal_cycle_time_seconds: number | null; shifts: ShiftConfig[] };
+  effective: EffectiveProductionConfig;
+}
+export interface StationScheduleUpdate {
+  cycle_time_mode: ConfigMode;
+  ideal_cycle_time_seconds: number | null;
+  schedule_mode: ConfigMode;
+  shifts: ShiftConfig[];
+}
 const apiBase = () => `${window.location.protocol}//${window.location.hostname}:8000/api/v1`;
 
 @Injectable({ providedIn: 'root' })
@@ -179,6 +255,38 @@ export class ConfigurationService {
     anchor.download = 'PLC_Configuration_Template.xlsx';
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+  lineSchedule(lineId: number) {
+    return firstValueFrom(
+      this.http.get<LineSchedule>(`${apiBase()}/config/lines/${lineId}/production-schedule/`, {
+        withCredentials: true,
+      }),
+    );
+  }
+  saveLineSchedule(lineId: number, defaultIdealCycleTime: number | null, shifts: ShiftConfig[]) {
+    return firstValueFrom(
+      this.http.put<LineSchedule>(
+        `${apiBase()}/config/lines/${lineId}/production-schedule/`,
+        { default_ideal_cycle_time_seconds: defaultIdealCycleTime, shifts },
+        { withCredentials: true },
+      ),
+    );
+  }
+  stationSchedule(stationId: number) {
+    return firstValueFrom(
+      this.http.get<StationSchedule>(`${apiBase()}/config/stations/${stationId}/production-schedule/`, {
+        withCredentials: true,
+      }),
+    );
+  }
+  saveStationSchedule(stationId: number, update: StationScheduleUpdate) {
+    return firstValueFrom(
+      this.http.put<StationSchedule>(
+        `${apiBase()}/config/stations/${stationId}/production-schedule/`,
+        update,
+        { withCredentials: true },
+      ),
+    );
   }
   updateInactivityThreshold(stationId: number, seconds: number | null) {
     return firstValueFrom(

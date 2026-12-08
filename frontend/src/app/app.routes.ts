@@ -12,10 +12,7 @@ export const routes: Routes = [
     component: ConfigurationPage,
   },
   { path: 'login', component: LoginPage },
-  {
-    path: 'stations', component: FeaturePage,
-    data: { title: 'Stations', description: 'Manage and monitor your production stations.' },
-  },
+  { path: 'stations', loadComponent: () => import('./pages/stations/stations').then((m) => m.StationsPage) },
   {
     path: 'events', component: FeaturePage,
     data: { title: 'Production Events', description: 'Review production results and historical events.' },

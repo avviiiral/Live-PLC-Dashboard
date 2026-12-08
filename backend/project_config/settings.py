@@ -158,10 +158,8 @@ CYCLE_TIME_MAX_POLL_GAP_FACTOR = env_positive_number("CYCLE_TIME_MAX_POLL_GAP_FA
 # Default idle-alert threshold; a station's machine_state_config may override it.
 MACHINE_IDLE_ALERT_THRESHOLD_SECONDS = env_positive_number("MACHINE_IDLE_ALERT_THRESHOLD_SECONDS", 900)
 
-# Station production-activity status / browser Web Push.
-STATION_STATUS_LIVE_SECONDS = 60
-STATION_STATUS_FIRST_ALERT_SECONDS = 120
-STATION_STATUS_REPEAT_ALERT_SECONDS = 120
+# Browser Web Push. Station IDLE rules (2 x ideal cycle time + 30 s of scheduled
+# time, repeat every 120 s) are fixed in core.services.production_schedule.
 WEB_PUSH_VAPID_PUBLIC_KEY = os.getenv("WEB_PUSH_VAPID_PUBLIC_KEY", "").strip()
 WEB_PUSH_VAPID_PRIVATE_KEY = os.getenv("WEB_PUSH_VAPID_PRIVATE_KEY", "").strip()
 WEB_PUSH_VAPID_CLAIMS_EMAIL = os.getenv("WEB_PUSH_VAPID_CLAIMS_EMAIL", "mailto:admin@example.com").strip()

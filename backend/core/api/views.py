@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 
 from collector.services.runtime import collector_runtime
 from core.api.permissions import IsSuperuser
-from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
+from core.models import ConfigurationMode, Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
 from core.services.machine_state import MachineStateConfigError, parse_machine_state_config
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
 from core.services.station_tables import StationTableError, ensure_station_table
@@ -105,11 +105,15 @@ def parse_ideal_cycle_time(value):
 
 def station_payload(station):
     ideal = station.ideal_cycle_time_seconds
+    effective = station.effective_ideal_cycle_time_seconds
     return {
         "id": station.pk, "station_id": station.station_id, "name": station.name,
         "polling_interval_ms": station.polling_interval_ms,
         "reconnect_interval_ms": station.reconnect_interval_ms,
         "ideal_cycle_time_seconds": float(ideal) if ideal is not None else None,
+        "cycle_time_mode": station.cycle_time_mode,
+        "effective_ideal_cycle_time_seconds": float(effective) if effective is not None else None,
+        "schedule_mode": station.schedule_mode,
         "machine_state_config": station.machine_state_config or None,
         "no_result_alert_threshold_seconds":station.no_result_alert_threshold_seconds,
     }
@@ -174,7 +178,7 @@ class StationListView(SuperuserAPIView):
             station_payload(item)
             for item in Station.objects.filter(
                 production_line_id=line_id, production_line__is_active=True, is_active=True
-            ).order_by("name")
+            ).select_related("production_line").order_by("name")
         ])
 
     def post(self, request):
@@ -195,6 +199,7 @@ class StationListView(SuperuserAPIView):
             with transaction.atomic():
                 item = Station.objects.create(
                     production_line=line, name=name, ideal_cycle_time_seconds=ideal,
+                    cycle_time_mode=ConfigurationMode.INHERIT if ideal is None else ConfigurationMode.CUSTOM,
                     event_detection_config={
                         "trigger_tag": "Result_MW3112", "active_values": [1, 2],
                         "rearm_value": 0, "processing_value": 3,
@@ -275,6 +280,8 @@ class StationConfigurationDetailView(SuperuserAPIView):
             if error:
                 return Response({"detail": error}, status=400)
             updates["ideal_cycle_time_seconds"] = ideal
+            # A station value is an override; clearing it returns the station to the line default.
+            updates["cycle_time_mode"] = ConfigurationMode.INHERIT if ideal is None else ConfigurationMode.CUSTOM
         if "machine_state_config" in request.data:
             try:
                 updates["machine_state_config"] = parse_machine_state_config(request.data["machine_state_config"]) or {}
