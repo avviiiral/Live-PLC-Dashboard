@@ -35,19 +35,23 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
                   <div class="maintenance-identity">
                     <strong>{{ station.name }}</strong>
                     <span>{{ station.plant }} / {{ station.line }} · {{ station.code }}</span>
-                    @if (station.maintenance_active && station.maintenance_until) {
-                      <small class="maintenance-until">Under maintenance until {{ formatMaintenanceTime(station.maintenance_until) }}</small>
+                    @if (station.maintenance_active) {
+                      <small class="maintenance-until">
+                        Under maintenance since {{ station.maintenance_started_at ? formatMaintenanceTime(station.maintenance_started_at) : 'start time unavailable' }}
+                      </small>
+                    } @else if (station.maintenance_started_at && station.maintenance_until) {
+                      <small class="maintenance-until">
+                        Last maintenance: {{ formatMaintenanceTime(station.maintenance_started_at) }} – {{ formatMaintenanceTime(station.maintenance_until) }}
+                      </small>
                     }
                   </div>
-                  <label class="duration-control">
-                    <span>Duration</span>
-                    <select [value]="maintenanceDurations()[station.id] ?? station.maintenance_duration_minutes ?? 15"
-                      (change)="setMaintenanceDuration(station.id, $any($event.target).value)"
-                      [disabled]="station.maintenance_active || maintenanceBusy()[station.id]">
-                      @for (duration of maintenanceDurationOptions; track duration) {
-                        <option [value]="duration">{{ duration }} minutes</option>
-                      }
-                    </select>
+                  <label class="maintenance-start-control">
+                    <span>Maintenance started at ({{ maintenanceTimezone() }})</span>
+                    <input type="datetime-local"
+                      [value]="maintenanceStartTimes()[station.id] ?? maintenanceNowLocal()"
+                      [max]="maintenanceNowLocal()"
+                      (change)="setMaintenanceStartTime(station.id, $any($event.target).value)"
+                      [disabled]="station.maintenance_active || maintenanceBusy()[station.id]" />
                   </label>
                   <div class="maintenance-toggle">
                     <button type="button" class="maintenance-switch"
@@ -174,13 +178,13 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
     .events-toolbar h2 { margin:0 0 6px; }
     .events-toolbar p { margin:0; color:#68736b; font-size:13px; line-height:1.6; }
     .maintenance-list { display:flex; flex-direction:column; }
-    .maintenance-row { display:grid; grid-template-columns:minmax(180px,1fr) 150px auto; align-items:center; gap:20px; padding:16px 0; border-top:1px solid #edf0ec; }
+    .maintenance-row { display:grid; grid-template-columns:minmax(180px,1fr) minmax(220px,280px) auto; align-items:center; gap:20px; padding:16px 0; border-top:1px solid #edf0ec; }
     .maintenance-identity { display:flex; flex-direction:column; gap:4px; min-width:0; }
     .maintenance-identity strong { font-size:14px; }
     .maintenance-identity span,.maintenance-identity small { color:#758174; font-size:12px; }
     .maintenance-identity .maintenance-until { color:#9a6417; }
-    .duration-control { display:flex; flex-direction:column; gap:5px; color:#68736b; font-size:11px; }
-    .duration-control select { width:100%; border:1px solid #dfe5dc; border-radius:7px; padding:8px; background:#fff; color:#263329; font:inherit; }
+    .maintenance-start-control { display:flex; flex-direction:column; gap:5px; color:#68736b; font-size:11px; min-width:0; }
+    .maintenance-start-control input { width:100%; min-width:0; box-sizing:border-box; border:1px solid #dfe5dc; border-radius:7px; padding:8px; background:#fff; color:#263329; font:inherit; }
     .maintenance-toggle { display:flex; align-items:center; justify-content:flex-start; gap:11px; min-width:180px; font-size:12px; font-weight:600; }
     .maintenance-toggle-label { color:#263329; white-space:nowrap; }
     .maintenance-switch {
@@ -264,8 +268,9 @@ export class FeaturePage {
   protected readonly maintenanceLoading = signal(false);
   protected readonly maintenanceError = signal<string | null>(null);
   protected readonly maintenanceBusy = signal<Record<number, boolean>>({});
-  protected readonly maintenanceDurations = signal<Record<number, number>>({});
-  protected readonly maintenanceDurationOptions = [15, 30, 45, 60];
+  protected readonly maintenanceStartTimes = signal<Record<number, string>>({});
+  protected readonly maintenanceTimezone = signal("Asia/Kolkata");
+  protected readonly maintenanceNowLocal = signal("");
 
   readonly title = this.route.snapshot.data['title'] as string;
   readonly description = this.route.snapshot.data['description'] as string;
@@ -288,10 +293,14 @@ export class FeaturePage {
     try {
       const response = await firstValueFrom(this.dashboard.stationMaintenance());
       this.maintenanceStations.set(response.stations);
-      this.maintenanceDurations.update((current) => {
+      this.maintenanceTimezone.set(response.maintenance_timezone || "Asia/Kolkata");
+      this.maintenanceNowLocal.set(response.maintenance_now_local || "");
+      this.maintenanceStartTimes.update((current) => {
         const next = { ...current };
         for (const station of response.stations) {
-          next[station.id] ??= station.maintenance_duration_minutes ?? 15;
+          next[station.id] ??= station.maintenance_active
+            ? station.maintenance_started_at_local ?? response.maintenance_now_local
+            : response.maintenance_now_local;
         }
         return next;
       });
@@ -302,20 +311,17 @@ export class FeaturePage {
     }
   }
 
-  setMaintenanceDuration(stationId: number, value: string): void {
-    const duration = Number(value);
-    if (this.maintenanceDurationOptions.includes(duration)) {
-      this.maintenanceDurations.update((current) => ({ ...current, [stationId]: duration }));
-    }
+  setMaintenanceStartTime(stationId: number, value: string): void {
+    this.maintenanceStartTimes.update((current) => ({ ...current, [stationId]: value }));
   }
 
   async toggleMaintenance(station: StationMaintenanceItem, enabled: boolean): Promise<void> {
     const stationId = station.id;
-    const duration = this.maintenanceDurations()[stationId] ?? 15;
+    const startedAt = enabled ? this.maintenanceStartTimes()[stationId] : undefined;
     this.maintenanceBusy.update((current) => ({ ...current, [stationId]: true }));
     this.maintenanceError.set(null);
     try {
-      await firstValueFrom(this.dashboard.setStationMaintenance(stationId, enabled, duration));
+      await firstValueFrom(this.dashboard.setStationMaintenance(stationId, enabled, startedAt));
       await this.loadMaintenance();
     } catch (error) {
       this.maintenanceError.set(error instanceof Error ? error.message : 'Could not update station maintenance.');
@@ -325,6 +331,10 @@ export class FeaturePage {
   }
 
   formatMaintenanceTime(value: string): string {
-    return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: this.maintenanceTimezone(),
+    }).format(new Date(value));
   }
 }

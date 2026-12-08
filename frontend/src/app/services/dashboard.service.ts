@@ -82,6 +82,10 @@ export interface Summary {
     configured: boolean | null;
     capacity: Capacity | null;
     stations_missing_ideal: number;
+    daily_production_ideal_time_seconds?: number | null;
+    daily_scheduled_time_seconds?: number | null;
+    maintenance_excluded_seconds?: number | null;
+    daily_ideal_time_date?: string | null;
   };
   connectivity: Connectivity;
   collector: CollectorInfo;
@@ -254,11 +258,15 @@ export class DashboardService {
   setStationMaintenance(
     stationId: number,
     underMaintenance: boolean,
-    durationMinutes?: number,
+    maintenanceStartedAt?: string,
   ): Observable<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }> {
     return this.http.post<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }>(
       `${apiBase()}/dashboard/station-maintenance/`,
-      { station_id: stationId, under_maintenance: underMaintenance, duration_minutes: durationMinutes },
+      {
+        station_id: stationId,
+        under_maintenance: underMaintenance,
+        maintenance_started_at: maintenanceStartedAt,
+      },
       { withCredentials: true },
     );
   }
@@ -401,10 +409,13 @@ export interface StationMaintenanceItem {
   maintenance_started_at: string | null;
   maintenance_until: string | null;
   maintenance_duration_minutes: number | null;
+  maintenance_started_at_local?: string | null;
 }
 export interface StationMaintenanceList {
   stations: StationMaintenanceItem[];
   duration_options: number[];
+  maintenance_timezone: string;
+  maintenance_now_local: string;
   generated_at: string;
 }
 export interface StationMaintenanceUpdate {

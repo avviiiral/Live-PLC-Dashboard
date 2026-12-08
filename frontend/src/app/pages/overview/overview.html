@@ -101,7 +101,7 @@
     </div>
   }
 
-  @if (s.scope.level === 'station') {
+  @if (s.scope.level === 'station' || s.scope.level === 'all') {
   <div class="content" [class.switching]="switching()">
     @if (s.scope.level !== 'station') {
       <dl class="inventory" aria-label="Configured assets in view">
@@ -154,6 +154,22 @@
           <span class="label">Capacity at inputted cycle time</span>
           <span class="value">{{ s.scope.level === 'station' ? (s.ideal.capacity?.per_hour !== null && s.ideal.capacity?.per_hour !== undefined ? count(s.ideal.capacity!.per_hour) + '/h' : '—') : (s.stations[0].capacity?.per_hour !== null && s.stations[0].capacity?.per_hour !== undefined ? count(s.stations[0].capacity!.per_hour) + '/h' : '—') }}</span>
           <span class="sub">Target calculated from the PLC Configuration cycle time</span>
+        </div>
+      }
+      @if (s.scope.level === 'station') {
+        <div class="figure">
+          <span class="label">Daily Production Ideal Time</span>
+          <span class="value">{{ s.ideal.daily_production_ideal_time_seconds !== null && s.ideal.daily_production_ideal_time_seconds !== undefined ? duration(s.ideal.daily_production_ideal_time_seconds) : 'No shift configured' }}</span>
+          <span class="sub">
+            @if (s.ideal.daily_production_ideal_time_seconds === null || s.ideal.daily_production_ideal_time_seconds === undefined) {
+              Configure a production shift to calculate this value
+            } @else if ((s.ideal.maintenance_excluded_seconds ?? 0) > 0) {
+              {{ duration(s.ideal.maintenance_excluded_seconds ?? 0) }} excluded for maintenance
+            } @else {
+              Scheduled shift time less breaks and maintenance
+            }
+            · {{ day(s.period.date_from) }}
+          </span>
         </div>
       }
       <div class="figure">
@@ -363,8 +379,7 @@
             <table class="viz-table">
               <thead><tr>
                 <th scope="col">Time</th><th scope="col">Result</th><th scope="col" class="num">Cycle time</th><th scope="col">PLC</th>
-                @if (s.scope.level !== 'station') { <th scope="col">Station</th> }
-                @if (s.scope.level === 'station') { <th scope="col"><span class="sr-only">Tag values</span></th> }
+                <th scope="col">Station</th>
               </tr></thead>
               <tbody>
                 @for (event of events(); track event.event_uuid) {
@@ -373,11 +388,7 @@
                     <td><span class="result" [attr.data-result]="event.result">{{ event.result }}</span></td>
                     <td class="num">{{ seconds(event.cycle_time_seconds) }}</td>
                     <td>{{ event.plc.name }}</td>
-                    @if (s.scope.level !== 'station') { <td>{{ event.station.name }}</td> }
-                    @if (s.scope.level === 'station') {
-                      <td><button type="button" class="link" (click)="toggleEvent(event.event_uuid)" [attr.aria-expanded]="expandedEvent() === event.event_uuid">
-                        {{ expandedEvent() === event.event_uuid ? 'Hide values' : 'Show values' }}</button></td>
-                    }
+                    <td>{{ event.station.name }}</td>
                   </tr>
                   @if (expandedEvent() === event.event_uuid) {
                     <tr class="values-row"><td colspan="5">
@@ -409,24 +420,6 @@
       }
     </div>
   </div>
-  } @else if (s.scope.level === 'all') {
-    <div class="content" [class.switching]="switching()">
-      <section class="panel span-12">
-        <header>
-          <h2>Plant comparison</h2>
-          <p>Compare total output, PASS rate and average cycle time across all configured plants. Select a plant to view its production line comparison.</p>
-        </header>
-        @if (!plantComparisonRows().length) {
-          <div class="viz-empty compact">
-            <strong>No plants available for comparison</strong>
-            <span>Configured plants and their production results will appear here.</span>
-          </div>
-        } @else {
-          <app-comparison-chart [rows]="plantComparisonRows()" itemLabel="Plant"
-            [showIdeal]="false" (rowSelected)="openPlant($event)" />
-        }
-      </section>
-    </div>
   } @else if (s.scope.level === 'line') {
     <div class="content" [class.switching]="switching()">
       <section class="panel span-12">

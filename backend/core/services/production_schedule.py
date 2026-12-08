@@ -19,6 +19,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from django.db.models import Prefetch
+from django.utils import timezone
 
 from core.models import ConfigurationMode, ProductionShift, ShiftBreak
 from core.services.time_buckets import reporting_timezone
@@ -242,9 +243,14 @@ class EffectiveConfig:
 
 
 def schedule_prefetch():
-    """Return the prefetches that let :func:`resolve_config` run without extra queries per station."""
+    """Prefetch effective shifts and maintenance history for many stations."""
     shifts = ProductionShift.objects.prefetch_related("breaks")
-    return [Prefetch("shifts", queryset=shifts), Prefetch("production_line__shifts", queryset=shifts)]
+    return [
+        Prefetch("shifts", queryset=shifts),
+        Prefetch("production_line__shifts", queryset=shifts),
+        Prefetch("maintenance_intervals", to_attr="prefetched_maintenance_intervals"),
+    ]
+
 
 
 def _shift(record):
@@ -281,11 +287,64 @@ def resolve_config(station):
     )
 
 
-def maintenance_windows(station):
-    """Return the station's recorded maintenance window as exclusion periods."""
-    if station.maintenance_started_at and station.maintenance_until:
-        return ((station.maintenance_started_at, station.maintenance_until),)
-    return ()
+def _maintenance_records(station):
+    """Return persisted maintenance episodes, falling back to legacy station fields."""
+    records = getattr(station, "prefetched_maintenance_intervals", None)
+    if records is None:
+        manager = getattr(station, "maintenance_intervals", None)
+        records = list(manager.all()) if manager is not None else []
+    if records:
+        return tuple((item.started_at, item.ended_at) for item in records)
+    started = getattr(station, "maintenance_started_at", None)
+    ended = getattr(station, "maintenance_until", None)
+    return ((started, ended),) if started is not None else ()
+
+
+def maintenance_windows(station, open_end=None):
+    """Return maintenance intervals as half-open exclusion periods."""
+    open_end = open_end or timezone.now()
+    windows = []
+    for started, ended in _maintenance_records(station):
+        effective_end = ended or open_end
+        if started < effective_end:
+            windows.append((started, effective_end))
+    return tuple(windows)
+
+
+def maintenance_is_active(station, now):
+    """Whether a persisted or legacy maintenance episode covers now."""
+    return any(
+        started <= now and (ended is None or now < ended)
+        for started, ended in _maintenance_records(station)
+    )
+
+
+def daily_production_ideal_time(station, production_date):
+    """Calculate local-day scheduled time, less breaks and recorded maintenance."""
+    config = resolve_config(station)
+    if not config.shifts:
+        return {
+            "scheduled_seconds": None,
+            "maintenance_excluded_seconds": None,
+            "ideal_seconds": None,
+        }
+
+    start = datetime.combine(production_date, time.min, tzinfo=config.timezone).astimezone(UTC)
+    end = datetime.combine(production_date + timedelta(days=1), time.min, tzinfo=config.timezone).astimezone(UTC)
+    scheduled = active_seconds(config.shifts, config.timezone, start, end)
+    # For today, exclude only maintenance that has elapsed so far; do not
+    # project an open maintenance interval into unelapsed future shift time.
+    exclusion_end = min(timezone.now(), end)
+    net = active_seconds(
+        config.shifts, config.timezone, start, end,
+        exclusions=maintenance_windows(station, open_end=exclusion_end),
+    )
+    return {
+        "scheduled_seconds": round(scheduled, 3),
+        "maintenance_excluded_seconds": round(max(0.0, scheduled - net), 3),
+        "ideal_seconds": round(net, 3),
+    }
+
 
 
 def notifications_reached(active, threshold):
@@ -358,12 +417,12 @@ def evaluate_station(station, last_result_at, now, config=None):
         Status, accumulated idle time and the shift/break in progress.
     """
     config = config or resolve_config(station)
-    exclusions = maintenance_windows(station)
+    exclusions = maintenance_windows(station, open_end=now)
 
     def result(status, active=None, shift=None, current_break=None):
         return IdleEvaluation(status, config, last_result_at, active, shift, current_break, exclusions, now)
 
-    if station.maintenance_until and station.maintenance_until > now:
+    if maintenance_is_active(station, now):
         return result("maintenance")
     if config.issues:
         return result("not_configured")

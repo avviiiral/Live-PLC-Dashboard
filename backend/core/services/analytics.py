@@ -23,6 +23,7 @@ from core.services.time_buckets import (
     local_today,
     reporting_timezone,
 )
+from core.services.production_schedule import daily_production_ideal_time
 
 PASS = ProductionEvent.Result.PASS
 FAIL = ProductionEvent.Result.FAIL
@@ -563,10 +564,18 @@ def summary(scope: Scope, period: Period) -> dict:
     production["max_cycle_time_seconds"] = _round(production.pop("max_cycle_time"))
     production["idle_threshold_seconds"] = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
     stations = _station_performance(scope, period, cycle_metrics)
-    ideal_block = {"ideal_cycle_time_seconds": None, "configured": None, "capacity": None,
-                   "stations_missing_ideal": sum(
-                       1 for item in stations if item["is_active"] and item["ideal_cycle_time_seconds"] is None
-                   )}
+    ideal_block = {
+        "ideal_cycle_time_seconds": None,
+        "configured": None,
+        "capacity": None,
+        "stations_missing_ideal": sum(
+            1 for item in stations if item["is_active"] and item["ideal_cycle_time_seconds"] is None
+        ),
+        "daily_production_ideal_time_seconds": None,
+        "daily_scheduled_time_seconds": None,
+        "maintenance_excluded_seconds": None,
+        "daily_ideal_time_date": None,
+    }
     if scope.station:
         station_row = next((item for item in stations if item["id"] == scope.station.pk), None)
         ideal = scope.station.effective_ideal_cycle_time_seconds
@@ -575,6 +584,14 @@ def summary(scope: Scope, period: Period) -> dict:
             "configured": ideal is not None,
             "capacity": station_row["capacity"] if station_row else _capacity(ideal),
         })
+        if period.date_from == period.date_to:
+            daily = daily_production_ideal_time(scope.station, period.date_from)
+            ideal_block.update({
+                "daily_production_ideal_time_seconds": daily["ideal_seconds"],
+                "daily_scheduled_time_seconds": daily["scheduled_seconds"],
+                "maintenance_excluded_seconds": daily["maintenance_excluded_seconds"],
+                "daily_ideal_time_date": period.date_from.isoformat(),
+            })
     return {
         "scope": scope.describe(),
         "period": period.describe(),
