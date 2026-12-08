@@ -497,6 +497,7 @@ class Role(models.Model):
     class Code(models.TextChoices):
         PLANT_HEAD = "PLANT_HEAD", "Plant Head"
         PRODUCTION_HEAD = "PRODUCTION_HEAD", "Production Head"
+        HOD_MANAGER = "HOD_MANAGER", "HOD / Manager"
         LINE_HEAD = "LINE_HEAD", "Line Head"
         MAINTENANCE = "MAINTENANCE", "Maintenance"
 
@@ -512,6 +513,8 @@ class UserProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="user_profiles")
     assigned_lines = models.ManyToManyField(ProductionLine, blank=True, related_name="assigned_user_profiles")
+    manager = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="managed_profiles")
+    whatsapp_number = models.CharField(max_length=20, blank=True)
 
     def __str__(self):
         return f"{self.user.username} / {self.role.name}"

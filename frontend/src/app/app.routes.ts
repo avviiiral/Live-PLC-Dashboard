@@ -3,6 +3,7 @@ import { Overview } from './pages/overview/overview';
 import { FeaturePage } from './pages/feature-page/feature-page';
 import { ConfigurationPage } from './pages/configuration/configuration';
 import { LoginPage } from './pages/login/login';
+import { UserManagementPage } from './pages/user-management/user-management';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'overview', pathMatch: 'full' },

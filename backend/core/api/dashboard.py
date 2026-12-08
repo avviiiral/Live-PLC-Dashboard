@@ -179,6 +179,12 @@ class StationMaintenanceView(DashboardAPIView):
         })
 
     def post(self, request):
+        try:
+            role_code = request.user.profile.role.code
+        except Exception:
+            role_code = None
+        if not (request.user.is_superuser or role_code == "MAINTENANCE"):
+            return Response({"detail": "Only Maintenance users can change station maintenance status."}, status=403)
         from datetime import timedelta
         from core.models import Station, StationMaintenanceInterval, StationStatusNotification
         from core.services.time_buckets import reporting_timezone
