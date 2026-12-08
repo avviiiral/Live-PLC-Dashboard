@@ -54,6 +54,7 @@ class UserManagementView(APIView):
             "is_active": item.user.is_active,
             "manager": item.manager.user.get_full_name() if item.manager_id else None,
             "lines": [{"id": line.id, "name": line.name, "plant": line.plant.name} for line in item.assigned_lines.all()],
+            "line_names": ", ".join(line.name for line in item.assigned_lines.all()),
         } for item in profiles.order_by("user__first_name", "user__last_name")]
         if request.user.is_superuser:
             next_role = "PLANT_HEAD"
