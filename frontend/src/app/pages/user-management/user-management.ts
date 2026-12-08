@@ -13,8 +13,8 @@ interface ManagedUser { id:number; name:string; surname:string; email:string; wh
   <p class="intro">Create and manage users within your reporting hierarchy. Each manager can create users at the next level only.</p>
   @if(error()){<div class="error" role="alert">{{error()}}</div>}
   @if(success()){<div class="success" role="status">{{success()}}</div>}
-  @if(nextRole()){
-   <section class="card"><h2>Add {{nextRoleLabel()}}</h2>
+  @if(isSuperuser() || nextRole()){
+   <section class="card"><h2>{{isSuperuser() ? "Create user" : "Add " + nextRoleLabel()}}</h2>@if(isSuperuser()){<label>Role<select [(ngModel)]="roleCode" name="role"><option value="">Select role</option>@for(role of roles();track role.code){<option [value]="role.code">{{role.name}}</option>}</select></label>}
     <div class="form-grid">
      <label>Name<input [(ngModel)]="name" name="name" autocomplete="given-name"></label>
      <label>Surname<input [(ngModel)]="surname" name="surname" autocomplete="family-name"></label>
@@ -27,10 +27,10 @@ interface ManagedUser { id:number; name:string; surname:string; email:string; wh
    </section>
   } @else {<p class="note">Your account cannot create users at a lower hierarchy level.</p>}
   @if(initialPassword()){<section class="card password"><strong>Initial password — shown once</strong><code>{{initialPassword()}}</code><button type="button" class="secondary" (click)="copyPassword()">Copy password</button><small>Share this password securely with the new user.</small></section>}
-  <section class="card"><div class="list-head"><h2>Users under your management</h2><button class="secondary" type="button" (click)="load()">Refresh</button></div>
+  <section class="card"><div class="list-head"><h2>{{isSuperuser() ? 'All platform users' : 'Users under your management'}}</h2><button class="secondary" type="button" (click)="load()">Refresh</button></div>
    @if(loading()){<p class="note">Loading users…</p>} @else if(!users().length){<p class="note">No subordinate users have been created yet.</p>} @else {
     <div class="table-wrap"><table><thead><tr><th>Name</th><th>Role</th><th>Email</th><th>WhatsApp</th><th>Assigned lines</th><th>Status</th><th></th></tr></thead><tbody>
-    @for(user of users();track user.id){<tr><td>{{user.name}} {{user.surname}}</td><td>{{user.role_label}}</td><td>{{user.email}}</td><td>{{user.whatsapp_number}}</td><td>{{user.line_names}}</td><td>{{user.is_active?'Active':'Inactive'}}</td><td><button class="secondary" type="button" (click)="editUser(user)">Edit</button> <button class="secondary" type="button" (click)="toggleActive(user)">{{user.is_active?'Deactivate':'Activate'}}</button></td></tr>}
+    @for(user of users();track user.id){<tr><td>{{user.name}} {{user.surname}}</td><td>{{user.role_label}}</td><td>{{user.email}}</td><td>{{user.whatsapp_number}}</td><td>{{user.line_names}}</td><td>{{user.is_active?'Active':'Inactive'}}</td><td><button class="secondary" type="button" (click)="editUser(user)">Edit</button> <button class="secondary" type="button" (click)="toggleActive(user)" >{{user.is_active?'Deactivate':'Activate'}}</button>@if(isSuperuser()){<button class="secondary" type="button" (click)="deleteUser(user)">Delete</button>}</td></tr>}
     </tbody></table></div>
    }
   </section>
@@ -41,15 +41,16 @@ interface ManagedUser { id:number; name:string; surname:string; email:string; wh
 })
 export class UserManagementPage implements OnInit {
  private http=inject(HttpClient);
- readonly users=signal<ManagedUser[]>([]); readonly lines=signal<{id:number;name:string;plant:string}[]>([]);
+ readonly users=signal<ManagedUser[]>([]); readonly lines=signal<{id:number;name:string;plant:string}[]>([]); readonly roles=signal<{code:string;name:string}[]>([]); readonly isSuperuser=signal(false);
  readonly nextRole=signal<string|null>(null); readonly nextRoleLabel=signal(''); readonly loading=signal(false); readonly saving=signal(false);
  readonly error=signal(''); readonly success=signal(''); readonly initialPassword=signal('');
- name=''; surname=''; whatsapp=''; email=''; readonly selectedLines=signal<number[]>([]);
+ name=''; surname=''; whatsapp=''; email=''; roleCode=''; readonly selectedLines=signal<number[]>([]);
  async ngOnInit(){await this.load();}
- async load(){this.loading.set(true);this.error.set('');try{const r=await firstValueFrom(this.http.get<any>(apiBase()+'/users/',{withCredentials:true}));this.users.set(r.users);this.lines.set(r.lines);this.nextRole.set(r.next_role);this.nextRoleLabel.set(r.next_role_label||'');}catch(e:any){this.error.set(e?.error?.detail||'Could not load user management.');}finally{this.loading.set(false);}}
+ async load(){this.loading.set(true);this.error.set('');try{const r=await firstValueFrom(this.http.get<any>(apiBase()+'/users/',{withCredentials:true}));this.users.set(r.users);this.lines.set(r.lines);this.roles.set(r.roles||[]);this.isSuperuser.set(!!r.is_superuser);this.nextRole.set(r.next_role);this.nextRoleLabel.set(r.next_role_label||'');}catch(e:any){this.error.set(e?.error?.detail||'Could not load user management.');}finally{this.loading.set(false);}}
  toggleLine(id:number,checked:boolean){this.selectedLines.update(v=>checked?[...v,id]:v.filter(x=>x!==id));}
- async createUser(){this.error.set('');this.success.set('');this.initialPassword.set('');this.saving.set(true);try{const r=await firstValueFrom(this.http.post<any>(apiBase()+'/users/',{name:this.name,surname:this.surname,whatsapp_number:this.whatsapp,email:this.email,line_ids:this.selectedLines()},{withCredentials:true}));this.initialPassword.set(r.initial_password);this.success.set(r.detail);this.name='';this.surname='';this.whatsapp='';this.email='';this.selectedLines.set([]);await this.load();}catch(e:any){this.error.set(e?.error?.detail||'Could not create user.');}finally{this.saving.set(false);}}
+ async createUser(){this.error.set('');this.success.set('');this.initialPassword.set('');this.saving.set(true);try{const payload:any={name:this.name,surname:this.surname,whatsapp_number:this.whatsapp,email:this.email,line_ids:this.selectedLines()};if(this.isSuperuser())payload.role=this.roleCode;const r=await firstValueFrom(this.http.post<any>(apiBase()+'/users/',payload,{withCredentials:true}));this.initialPassword.set(r.initial_password);this.success.set(r.detail);this.name='';this.surname='';this.whatsapp='';this.email='';this.roleCode='';this.selectedLines.set([]);await this.load();}catch(e:any){this.error.set(e?.error?.detail||'Could not create user.');}finally{this.saving.set(false);}}
  async editUser(user:ManagedUser){const name=window.prompt("Name",user.name);if(name===null)return;const surname=window.prompt("Surname",user.surname);if(surname===null)return;const whatsapp=window.prompt("WhatsApp number",user.whatsapp_number);if(whatsapp===null)return;const email=window.prompt("Email ID",user.email);if(email===null)return;try{await firstValueFrom(this.http.patch(apiBase()+"/users/"+user.id+"/",{name,surname,whatsapp_number:whatsapp,email},{withCredentials:true}));this.success.set("User details updated.");await this.load();}catch(e:any){this.error.set(e?.error?.detail||"Could not update user.");}}
+ async deleteUser(user:ManagedUser){if(!window.confirm('Permanently delete this user account? This cannot be undone.'))return;try{await firstValueFrom(this.http.delete(apiBase()+'/users/'+user.id+'/',{withCredentials:true}));this.success.set('User deleted.');await this.load();}catch(e:any){this.error.set(e?.error?.detail||'Could not delete user.');}}
  async toggleActive(user:ManagedUser){try{await firstValueFrom(this.http.patch(apiBase()+'/users/'+user.id+'/',{is_active:!user.is_active},{withCredentials:true}));await this.load();}catch(e:any){this.error.set((e as any)?.error?.detail||'Could not update user.');}}
  async copyPassword(){const p=this.initialPassword();if(p)await navigator.clipboard.writeText(p);}
 }
