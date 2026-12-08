@@ -89,8 +89,13 @@ class UserManagementView(APIView):
         line_ids = request.data.get("line_ids", [])
         if not name or not surname or not email or not whatsapp:
             return Response({"detail": "Name, surname, WhatsApp number and email are required."}, status=400)
-        if not isinstance(line_ids, list) or not line_ids:
-            return Response({"detail": "Select at least one assigned production line."}, status=400)
+        if role_code == "LINE_HEAD":
+            if not isinstance(line_ids, list) or not line_ids:
+                return Response({"detail": "Select at least one assigned production line for a Line Head."}, status=400)
+        elif "line_ids" in request.data and line_ids not in ([], None):
+            return Response({"detail": "Production lines can only be assigned to Line Head accounts."}, status=400)
+        else:
+            line_ids = []
         User = get_user_model()
         if User.objects.filter(username__iexact=email).exists() or User.objects.filter(email__iexact=email).exists():
             return Response({"detail": "An account with this email already exists."}, status=400)
@@ -105,7 +110,8 @@ class UserManagementView(APIView):
             user = User.objects.create_user(username=email, email=email, password=password, first_name=name, last_name=surname)
             role, _ = Role.objects.get_or_create(code=role_code, defaults={"name": ROLE_LABELS[role_code]})
             created_profile = UserProfile.objects.create(user=user, role=role, manager=profile, whatsapp_number=whatsapp)
-            created_profile.assigned_lines.set(selected)
+            if role_code == "LINE_HEAD":
+                created_profile.assigned_lines.set(selected)
         return Response({"id": user.pk, "email": email, "initial_password": password, "role": role_code, "detail": "Account created. Share the initial password securely; it is shown only once."}, status=201)
 
     def patch(self, request, user_id):
@@ -144,16 +150,26 @@ class UserManagementView(APIView):
                 return Response({"detail": "Invalid user role."}, status=400)
             role, _ = Role.objects.get_or_create(code=role_code, defaults={"name": ROLE_LABELS[role_code]})
             target.role = role
+            if role_code != "LINE_HEAD":
+                target.assigned_lines.clear()
         if "line_ids" in request.data:
             if not request.user.is_superuser:
                 return Response({"detail": "Only a superuser can change assigned production lines."}, status=403)
             line_ids = request.data["line_ids"]
             if not isinstance(line_ids, list):
                 return Response({"detail": "line_ids must be a list."}, status=400)
-            selected = ProductionLine.objects.filter(id__in=line_ids, is_active=True, plant__is_active=True)
-            if selected.count() != len(set(line_ids)):
-                return Response({"detail": "One or more selected production lines are invalid."}, status=400)
-            target.assigned_lines.set(selected)
+            effective_role = str(request.data.get("role") or target.role.code).strip()
+            if effective_role != "LINE_HEAD":
+                if line_ids:
+                    return Response({"detail": "Production lines can only be assigned to Line Head accounts."}, status=400)
+                target.assigned_lines.clear()
+            else:
+                if not line_ids:
+                    return Response({"detail": "Select at least one assigned production line for a Line Head."}, status=400)
+                selected = ProductionLine.objects.filter(id__in=line_ids, is_active=True, plant__is_active=True)
+                if selected.count() != len(set(line_ids)):
+                    return Response({"detail": "One or more selected production lines are invalid."}, status=400)
+                target.assigned_lines.set(selected)
         user.save()
         target.save()
         return Response({"detail": "User updated."})
