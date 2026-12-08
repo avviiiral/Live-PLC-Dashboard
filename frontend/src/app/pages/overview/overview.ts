@@ -205,6 +205,37 @@ export class Overview {
     }));
   });
 
+  /** Aggregate station metrics by plant for the all-plants comparison. */
+  readonly plantComparisonRows = computed<ComparisonRow[]>(() => {
+    const summary = this.summary();
+    if (!summary || summary.scope.level !== 'all') return [];
+    const grouped = new Map<number, {
+      id: number; name: string; total: number; pass: number; cycleSamples: number;
+      weightedCycleTotal: number;
+    }>();
+    for (const station of summary.stations) {
+      const plant = grouped.get(station.plant.id) ?? {
+        id: station.plant.id, name: station.plant.name, total: 0, pass: 0,
+        cycleSamples: 0, weightedCycleTotal: 0,
+      };
+      plant.total += station.total;
+      plant.pass += station.pass;
+      plant.cycleSamples += station.cycle_time_samples;
+      if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
+        plant.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
+      }
+      grouped.set(station.plant.id, plant);
+    }
+    return [...grouped.values()].map((plant) => ({
+      id: plant.id,
+      name: plant.name,
+      total: plant.total,
+      pass_rate: plant.total > 0 ? (plant.pass / plant.total) * 100 : null,
+      avg_cycle_time_seconds: plant.cycleSamples > 0 ? plant.weightedCycleTotal / plant.cycleSamples : null,
+      selectable: true,
+    }));
+  });
+
   /** Aggregate station metrics by production line for the plant-level comparison. */
   readonly lineComparisonRows = computed<ComparisonRow[]>(() => {
     const summary = this.summary();
@@ -266,6 +297,11 @@ export class Overview {
       takeUntilDestroyed(),
     ).subscribe((hierarchy) => {
       this.hierarchy.set(hierarchy);
+      const current = this.filters();
+      if (hierarchy.plants.length === 1 && current.plantId === null) {
+        this.applyFilters(withPlant(current, hierarchy.plants[0].id));
+        return;
+      }
       const sanitized = sanitizeFilters(hierarchy, this.filters());
       if (!sameFilters(sanitized, this.filters())) this.applyFilters(sanitized);
     });
@@ -372,6 +408,12 @@ export class Overview {
     this.applyFilters({
       plantId: station.plant.id, lineId: station.line.id, stationId: station.id, date: this.filters().date,
     });
+  }
+
+  /** Drill down from the all-plants comparison to the selected plant. */
+  openPlant(plantId: number): void {
+    if (!this.hierarchy()?.plants.some((item) => item.id === plantId)) return;
+    this.applyFilters({ ...withPlant(this.filters(), plantId), date: this.filters().date });
   }
 
   /** Drill down from a plant-level line comparison to the selected line. */
