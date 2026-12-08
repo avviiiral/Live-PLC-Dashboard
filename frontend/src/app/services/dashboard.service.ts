@@ -329,7 +329,8 @@ export interface StationStatus {
   last_result: 'PASS' | 'FAIL' | null;
   last_result_at: string | null;
   elapsed_seconds: number | null;
-  status: 'live' | 'idle' | 'no_data';
+  status: 'live' | 'idle' | 'no_data' | 'maintenance';
+  maintenance_until?: string | null;
   connection_status: 'connected' | 'stale' | 'error' | 'disconnected' | 'unknown' | 'no_plcs';
   next_notification_at: string | null;
 }
