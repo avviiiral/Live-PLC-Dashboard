@@ -91,6 +91,11 @@ class Station(models.Model):
         blank=True,
         validators=[MinValueValidator(1)],
     )
+    # Temporary planned maintenance window. Inactivity monitoring is paused
+    # for this station until maintenance_until; timestamps are retained so the
+    # idle clock can resume without counting the maintenance interval.
+    maintenance_started_at = models.DateTimeField(null=True, blank=True)
+    maintenance_until = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
