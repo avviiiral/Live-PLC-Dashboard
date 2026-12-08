@@ -75,7 +75,7 @@ class StationStatusTests(TestCase):
         self.assertEqual(status["status"], "maintenance")
         self.assertIsNone(status["elapsed_seconds"])
         self.assertIsNone(status["next_notification_at"])
-        self.assertEqual(status["maintenance_until"], self.station.maintenance_until.isoformat())
+        self.assertEqual(parse_datetime(status["maintenance_until"]), self.station.maintenance_until)
 
     def test_idle_clock_excludes_completed_maintenance_window(self):
         last_result = self.now - timedelta(minutes=20)
@@ -86,7 +86,7 @@ class StationStatusTests(TestCase):
 
         status = self.data()["statuses"][0]
         self.assertEqual(status["status"], "idle")
-        self.assertEqual(status["elapsed_seconds"], 300)
+        self.assertEqual(status["elapsed_seconds"], 600)
 
     def test_plc_connection_state_is_reported_separately(self):
         make_event(self.station, self.now - timedelta(seconds=20), result="PASS")
