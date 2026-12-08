@@ -4,7 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
 const apiBase = () => `${window.location.protocol}//${window.location.hostname}:8000/api/v1`;
-interface ManagedUser { id:number; name:string; surname:string; email:string; whatsapp_number:string; role:string; role_label:string; is_active:boolean; manager:string|null; lines:{id:number;name:string;plant:string}[]; }
+interface ManagedUser { id:number; name:string; surname:string; email:string; whatsapp_number:string; role:string; role_label:string; is_active:boolean; manager:string|null; lines:{id:number;name:string;plant:string}[]; line_names:string; }
 @Component({
  selector:'app-user-management', standalone:true, imports:[FormsModule],
  template:`
