@@ -63,6 +63,30 @@ class StationStatusTests(TestCase):
         first_due = last_result + timedelta(seconds=120)
         self.assertLessEqual(first_due, self.now)
 
+    def test_maintenance_suppresses_idle_status_and_exposes_expiry(self):
+        last_result = self.now - timedelta(minutes=20)
+        make_event(self.station, last_result, result="PASS")
+        self.station.maintenance_started_at = self.now - timedelta(minutes=5)
+        self.station.maintenance_until = self.now + timedelta(minutes=10)
+        self.station.save(update_fields=["maintenance_started_at", "maintenance_until"])
+
+        status = self.data()["statuses"][0]
+        self.assertEqual(status["status"], "maintenance")
+        self.assertIsNone(status["elapsed_seconds"])
+        self.assertIsNone(status["next_notification_at"])
+        self.assertEqual(status["maintenance_until"], self.station.maintenance_until.isoformat())
+
+    def test_idle_clock_excludes_completed_maintenance_window(self):
+        last_result = self.now - timedelta(minutes=20)
+        make_event(self.station, last_result, result="PASS")
+        self.station.maintenance_started_at = self.now - timedelta(minutes=15)
+        self.station.maintenance_until = self.now - timedelta(minutes=5)
+        self.station.save(update_fields=["maintenance_started_at", "maintenance_until"])
+
+        status = self.data()["statuses"][0]
+        self.assertEqual(status["status"], "idle")
+        self.assertEqual(status["elapsed_seconds"], 300)
+
     def test_plc_connection_state_is_reported_separately(self):
         make_event(self.station, self.now - timedelta(seconds=20), result="PASS")
         plcs = list(self.station.plcs.order_by("plc_id"))
@@ -102,6 +126,35 @@ class StationPushDispatcherTests(TestCase):
         checkpoint = StationStatusNotification.objects.get(station=self.station)
         self.assertEqual(checkpoint.notification_number, 1)
         self.assertEqual(checkpoint.next_due_at, last + timedelta(seconds=240))
+
+    @patch("core.services.production_inactivity._send_web_push")
+    def test_active_maintenance_suppresses_push_and_checkpoint_creation(self, send):
+        last = self.now - timedelta(minutes=5)
+        make_event(self.station, last)
+        self.station.maintenance_started_at = self.now - timedelta(minutes=2)
+        self.station.maintenance_until = self.now + timedelta(minutes=13)
+        self.station.save(update_fields=["maintenance_started_at", "maintenance_until"])
+
+        result = dispatch_due_station_status_notifications(now=self.now)
+
+        self.assertEqual(result["deliveries"], 0)
+        send.assert_not_called()
+        self.assertFalse(StationStatusNotification.objects.filter(station=self.station).exists())
+
+    @patch("core.services.production_inactivity._send_web_push")
+    def test_notification_clock_resumes_after_completed_maintenance(self, send):
+        last = self.now - timedelta(minutes=20)
+        make_event(self.station, last)
+        self.station.maintenance_started_at = self.now - timedelta(minutes=15)
+        self.station.maintenance_until = self.now - timedelta(minutes=5)
+        self.station.save(update_fields=["maintenance_started_at", "maintenance_until"])
+
+        result = dispatch_due_station_status_notifications(now=self.now)
+
+        self.assertEqual(result["deliveries"], 1)
+        send.assert_called_once()
+        checkpoint = StationStatusNotification.objects.get(station=self.station)
+        self.assertEqual(checkpoint.next_due_at, last + timedelta(minutes=12))
 
     @patch("core.services.production_inactivity._send_web_push")
     def test_new_result_resets_episode_and_stops_old_repeat_notifications(self, send):
