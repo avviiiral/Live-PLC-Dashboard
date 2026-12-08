@@ -2,7 +2,8 @@
 import { ActivatedRoute } from '@angular/router';
 import { NotificationService } from '../../services/notification.service';
 import { DashboardService, StationMaintenanceItem } from '../../services/dashboard.service';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, interval } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-feature-page',
@@ -239,6 +240,9 @@ export class FeaturePage {
     }
     if (this.title === 'Production Events') {
       void this.loadMaintenance();
+      interval(30_000).pipe(takeUntilDestroyed()).subscribe(() => {
+        void this.loadMaintenance();
+      });
     }
   }
 
