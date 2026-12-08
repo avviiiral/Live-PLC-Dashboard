@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 import { App } from './app';
 
-describe('App', () => {
+describe('App authentication shell', () => {
   let http: HttpTestingController;
 
   beforeEach(async () => {
@@ -21,22 +21,34 @@ describe('App', () => {
 
   afterEach(() => http.verify());
 
-  function createApp() {
+  function createApp(authenticated: boolean) {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const request = http.expectOne((req) => req.url.endsWith('/auth/me/'));
-    request.flush({ authenticated: false, is_superuser: false });
+    request.flush({
+      authenticated,
+      is_superuser: authenticated,
+      username: authenticated ? 'admin' : undefined,
+    });
     fixture.detectChanges();
     return fixture;
   }
 
   it('should create the app', () => {
-    expect(createApp().componentInstance).toBeTruthy();
+    expect(createApp(false).componentInstance).toBeTruthy();
   });
 
-  it('should render the IIoT platform shell', () => {
-    const fixture = createApp();
+  it('should not render the platform shell before authentication', () => {
+    const fixture = createApp(false);
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect(compiled.querySelector('.app-shell')).toBeNull();
+    expect(compiled.querySelector('.brand-copy strong')).toBeNull();
+  });
+
+  it('should render the IIoT platform shell after authentication', () => {
+    const fixture = createApp(true);
     const compiled = fixture.nativeElement as HTMLElement;
     expect(compiled.querySelector('.brand-copy strong')?.textContent).toContain('IIoT');
+    expect(compiled.querySelector('.user-context strong')?.textContent).toContain('admin');
   });
 });
