@@ -49,12 +49,20 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
                       }
                     </select>
                   </label>
-                  <label class="maintenance-toggle">
-                    <input type="checkbox" [checked]="station.maintenance_active"
-                      (change)="toggleMaintenance(station, $any($event.target).checked)"
-                      [disabled]="maintenanceBusy()[station.id]" />
-                    <span>{{ maintenanceBusy()[station.id] ? 'Saving…' : station.maintenance_active ? 'Under Maintenance' : 'Normal monitoring' }}</span>
-                  </label>
+                  <div class="maintenance-toggle">
+                    <button type="button" class="maintenance-switch"
+                      role="switch"
+                      [attr.aria-checked]="station.maintenance_active"
+                      [attr.aria-label]="station.maintenance_active ? 'Disable maintenance for ' + station.name : 'Enable maintenance for ' + station.name"
+                      [class.is-active]="station.maintenance_active"
+                      [disabled]="maintenanceBusy()[station.id]"
+                      (click)="toggleMaintenance(station, !station.maintenance_active)">
+                      <span class="maintenance-switch-thumb"></span>
+                    </button>
+                    <span class="maintenance-toggle-label">
+                      {{ maintenanceBusy()[station.id] ? 'Saving…' : station.maintenance_active ? 'Under Maintenance' : 'Normal monitoring' }}
+                    </span>
+                  </div>
                 </article>
               }
             </div>
@@ -173,8 +181,36 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
     .maintenance-identity .maintenance-until { color:#9a6417; }
     .duration-control { display:flex; flex-direction:column; gap:5px; color:#68736b; font-size:11px; }
     .duration-control select { width:100%; border:1px solid #dfe5dc; border-radius:7px; padding:8px; background:#fff; color:#263329; font:inherit; }
-    .maintenance-toggle { display:flex; align-items:center; gap:9px; min-width:160px; font-size:12px; font-weight:600; cursor:pointer; }
-    .maintenance-toggle input { width:17px; height:17px; accent-color:#b7791f; }
+    .maintenance-toggle { display:flex; align-items:center; justify-content:flex-start; gap:11px; min-width:180px; font-size:12px; font-weight:600; }
+    .maintenance-toggle-label { color:#263329; white-space:nowrap; }
+    .maintenance-switch {
+      position:relative;
+      display:inline-flex;
+      align-items:center;
+      flex:0 0 auto;
+      width:44px;
+      height:24px;
+      padding:3px;
+      border:0;
+      border-radius:999px;
+      background:#cbd2ca;
+      cursor:pointer;
+      transition:background-color .18s ease, box-shadow .18s ease;
+    }
+    .maintenance-switch.is-active { background:#b7791f; }
+    .maintenance-switch-thumb {
+      display:block;
+      width:18px;
+      height:18px;
+      border-radius:50%;
+      background:#fff;
+      box-shadow:0 1px 3px rgba(25,35,25,.22);
+      transform:translateX(0);
+      transition:transform .18s ease;
+    }
+    .maintenance-switch.is-active .maintenance-switch-thumb { transform:translateX(20px); }
+    .maintenance-switch:focus-visible { outline:3px solid rgba(49,93,58,.25); outline-offset:2px; }
+    .maintenance-switch:disabled { opacity:.55; cursor:not-allowed; }
     .settings-action.secondary { background:#eef2ed; color:#315d3a; }
     @media (max-width:700px) {
       .maintenance-row { grid-template-columns:1fr 1fr; gap:12px; }
