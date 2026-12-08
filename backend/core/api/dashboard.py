@@ -102,3 +102,83 @@ class DashboardProductionInactivityView(DashboardAPIView):
             "thresholds": inactivity["thresholds"],
             "generated_at": timezone.now().isoformat(),
         })
+
+class StationMaintenanceView(DashboardAPIView):
+    """List stations and activate/deactivate a bounded maintenance window."""
+
+    DURATION_OPTIONS = (15, 30, 45, 60)
+
+    def get(self, request):
+        from core.models import Station
+        now = timezone.now()
+        stations = Station.objects.filter(
+            is_active=True,
+            production_line__is_active=True,
+            production_line__plant__is_active=True,
+        ).select_related("production_line__plant").order_by(
+            "production_line__plant__name", "production_line__name", "name"
+        )
+        return Response({
+            "stations": [{
+                "id": station.pk,
+                "code": station.station_id,
+                "name": station.name,
+                "line": station.production_line.name,
+                "plant": station.production_line.plant.name,
+                "maintenance_active": bool(station.maintenance_until and station.maintenance_until > now),
+                "maintenance_started_at": station.maintenance_started_at.isoformat() if station.maintenance_started_at else None,
+                "maintenance_until": station.maintenance_until.isoformat() if station.maintenance_until else None,
+                "maintenance_duration_minutes": (
+                    int((station.maintenance_until - station.maintenance_started_at).total_seconds() // 60)
+                    if station.maintenance_started_at and station.maintenance_until else None
+                ),
+            } for station in stations],
+            "duration_options": list(self.DURATION_OPTIONS),
+            "generated_at": now.isoformat(),
+        })
+
+    def post(self, request):
+        from datetime import timedelta
+        from core.models import Station, StationStatusNotification
+
+        station_id = request.data.get("station_id")
+        enabled = request.data.get("under_maintenance")
+        if isinstance(enabled, str):
+            enabled = enabled.lower() in {"true", "1", "yes"}
+        if not isinstance(enabled, bool):
+            return Response({"detail": "under_maintenance must be a boolean."}, status=400)
+        try:
+            station = Station.objects.select_related("production_line__plant").get(
+                pk=station_id, is_active=True,
+                production_line__is_active=True, production_line__plant__is_active=True,
+            )
+        except (Station.DoesNotExist, TypeError, ValueError):
+            return Response({"detail": "Active station not found."}, status=404)
+
+        now = timezone.now()
+        if enabled:
+            raw_duration = request.data.get("duration_minutes")
+            try:
+                duration = int(raw_duration)
+            except (TypeError, ValueError):
+                return Response({"detail": "duration_minutes must be 15, 30, 45 or 60."}, status=400)
+            if duration not in self.DURATION_OPTIONS or str(raw_duration).strip() not in {
+                str(duration), f"{duration}.0"
+            }:
+                return Response({"detail": "duration_minutes must be 15, 30, 45 or 60."}, status=400)
+            station.maintenance_started_at = now
+            station.maintenance_until = now + timedelta(minutes=duration)
+            station.save(update_fields=["maintenance_started_at", "maintenance_until", "updated_at"])
+            StationStatusNotification.objects.filter(station=station).delete()
+        else:
+            station.maintenance_started_at = None
+            station.maintenance_until = None
+            station.save(update_fields=["maintenance_started_at", "maintenance_until", "updated_at"])
+            StationStatusNotification.objects.filter(station=station).delete()
+
+        return Response({
+            "id": station.pk,
+            "maintenance_active": bool(station.maintenance_until and station.maintenance_until > now),
+            "maintenance_started_at": station.maintenance_started_at.isoformat() if station.maintenance_started_at else None,
+            "maintenance_until": station.maintenance_until.isoformat() if station.maintenance_until else None,
+        })
