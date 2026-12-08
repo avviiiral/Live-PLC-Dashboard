@@ -366,7 +366,7 @@ describe('Overview dashboard', () => {
     take('recent-events')[0].flush(eventsFor(true));
     take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
-    expect(element().querySelector('.machine-readout')).not.toBeNull();
+    expect(element().querySelector('.machine-readout')).toBeNull();
   });
 
   it('explains a missing machine-state tag instead of showing zero', () => {
