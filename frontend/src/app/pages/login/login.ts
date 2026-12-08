@@ -11,7 +11,7 @@ import { AuthService } from '../../services/auth.service';
     <section class="login-card">
       <div class="eyebrow">IIoT 4.0 · ADMINISTRATION</div>
       <h1>Sign in</h1>
-      <p>Use your Django superuser account to manage PLC configuration.</p>
+      <p>Sign in with your assigned IIoT platform account to continue.</p>
       <form (ngSubmit)="submit()">
         <label for="username">Username</label>
         <input id="username" name="username" [(ngModel)]="username" autocomplete="username" required>
@@ -45,7 +45,7 @@ export class LoginPage {
   /** Only same-application paths are accepted as a post-login destination. */
   private nextUrl(): string {
     const next = this.route.snapshot.queryParamMap.get('next') ?? '';
-    return /^\/(?!\/)[\w\-/?=&.]*$/.test(next) ? next : '/configuration';
+    return /^\/(?!\/)[\w\-/?=&.]*$/.test(next) ? next : '/overview';
   }
 
   async submit() {
@@ -53,11 +53,6 @@ export class LoginPage {
     this.error.set('');
     try {
       const user = await this.auth.login(this.username, this.password);
-      if (!user.is_superuser) {
-        await this.auth.logout();
-        this.error.set('This configuration console requires a superuser account.');
-        return;
-      }
       await this.router.navigateByUrl(this.nextUrl());
     } catch (error: any) {
       this.error.set(error?.error?.detail ?? 'Sign-in failed. Check the backend and credentials.');

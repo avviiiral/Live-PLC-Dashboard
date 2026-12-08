@@ -12,9 +12,12 @@ from core.api.views import (
     StationConfigurationDetailView, PLCImportTemplateView,
     PLCImportPreviewView, PLCImportConfirmView, WebPushSubscriptionView, WebPushPublicKeyView,
 )
+from core.api.user_management import UserManagementView
 from core.api.production_schedule import LineProductionScheduleView, StationProductionScheduleView
 
 urlpatterns = [
+    path("users/", UserManagementView.as_view(), name="user-management"),
+    path("users/<int:user_id>/", UserManagementView.as_view(), name="user-management-detail"),
     path("auth/csrf/", CsrfCookieView.as_view(), name="api-csrf"),
     path("auth/me/", CurrentUserView.as_view(), name="api-current-user"),
     path("auth/login/", SessionLoginView.as_view(), name="api-login"),

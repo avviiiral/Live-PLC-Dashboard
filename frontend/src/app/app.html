@@ -1,3 +1,4 @@
+@if (auth.user()?.authenticated) {
 <div class="app-shell">
   <div class="sidebar-backdrop" [class.visible]="mobileNavOpen()" (click)="closeNavigation()"></div>
   <aside class="sidebar" [class.sidebar-open]="mobileNavOpen()">
@@ -53,3 +54,7 @@
     <footer class="main-footer"><span>IIoT 4.0 Production Monitoring Platform</span><span>Development build · 2026</span></footer>
   </main>
 </div>
+
+} @else {
+  <router-outlet />
+}
