@@ -206,7 +206,7 @@
         <app-distribution-chart [production]="currentHourProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
       </section>
 
-      @if (machine(); as m) {
+      @if (s.scope.level !== 'station' && machine(); as m) {
         <section class="panel span-12">
           <header><h2>Physical machine state</h2><p>Requires a configured PLC machine-state signal · Running, idle and unknown machine time per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
           <app-machine-state-chart [hours]="m.hourly" [configured]="m.status === 'available'" [machines]="m.configuration.machines || 1" />
@@ -307,7 +307,7 @@
         </section>
       }
 
-      @if (s.scope.level === 'station' && live(); as liveData) {
+      @if (s.scope.level !== 'station' && live(); as liveData) {
         <section class="panel span-12">
           <header><h2>PLC devices</h2><p>Latest values read from each PLC; updated with every collector poll</p></header>
           @if (!liveData.plcs.length) {
@@ -353,6 +353,7 @@
         }
       </section>
 
+      @if (s.scope.level !== 'station') {
       <section class="panel span-12">
         <header><h2>Recent production</h2><p>Latest completed cycles in this view{{ isHistorical() ? ' on ' + day(s.period.date_from) : ' today' }}</p></header>
         @if (!events().length) {
@@ -391,6 +392,8 @@
           </div>
         }
       </section>
+      }
+      @if (s.scope.level !== 'station') {
       <section class="panel span-12">
         <header class="monthly-heading">
           <div><h2>Monthly production</h2><p>Daily production, PASS and FAIL totals for the selected scope</p></div>
@@ -403,6 +406,7 @@
           <div class="viz-empty compact"><strong>Monthly data is loading</strong><span>Daily totals will appear when the request completes.</span></div>
         }
       </section>
+      }
     </div>
   </div>
   } @else if (s.scope.level === 'all') {
