@@ -16,6 +16,7 @@ import { AuthService } from './services/auth.service';
 export class App implements OnInit {
   readonly mobileNavOpen = signal(false);
   readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
 
   ngOnInit(): void {
     this.auth.refresh().catch(() => undefined);
@@ -32,6 +33,7 @@ export class App implements OnInit {
   async logout(): Promise<void> {
     try {
       await this.auth.logout();
+      await this.router.navigateByUrl('/login');
     } finally {
       this.closeNavigation();
     }
