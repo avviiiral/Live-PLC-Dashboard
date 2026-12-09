@@ -150,6 +150,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
                   {{ managedPasswordSaving ? 'Resetting…' : 'Reset selected user password' }}
                 </button>
               </form>
+              <p class="password-hint">Use a password that is not based on the user's name, username or email. Django's configured password rules are enforced.</p>
             } @else {
               <p class="settings-note">No subordinate accounts are currently available for password reset.</p>
             }
