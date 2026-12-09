@@ -32,7 +32,7 @@ class EditState {
 
 /** API error body -> messages: schedule validation lists every problem, other errors one detail. */
 function errorMessages(error: any, fallback: string): string[] {
-  if (error?.status === 403) return ['Access denied. Sign in with a superuser account.'];
+  if (error?.status === 403) return ['Your account does not have permission to access this plant or production line.'];
   return error?.error?.errors ?? [error?.error?.detail ?? fallback];
 }
 
@@ -116,6 +116,8 @@ export class StationsPage implements OnInit {
     this.stations.set([]);
     this.station.set(null);
     this.line.set(null);
+    this.maintenance.set(null);
+    this.maintenanceError.set('');
     if (!value) return;
     await Promise.all([
       this.loadHierarchy(() => this.api.stations(value), (stations) => this.stations.set(stations)),
@@ -156,7 +158,7 @@ export class StationsPage implements OnInit {
     this.maintenanceError.set('');
     this.maintenanceMessage.set('');
     try {
-      const response = await firstValueFrom(this.dashboardApi.setStationMaintenance(
+      await firstValueFrom(this.dashboardApi.setStationMaintenance(
         stationId,
         enabled,
         undefined,
