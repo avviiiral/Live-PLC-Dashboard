@@ -2,8 +2,8 @@
 from core.models import Plant, ProductionLine, UserProfile
 from core.services import analytics
 
-PLANT_SCOPED_ROLES = {"PLANT_HEAD", "PRODUCTION_HEAD"}
-LINE_SCOPED_ROLES = {"HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"}
+PLANT_SCOPED_ROLES = {"PLANT_HEAD", "PRODUCTION_HEAD", "HOD_MANAGER"}
+LINE_SCOPED_ROLES = {"LINE_HEAD", "MAINTENANCE"}
 
 ROLE_LABELS = {
     "PLANT_HEAD": "Plant Head",
