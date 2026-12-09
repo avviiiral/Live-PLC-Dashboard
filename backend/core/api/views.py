@@ -18,7 +18,10 @@ from rest_framework.views import APIView
 
 from collector.services.runtime import collector_runtime
 from core.api.permissions import IsSuperuser
-from core.api.access import allowed_line_queryset, allowed_plant_queryset, profile_for
+from core.api.access import (
+    allowed_line_queryset, allowed_plant_queryset, can_edit_maintenance,
+    can_edit_schedule, child_roles_for, profile_for,
+)
 from core.models import ConfigurationMode, Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
 from core.services.machine_state import MachineStateConfigError, parse_machine_state_config
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
@@ -36,17 +39,36 @@ class CsrfCookieView(APIView):
         return Response({"detail": "CSRF cookie set."})
 
 
+def current_user_payload(user):
+    profile = profile_for(user)
+    return {
+        "authenticated": True,
+        "is_superuser": user.is_superuser,
+        "username": user.get_username(),
+        "role": "SUPER_USER" if user.is_superuser else (profile.role.code if profile else None),
+        "role_label": "Super User" if user.is_superuser else (profile.role.name if profile else None),
+        "can_manage_users": bool(child_roles_for(user)),
+        "can_edit_schedule": can_edit_schedule(user),
+        "can_edit_maintenance": can_edit_maintenance(user),
+    }
+
+
 class CurrentUserView(APIView):
     authentication_classes = [SessionAuthentication]
     permission_classes = [AllowAny]
 
     def get(self, request):
         if not request.user.is_authenticated:
-            return Response({"authenticated": False, "is_superuser": False})
-        return Response({
-            "authenticated": True, "is_superuser": request.user.is_superuser,
-            "username": request.user.get_username(),
-        })
+            return Response({
+                "authenticated": False,
+                "is_superuser": False,
+                "role": None,
+                "role_label": None,
+                "can_manage_users": False,
+                "can_edit_schedule": False,
+                "can_edit_maintenance": False,
+            })
+        return Response(current_user_payload(request.user))
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -64,10 +86,7 @@ class SessionLoginView(APIView):
         if not user.is_active:
             return Response({"detail": "This account is inactive."}, status=status.HTTP_403_FORBIDDEN)
         login(request, user)
-        return Response({
-            "authenticated": True, "is_superuser": user.is_superuser,
-            "username": user.get_username(),
-        })
+        return Response(current_user_payload(user))
 
 
 class SessionLogoutView(APIView):
