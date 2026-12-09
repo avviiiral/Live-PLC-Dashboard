@@ -23,7 +23,7 @@ interface RoleOption { code: string; name: string; }
     <section class="users-page">
       <div class="eyebrow">PLATFORM / ACCESS CONTROL</div>
       <h1>User Management</h1>
-      <p class="intro">Manage the reporting hierarchy. Accounts can create users only at the next level and only inside their own plant or line scope.</p>
+      <p class="intro">Manage users within your assigned access scope. Plant Heads and Production Heads have expanded role-creation permissions; Super User accounts remain restricted.</p>
 
       @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
       @if (success()) { <div class="message success" role="status">{{ success() }}</div> }
