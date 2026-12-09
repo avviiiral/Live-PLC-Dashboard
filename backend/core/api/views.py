@@ -43,6 +43,7 @@ def current_user_payload(user):
     profile = profile_for(user)
     return {
         "authenticated": True,
+        "id": user.pk,
         "is_superuser": user.is_superuser,
         "username": user.get_username(),
         "role": "SUPER_USER" if user.is_superuser else (profile.role.code if profile else None),
