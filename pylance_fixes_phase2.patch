@@ -7,7 +7,7 @@ index 1a693e4..5fda601 100644
  
 -    from django.db.models.fields.related_descriptors import RelatedManager
 +    from django_stubs_ext.db.models.manager import RelatedManager
-@@ -565,4 +565,5 @@ class UserProfile(models.Model):
+@@ -564,4 +564,5 @@ class UserProfile(models.Model):
      if TYPE_CHECKING:
 +        objects: models.Manager["UserProfile"]
          user_id: int
