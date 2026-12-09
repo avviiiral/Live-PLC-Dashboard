@@ -34,6 +34,11 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'change-password',
+    loadComponent: () => import('./pages/change-password/change-password').then((m) => m.ChangePasswordPage),
+    canActivate: [authGuard],
+  },
+  {
     path: 'settings',
     loadComponent: () => import('./pages/feature-page/feature-page').then((m) => m.FeaturePage),
     canActivate: [authGuard],
