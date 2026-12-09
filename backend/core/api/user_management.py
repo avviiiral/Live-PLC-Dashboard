@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.api.access import (
-    CHILD_ROLES, LINE_SCOPED_ROLES, PLANT_SCOPED_ROLES, ROLE_LABELS,
+    PLANT_SCOPED_ROLES, ROLE_LABELS,
     allowed_line_queryset, allowed_plant_queryset, child_roles_for,
     profile_for,
 )
