@@ -11,6 +11,7 @@ import {
   StationSchedule,
 } from '../../services/configuration.service';
 import { ShiftEditor } from './shift-editor';
+import { AuthService } from '../../services/auth.service';
 import { copyShifts, dayLabels, idleThreshold, scheduleProblems } from './schedule';
 
 /** Loading, saving and feedback state of one editor panel. */
@@ -50,6 +51,11 @@ function cycleValue(draft: string | number | null): number | null | undefined {
 })
 export class StationsPage implements OnInit {
   private readonly api = inject(ConfigurationService);
+  readonly auth = inject(AuthService);
+
+  canEditSchedule(): boolean {
+    return !!this.auth.user()?.can_edit_schedule;
+  }
   protected readonly dayLabels = dayLabels;
   readonly plants = signal<PlantOption[]>([]);
   readonly lines = signal<LineOption[]>([]);
@@ -78,7 +84,7 @@ export class StationsPage implements OnInit {
     } catch (error: any) {
       this.accessError.set(
         error?.status === 403
-          ? 'Access denied. Station production schedules can be managed by a superuser only.'
+          ? 'Access denied. Sign in with an account that has access to an assigned plant or production line.'
           : 'Could not load plants. Confirm the backend is running.',
       );
     }
