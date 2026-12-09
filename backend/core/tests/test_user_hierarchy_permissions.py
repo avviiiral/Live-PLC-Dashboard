@@ -253,10 +253,16 @@ class UserHierarchyAndPermissionTests(TestCase):
         self.assertEqual(forbidden.status_code, 403)
 
         self.client.force_authenticate(self.admin)
-        role_change = self.client.patch(api(f"users/{plant_head.pk}/"), {
+        role_change_with_children = self.client.patch(api(f"users/{plant_head.pk}/"), {
             "role": "PRODUCTION_HEAD", "plant_ids": [self.plant_one.pk],
         }, format="json")
-        self.assertEqual(role_change.status_code, 400)
+        self.assertEqual(role_change_with_children.status_code, 409)
+
+        empty_root, _ = make_user_with_role("root.planthead.empty", "PLANT_HEAD", [self.line_a])
+        invalid_root_role = self.client.patch(api(f"users/{empty_root.pk}/"), {
+            "role": "PRODUCTION_HEAD", "plant_ids": [self.plant_one.pk],
+        }, format="json")
+        self.assertEqual(invalid_root_role.status_code, 400)
 
         delete_parent = self.client.delete(api(f"users/{plant_head.pk}/"))
         self.assertEqual(delete_parent.status_code, 409)
