@@ -1,35 +1,59 @@
 import secrets
+
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.api.access import (
+    PLANT_SCOPED_ROLES, ROLE_LABELS,
+    allowed_line_queryset, allowed_plant_queryset, child_roles_for,
+    profile_for,
+)
 from core.models import ProductionLine, Role, UserProfile
 
-ROLE_ORDER = ["PLANT_HEAD", "PRODUCTION_HEAD", "HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"]
-ROLE_LABELS = {
-    "PLANT_HEAD": "Plant Head",
-    "PRODUCTION_HEAD": "Production Head",
-    "HOD_MANAGER": "HOD / Manager",
-    "LINE_HEAD": "Line Head",
-    "MAINTENANCE": "Maintenance",
-}
+
+def _role_options(codes):
+    return [{"code": code, "name": ROLE_LABELS[code]} for code in codes]
 
 
-def profile_for(user):
+def _clean_id_list(value, field_name):
+    if not isinstance(value, list) or not value:
+        return None, f"Select at least one {field_name}."
     try:
-        return user.profile
-    except UserProfile.DoesNotExist:
-        return None
+        ids = [int(item) for item in value]
+    except (TypeError, ValueError):
+        return None, f"{field_name} must contain valid IDs."
+    if any(item <= 0 for item in ids) or len(ids) != len(set(ids)):
+        return None, f"{field_name} must contain unique positive IDs."
+    return ids, None
 
 
-def allowed_lines(user, profile):
-    if user.is_superuser:
-        return ProductionLine.objects.filter(is_active=True, plant__is_active=True)
-    if not profile:
-        return ProductionLine.objects.none()
-    return profile.assigned_lines.filter(is_active=True, plant__is_active=True)
+def _profile_scope(profile):
+    role_code = profile.role.code
+    if role_code in PLANT_SCOPED_ROLES:
+        plants = list(
+            profile.assigned_lines.values("plant_id", "plant__name")
+            .distinct().order_by("plant__name")
+        )
+        return {
+            "plants": [{"id": row["plant_id"], "name": row["plant__name"]} for row in plants],
+            "lines": [],
+            "plant_names": ", ".join(row["plant__name"] for row in plants),
+            "line_names": "All lines in assigned plant(s)",
+        }
+    lines = list(
+        profile.assigned_lines.select_related("plant").order_by("plant__name", "name")
+    )
+    return {
+        "plants": [],
+        "lines": [{"id": line.pk, "name": line.name, "plant": line.plant.name} for line in lines],
+        "plant_names": ", ".join(sorted({line.plant.name for line in lines})),
+        "line_names": ", ".join(line.name for line in lines),
+    }
 
 
 class UserManagementView(APIView):
@@ -39,102 +63,215 @@ class UserManagementView(APIView):
         profile = profile_for(request.user)
         if not request.user.is_superuser and not profile:
             return Response({"detail": "Your account has no management role assigned."}, status=403)
+
         if request.user.is_superuser:
-            profiles = UserProfile.objects.select_related("user", "role", "manager__user").prefetch_related("assigned_lines")
+            profiles = UserProfile.objects.select_related(
+                "user", "role", "manager__user"
+            ).prefetch_related("assigned_lines__plant")
         else:
-            profiles = UserProfile.objects.filter(manager=profile).select_related("user", "role", "manager__user").prefetch_related("assigned_lines")
-        users = [{
-            "id": item.user_id,
-            "name": item.user.first_name,
-            "surname": item.user.last_name,
-            "email": item.user.email,
-            "whatsapp_number": item.whatsapp_number,
-            "role": item.role.code,
-            "role_label": item.role.name,
-            "is_active": item.user.is_active,
-            "is_superuser": item.user.is_superuser,
-            "manager": item.manager.user.get_full_name() if item.manager_id else None,
-            "lines": [{"id": line.id, "name": line.name, "plant": line.plant.name} for line in item.assigned_lines.all()],
-            "line_names": ", ".join(line.name for line in item.assigned_lines.all()),
-        } for item in profiles.order_by("user__first_name", "user__last_name")]
+            profiles = UserProfile.objects.filter(manager=profile).select_related(
+                "user", "role", "manager__user"
+            ).prefetch_related("assigned_lines__plant")
+
+        users = []
+        for item in profiles.order_by("user__first_name", "user__last_name"):
+            scope = _profile_scope(item)
+            users.append({
+                "id": item.user_id,
+                "name": item.user.first_name,
+                "surname": item.user.last_name,
+                "email": item.user.email,
+                "whatsapp_number": item.whatsapp_number,
+                "role": item.role.code,
+                "role_label": item.role.name,
+                "is_active": item.user.is_active,
+                "is_superuser": item.user.is_superuser,
+                "manager": item.manager.user.get_full_name() if item.manager_id else None,
+                **scope,
+            })
+
+        # Password administration is available to the entire reporting
+        # subtree, not only direct reports. Super Users can reset every account.
         if request.user.is_superuser:
-            next_role = "PLANT_HEAD"
+            reset_users = []
+            for account in get_user_model().objects.all().order_by("first_name", "last_name", "username"):
+                try:
+                    account_profile = account.profile
+                    role_label = account_profile.role.name
+                except UserProfile.DoesNotExist:
+                    role_label = "Super User" if account.is_superuser else "No role assigned"
+                reset_users.append({
+                    "id": account.pk,
+                    "name": account.get_full_name() or account.get_username(),
+                    "email": account.email or account.get_username(),
+                    "role_label": role_label,
+                    "is_superuser": account.is_superuser,
+                })
         else:
-            current = profile.role.code
-            next_role = ROLE_ORDER[ROLE_ORDER.index(current) + 1] if current in ROLE_ORDER and ROLE_ORDER.index(current) < len(ROLE_ORDER)-1 else None
-        lines = [{"id": line.id, "name": line.name, "plant": line.plant.name} for line in allowed_lines(request.user, profile).select_related("plant").order_by("plant__name", "name")]
-        return Response({"users": users, "next_role": next_role, "next_role_label": ROLE_LABELS.get(next_role), "lines": lines, "is_superuser": request.user.is_superuser, "current_user_id": request.user.pk, "roles": [{"code": code, "name": ROLE_LABELS[code]} for code in ROLE_ORDER] if request.user.is_superuser else []})
+            all_profiles = list(UserProfile.objects.select_related("user", "role", "manager"))
+            descendant_ids = set()
+            frontier = {profile.pk}
+            while frontier:
+                next_frontier = {
+                    item.pk for item in all_profiles
+                    if item.manager_id in frontier and item.pk not in descendant_ids
+                }
+                descendant_ids.update(next_frontier)
+                frontier = next_frontier
+            reset_users = [{
+                "id": item.user_id,
+                "name": item.user.get_full_name() or item.user.get_username(),
+                "email": item.user.email or item.user.get_username(),
+                "role_label": item.role.name,
+                "is_superuser": item.user.is_superuser,
+            } for item in all_profiles if item.pk in descendant_ids]
+
+        role_options = child_roles_for(request.user)
+        plants = [
+            {"id": plant.pk, "name": plant.name}
+            for plant in allowed_plant_queryset(request.user).order_by("name")
+        ]
+        lines = [
+            {"id": line.pk, "name": line.name, "plant": line.plant.name}
+            for line in allowed_line_queryset(request.user).select_related("plant").order_by(
+                "plant__name", "name"
+            )
+        ]
+        return Response({
+            "users": users,
+            "role_options": _role_options(role_options),
+            "next_roles": list(role_options),
+            "plants": plants,
+            "lines": lines,
+            "is_superuser": request.user.is_superuser,
+            "current_user_id": request.user.pk,
+            "can_manage_users": bool(role_options),
+            "password_reset_users": reset_users,
+        })
 
     def post(self, request):
         profile = profile_for(request.user)
         if not request.user.is_superuser and not profile:
             return Response({"detail": "Your account has no management role assigned."}, status=403)
-        if request.user.is_superuser:
-            expected_role = None
-            role_code = str(request.data.get("role") or "").strip()
-            if role_code not in ROLE_ORDER:
-                return Response({"detail": "Select one of the five user roles."}, status=400)
-        else:
-            current = profile.role.code
-            expected_role = ROLE_ORDER[ROLE_ORDER.index(current) + 1] if current in ROLE_ORDER and ROLE_ORDER.index(current) < len(ROLE_ORDER)-1 else None
-            if not expected_role:
-                return Response({"detail": "Your role cannot create additional users."}, status=403)
-            role_code = str(request.data.get("role") or expected_role).strip()
-            if role_code != expected_role:
-                return Response({"detail": f"You can only create {ROLE_LABELS[expected_role]} accounts."}, status=403)
+
+        allowed_roles = child_roles_for(request.user)
+        role_code = str(request.data.get("role") or (allowed_roles[0] if len(allowed_roles) == 1 else "")).strip()
+        if role_code not in allowed_roles:
+            return Response({
+                "detail": "You are not permitted to create this role. Your role can create only the role types allowed by the access policy."
+            }, status=403)
+
         name = str(request.data.get("name", "")).strip()
         surname = str(request.data.get("surname", "")).strip()
         email = str(request.data.get("email", "")).strip().lower()
         whatsapp = str(request.data.get("whatsapp_number", "")).strip()
-        line_ids = request.data.get("line_ids", [])
         if not name or not surname or not email or not whatsapp:
-            return Response({"detail": "Name, surname, WhatsApp number and email are required."}, status=400)
-        if role_code == "LINE_HEAD":
-            if not isinstance(line_ids, list) or not line_ids:
-                return Response({"detail": "Select at least one assigned production line for a Line Head."}, status=400)
-        elif "line_ids" in request.data and line_ids not in ([], None):
-            return Response({"detail": "Production lines can only be assigned to Line Head accounts."}, status=400)
-        else:
-            line_ids = []
+            return Response({
+                "detail": "Name, surname, WhatsApp number and email are required."
+            }, status=400)
+        try:
+            validate_email(email)
+        except ValidationError:
+            return Response({"detail": "Enter a valid email address."}, status=400)
+
         User = get_user_model()
         if User.objects.filter(username__iexact=email).exists() or User.objects.filter(email__iexact=email).exists():
             return Response({"detail": "An account with this email already exists."}, status=400)
-        selected = ProductionLine.objects.filter(id__in=line_ids, is_active=True, plant__is_active=True)
-        if selected.count() != len(set(line_ids)):
-            return Response({"detail": "One or more selected production lines are invalid."}, status=400)
-        permitted = allowed_lines(request.user, profile)
-        if not request.user.is_superuser and not set(selected.values_list("id", flat=True)).issubset(set(permitted.values_list("id", flat=True))):
-            return Response({"detail": "You cannot assign users outside your production-line scope."}, status=403)
-        password = secrets.token_urlsafe(12)
+
+        assignment_lines = ProductionLine.objects.none()
+        if role_code == "HOD_MANAGER":
+            # HOD / Manager inherits all active lines in the creator's assigned
+            # plant scope; no individual line assignment is required.
+            assignment_lines = allowed_line_queryset(request.user)
+            if not assignment_lines.exists():
+                return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
+        elif role_code in PLANT_SCOPED_ROLES:
+            plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+            if error:
+                return Response({"detail": error}, status=400)
+            selected_plants = allowed_plant_queryset(request.user).filter(pk__in=plant_ids)
+            if selected_plants.count() != len(plant_ids):
+                return Response({"detail": "One or more selected plants are outside your access scope."}, status=403)
+            assignment_lines = ProductionLine.objects.filter(
+                plant__in=selected_plants, is_active=True, plant__is_active=True
+            )
+            represented_plant_ids = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+            if represented_plant_ids != set(plant_ids):
+                return Response({
+                    "detail": "Each assigned plant must contain at least one active production line."
+                }, status=400)
+        else:
+            line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
+            if error:
+                return Response({"detail": error}, status=400)
+            assignment_lines = allowed_line_queryset(request.user).filter(pk__in=line_ids)
+            if assignment_lines.count() != len(line_ids):
+                return Response({"detail": "One or more selected production lines are outside your access scope."}, status=403)
+
+        password = secrets.token_urlsafe(16)
         with transaction.atomic():
-            user = User.objects.create_user(username=email, email=email, password=password, first_name=name, last_name=surname)
-            role, _ = Role.objects.get_or_create(code=role_code, defaults={"name": ROLE_LABELS[role_code]})
-            created_profile = UserProfile.objects.create(user=user, role=role, manager=profile, whatsapp_number=whatsapp)
-            if role_code == "LINE_HEAD":
-                created_profile.assigned_lines.set(selected)
-        return Response({"id": user.pk, "email": email, "initial_password": password, "role": role_code, "detail": "Account created. Share the initial password securely; it is shown only once."}, status=201)
+            user = User.objects.create_user(
+                username=email, email=email, password=password,
+                first_name=name, last_name=surname,
+            )
+            role, _ = Role.objects.get_or_create(
+                code=role_code, defaults={"name": ROLE_LABELS[role_code]},
+            )
+            created_profile = UserProfile.objects.create(
+                user=user, role=role, manager=profile, whatsapp_number=whatsapp,
+            )
+            created_profile.assigned_lines.set(assignment_lines)
+
+        return Response({
+            "id": user.pk,
+            "email": email,
+            "initial_password": password,
+            "role": role_code,
+            "detail": "Account created. Share the initial password securely; it is shown only once. The user can change it after signing in.",
+        }, status=201)
 
     def patch(self, request, user_id):
         profile = profile_for(request.user)
         try:
-            target = UserProfile.objects.select_related("user", "role", "manager").get(user_id=user_id)
+            target = UserProfile.objects.select_related(
+                "user", "role", "manager__user"
+            ).prefetch_related("assigned_lines").get(user_id=user_id)
         except UserProfile.DoesNotExist:
             return Response({"detail": "User not found."}, status=404)
-        if not request.user.is_superuser and target.manager_id != profile.id:
-            return Response({"detail": "You can update only users created directly under your account."}, status=403)
-        if target.user.is_superuser and not request.user.is_superuser:
-            return Response({"detail": "Only a superuser can modify a superuser account."}, status=403)
+
+        if not request.user.is_superuser and (not profile or target.manager_id != profile.id):
+            return Response({
+                "detail": "You can update only users created directly under your account."
+            }, status=403)
+
         user = target.user
+        if user.is_superuser and not request.user.is_superuser:
+            return Response({"detail": "Only a superuser can modify a superuser account."}, status=403)
+
+        user_fields_changed = False
         for key, field in (("name", "first_name"), ("surname", "last_name"), ("email", "email")):
             if key in request.data:
                 value = str(request.data[key]).strip()
                 if not value:
                     return Response({"detail": f"{key} cannot be empty."}, status=400)
-                setattr(user, field, value)
                 if key == "email":
-                    user.username = value.lower()
+                    value = value.lower()
+                    try:
+                        validate_email(value)
+                    except ValidationError:
+                        return Response({"detail": "Enter a valid email address."}, status=400)
+                    User = get_user_model()
+                    if User.objects.filter(email__iexact=value).exclude(pk=user.pk).exists() or User.objects.filter(
+                        username__iexact=value
+                    ).exclude(pk=user.pk).exists():
+                        return Response({"detail": "An account with this email already exists."}, status=400)
+                    user.username = value
+                setattr(user, field, value)
+                user_fields_changed = True
+
         if "whatsapp_number" in request.data:
             target.whatsapp_number = str(request.data["whatsapp_number"]).strip()
+
         if "is_active" in request.data:
             active_value = request.data["is_active"]
             if not isinstance(active_value, bool):
@@ -142,35 +279,71 @@ class UserManagementView(APIView):
             if user.pk == request.user.pk and not active_value:
                 return Response({"detail": "You cannot deactivate the account currently in use."}, status=400)
             user.is_active = active_value
-        if "role" in request.data:
+            user_fields_changed = True
+
+        assignment_changed = "role" in request.data or "plant_ids" in request.data or "line_ids" in request.data
+        if assignment_changed:
             if not request.user.is_superuser:
-                return Response({"detail": "Only a superuser can change user roles."}, status=403)
-            role_code = str(request.data["role"]).strip()
-            if role_code not in ROLE_ORDER:
+                return Response({
+                    "detail": "Only a superuser can change a user's role or assigned access scope."
+                }, status=403)
+            if target.managed_profiles.exists():
+                return Response({
+                    "detail": "This user manages subordinate accounts. Reassign or remove those accounts before changing this user's role or scope."
+                }, status=409)
+
+            role_code = str(request.data.get("role", target.role.code)).strip()
+            if role_code not in ROLE_LABELS:
                 return Response({"detail": "Invalid user role."}, status=400)
-            role, _ = Role.objects.get_or_create(code=role_code, defaults={"name": ROLE_LABELS[role_code]})
-            target.role = role
-            if role_code != "LINE_HEAD":
-                target.assigned_lines.clear()
-        if "line_ids" in request.data:
-            if not request.user.is_superuser:
-                return Response({"detail": "Only a superuser can change assigned production lines."}, status=403)
-            line_ids = request.data["line_ids"]
-            if not isinstance(line_ids, list):
-                return Response({"detail": "line_ids must be a list."}, status=400)
-            effective_role = str(request.data.get("role") or target.role.code).strip()
-            if effective_role != "LINE_HEAD":
-                if line_ids:
-                    return Response({"detail": "Production lines can only be assigned to Line Head accounts."}, status=400)
-                target.assigned_lines.clear()
+
+            if target.manager_id:
+                parent_user = target.manager.user
+                if role_code not in child_roles_for(parent_user):
+                    return Response({
+                        "detail": "The selected role is not valid beneath this user's manager."
+                    }, status=400)
+                parent_plants = allowed_plant_queryset(parent_user)
+                parent_lines = allowed_line_queryset(parent_user)
             else:
-                if not line_ids:
-                    return Response({"detail": "Select at least one assigned production line for a Line Head."}, status=400)
-                selected = ProductionLine.objects.filter(id__in=line_ids, is_active=True, plant__is_active=True)
-                if selected.count() != len(set(line_ids)):
-                    return Response({"detail": "One or more selected production lines are invalid."}, status=400)
-                target.assigned_lines.set(selected)
-        user.save()
+                if role_code != "PLANT_HEAD":
+                    return Response({"detail": "A top-level account without a manager must remain a Plant Head."}, status=400)
+                parent_plants = allowed_plant_queryset(request.user)
+                parent_lines = allowed_line_queryset(request.user)
+
+            role, _ = Role.objects.get_or_create(
+                code=role_code, defaults={"name": ROLE_LABELS[role_code]},
+            )
+            target.role = role
+
+            if role_code == "HOD_MANAGER":
+                assignment_lines = parent_lines
+                if not assignment_lines.exists():
+                    return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
+            elif role_code in PLANT_SCOPED_ROLES:
+                plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+                if error:
+                    return Response({"detail": error}, status=400)
+                selected_plants = parent_plants.filter(pk__in=plant_ids)
+                if selected_plants.count() != len(plant_ids):
+                    return Response({"detail": "One or more selected plants are outside the manager's access scope."}, status=403)
+                assignment_lines = ProductionLine.objects.filter(
+                    plant__in=selected_plants, is_active=True, plant__is_active=True
+                )
+                represented_plant_ids = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+                if represented_plant_ids != set(plant_ids):
+                    return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+            else:
+                line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
+                if error:
+                    return Response({"detail": error}, status=400)
+                assignment_lines = parent_lines.filter(pk__in=line_ids)
+                if assignment_lines.count() != len(line_ids):
+                    return Response({"detail": "One or more selected production lines are outside the manager's access scope."}, status=403)
+
+            target.assigned_lines.set(assignment_lines)
+
+        if user_fields_changed:
+            user.save()
         target.save()
         return Response({"detail": "User updated."})
 
@@ -184,5 +357,9 @@ class UserManagementView(APIView):
             user = User.objects.get(pk=user_id)
         except User.DoesNotExist:
             return Response({"detail": "User not found."}, status=404)
+        if UserProfile.objects.filter(manager__user=user).exists():
+            return Response({
+                "detail": "This user has subordinate accounts. Reassign or delete those accounts before deleting this user."
+            }, status=409)
         user.delete()
         return Response({"detail": "User account permanently deleted."})

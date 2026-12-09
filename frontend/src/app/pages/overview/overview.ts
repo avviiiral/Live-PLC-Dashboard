@@ -45,7 +45,15 @@ const STATUS_TEXT: Record<PlcStatus, string> = {
 const CHILD_LABEL = { plant: 'Plant', line: 'Line', station: 'Station', plc: 'PLC' } as const;
 
 function isAuthError(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
+  if (!(error instanceof HttpErrorResponse)) return false;
+  if (error.status === 401) return true;
+  // DRF SessionAuthentication can report unauthenticated requests as 403.
+  const detail = String(error.error?.detail ?? '').toLowerCase();
+  return error.status === 403 && (
+    detail.includes('authentication credentials were not provided') ||
+    detail.includes('not authenticated') ||
+    detail.includes('authentication credentials')
+  );
 }
 
 function pageVisible(): boolean {
@@ -296,6 +304,19 @@ export class Overview {
     ).subscribe((hierarchy) => {
       this.hierarchy.set(hierarchy);
       const current = this.filters();
+      if (hierarchy.scope_level === 'plant' && current.plantId === null && hierarchy.plants.length > 0) {
+        this.applyFilters(withPlant(current, hierarchy.plants[0].id));
+        return;
+      }
+      if (hierarchy.scope_level === 'line' && current.lineId === null) {
+        const plant = hierarchy.plants.find((item) => item.id === current.plantId && item.lines.length > 0)
+          ?? hierarchy.plants.find((item) => item.lines.length > 0);
+        const line = plant?.lines[0];
+        if (plant && line) {
+          this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+          return;
+        }
+      }
       if (hierarchy.plants.length === 1 && current.plantId === null) {
         this.applyFilters(withPlant(current, hierarchy.plants[0].id));
         return;
@@ -374,7 +395,16 @@ export class Overview {
     return value && Number.isInteger(id) && id > 0 ? id : null;
   }
 
-  selectPlant(value: string): void { this.applyFilters(withPlant(this.filters(), this.idOrNull(value))); }
+  selectPlant(value: string): void {
+    const plantId = this.idOrNull(value);
+    const next = withPlant(this.filters(), plantId);
+    if (this.hierarchy()?.scope_level === 'line' && plantId !== null) {
+      const firstLine = findPlant(this.hierarchy(), plantId)?.lines[0];
+      this.applyFilters(firstLine ? { ...next, lineId: firstLine.id, stationId: null } : next);
+      return;
+    }
+    this.applyFilters(next);
+  }
   selectLine(value: string): void { this.applyFilters(withLine(this.filters(), this.idOrNull(value))); }
   selectStation(value: string): void { this.applyFilters(withStation(this.filters(), this.idOrNull(value))); }
 
@@ -394,9 +424,28 @@ export class Overview {
   /** Breadcrumb navigation back up the hierarchy. */
   goTo(level: 'all' | 'plant' | 'line'): void {
     const current = this.filters();
-    if (level === 'all') this.applyFilters(withPlant(current, null));
-    else if (level === 'plant') this.applyFilters(withPlant(current, current.plantId));
-    else this.applyFilters(withLine(current, current.lineId));
+    const scopeLevel = this.hierarchy()?.scope_level;
+    if (level === 'all') {
+      if (scopeLevel === 'plant' && this.plants().length) {
+        this.applyFilters(withPlant(current, this.plants()[0].id));
+      } else if (scopeLevel === 'line') {
+        const plant = findPlant(this.hierarchy(), current.plantId) ?? this.plants()[0];
+        const line = plant?.lines[0];
+        if (plant && line) this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+      } else {
+        this.applyFilters(withPlant(current, null));
+      }
+    } else if (level === 'plant') {
+      if (scopeLevel === 'line') {
+        const plant = findPlant(this.hierarchy(), current.plantId);
+        const line = plant?.lines[0];
+        if (plant && line) this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+      } else {
+        this.applyFilters(withPlant(current, current.plantId));
+      }
+    } else {
+      this.applyFilters(withLine(current, current.lineId));
+    }
   }
 
   /** Drill down from a station comparison row to that station. */

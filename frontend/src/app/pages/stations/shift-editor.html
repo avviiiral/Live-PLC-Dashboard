@@ -2,25 +2,25 @@
   <article class="shift-card" [class.is-disabled]="!shift.is_enabled">
     <div class="shift-row">
       <label>Shift name
-        <input [(ngModel)]="shift.name" (ngModelChange)="changed.emit()" maxlength="100" placeholder="Shift name" />
+        <input [(ngModel)]="shift.name" [disabled]="readOnly()" (ngModelChange)="changed.emit()" maxlength="100" placeholder="Shift name" />
       </label>
       <label>Start
-        <input type="time" [(ngModel)]="shift.start_time" (ngModelChange)="changed.emit()" />
+        <input type="time" [(ngModel)]="shift.start_time" [disabled]="readOnly()" (ngModelChange)="changed.emit()" />
       </label>
       <label>End
-        <input type="time" [(ngModel)]="shift.end_time" (ngModelChange)="changed.emit()" />
+        <input type="time" [(ngModel)]="shift.end_time" [disabled]="readOnly()" (ngModelChange)="changed.emit()" />
       </label>
       <label class="check">
-        <input type="checkbox" [(ngModel)]="shift.is_enabled" (ngModelChange)="changed.emit()" />
+        <input type="checkbox" [(ngModel)]="shift.is_enabled" [disabled]="readOnly()" (ngModelChange)="changed.emit()" />
         Enabled
       </label>
-      <button class="secondary danger" type="button" (click)="removeShift(i)">Delete shift</button>
+      <button class="secondary danger" type="button" (click)="removeShift(i)" [disabled]="readOnly()">Delete shift</button>
     </div>
     <div class="days" role="group" [attr.aria-label]="'Working days of ' + (shift.name || 'shift ' + (i + 1))">
       <span class="days-label">Working days</span>
       @for (item of weekdays; track item.day) {
         <button type="button" class="day" [class.on]="shift.working_days.includes(item.day)"
-          [attr.aria-pressed]="shift.working_days.includes(item.day)" (click)="toggleDay(shift, item.day)">{{ item.label }}</button>
+          [attr.aria-pressed]="shift.working_days.includes(item.day)" (click)="toggleDay(shift, item.day)" [disabled]="readOnly()">{{ item.label }}</button>
       }
       @if (overnight(shift)) {
         <small class="hint">{{ shift.end_time === shift.start_time ? '24-hour shift' : 'Overnight: ends next day' }} · working day = start day</small>
@@ -31,27 +31,27 @@
       @for (item of shift.breaks; track $index; let j = $index) {
         <div class="break-row">
           <label>Break name
-            <input [(ngModel)]="item.name" (ngModelChange)="changed.emit()" maxlength="100" placeholder="Break name" />
+            <input [(ngModel)]="item.name" [disabled]="readOnly()" (ngModelChange)="changed.emit()" maxlength="100" placeholder="Break name" />
           </label>
           <label>Start
-            <input type="time" [(ngModel)]="item.start_time" (ngModelChange)="changed.emit()" />
+            <input type="time" [(ngModel)]="item.start_time" [disabled]="readOnly()" (ngModelChange)="changed.emit()" />
           </label>
           <label>End
-            <input type="time" [(ngModel)]="item.end_time" (ngModelChange)="changed.emit()" />
+            <input type="time" [(ngModel)]="item.end_time" [disabled]="readOnly()" (ngModelChange)="changed.emit()" />
           </label>
           <label class="check">
-            <input type="checkbox" [(ngModel)]="item.is_enabled" (ngModelChange)="changed.emit()" />
+            <input type="checkbox" [(ngModel)]="item.is_enabled" [disabled]="readOnly()" (ngModelChange)="changed.emit()" />
             Enabled
           </label>
-          <button class="secondary danger" type="button" (click)="removeBreak(shift, j)">Delete break</button>
+          <button class="secondary danger" type="button" (click)="removeBreak(shift, j)" [disabled]="readOnly()">Delete break</button>
         </div>
       } @empty {
         <small class="hint">No breaks: the idle clock runs for the whole shift.</small>
       }
-      <button class="secondary" type="button" (click)="addBreak(shift)">+ Add break</button>
+      <button class="secondary" type="button" (click)="addBreak(shift)" [disabled]="readOnly()">+ Add break</button>
     </div>
   </article>
 } @empty {
   <p class="muted">No shifts configured. Idle monitoring needs at least one enabled shift.</p>
 }
-<button class="secondary add-shift" type="button" (click)="addShift()">+ Add shift</button>
+<button class="secondary add-shift" type="button" (click)="addShift()" [disabled]="readOnly()">+ Add shift</button>

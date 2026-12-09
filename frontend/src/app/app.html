@@ -44,6 +44,7 @@
       <div class="topbar-right">
         @if (auth.user()?.authenticated) {
           <div class="user-context"><small>SIGNED IN</small><strong>{{ auth.user()?.username }}</strong></div>
+          <a class="login-link" routerLink="/change-password">Change password</a>
           <button class="logout-button" (click)="logout()">Sign out</button>
         } @else {
           <a class="login-link" routerLink="/login">Sign in</a>

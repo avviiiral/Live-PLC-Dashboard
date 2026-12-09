@@ -1,5 +1,6 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import {
   ConfigMode,
   ConfigurationService,
@@ -11,6 +12,8 @@ import {
   StationSchedule,
 } from '../../services/configuration.service';
 import { ShiftEditor } from './shift-editor';
+import { AuthService } from '../../services/auth.service';
+import { DashboardService, StationMaintenanceItem } from '../../services/dashboard.service';
 import { copyShifts, dayLabels, idleThreshold, scheduleProblems } from './schedule';
 
 /** Loading, saving and feedback state of one editor panel. */
@@ -29,7 +32,7 @@ class EditState {
 
 /** API error body -> messages: schedule validation lists every problem, other errors one detail. */
 function errorMessages(error: any, fallback: string): string[] {
-  if (error?.status === 403) return ['Access denied. Sign in with a superuser account.'];
+  if (error?.status === 403) return ['Your account does not have permission to access this plant or production line.'];
   return error?.error?.errors ?? [error?.error?.detail ?? fallback];
 }
 
@@ -50,6 +53,12 @@ function cycleValue(draft: string | number | null): number | null | undefined {
 })
 export class StationsPage implements OnInit {
   private readonly api = inject(ConfigurationService);
+  private readonly dashboardApi = inject(DashboardService);
+  readonly auth = inject(AuthService);
+
+  canEditSchedule(): boolean {
+    return !!this.auth.user()?.can_edit_schedule;
+  }
   protected readonly dayLabels = dayLabels;
   readonly plants = signal<PlantOption[]>([]);
   readonly lines = signal<LineOption[]>([]);
@@ -59,6 +68,12 @@ export class StationsPage implements OnInit {
   readonly selectedStation = signal<number | null>(null);
   readonly accessError = signal('');
   readonly hierarchyError = signal('');
+  readonly maintenance = signal<StationMaintenanceItem | null>(null);
+  readonly maintenanceLoading = signal(false);
+  readonly maintenanceSaving = signal(false);
+  readonly maintenanceError = signal('');
+  readonly maintenanceMessage = signal('');
+  maintenanceDuration: number | null = null;
 
   readonly line = signal<LineSchedule | null>(null);
   readonly lineState = new EditState();
@@ -78,7 +93,7 @@ export class StationsPage implements OnInit {
     } catch (error: any) {
       this.accessError.set(
         error?.status === 403
-          ? 'Access denied. Station production schedules can be managed by a superuser only.'
+          ? 'Access denied. Sign in with an account that has access to an assigned plant or production line.'
           : 'Could not load plants. Confirm the backend is running.',
       );
     }
@@ -92,6 +107,9 @@ export class StationsPage implements OnInit {
     this.stations.set([]);
     this.line.set(null);
     this.station.set(null);
+    this.maintenance.set(null);
+    this.maintenanceError.set('');
+    this.maintenanceMessage.set('');
     if (value) await this.loadHierarchy(() => this.api.lines(value), (lines) => this.lines.set(lines));
   }
 
@@ -101,6 +119,8 @@ export class StationsPage implements OnInit {
     this.stations.set([]);
     this.station.set(null);
     this.line.set(null);
+    this.maintenance.set(null);
+    this.maintenanceError.set('');
     if (!value) return;
     await Promise.all([
       this.loadHierarchy(() => this.api.stations(value), (stations) => this.stations.set(stations)),
@@ -111,7 +131,54 @@ export class StationsPage implements OnInit {
   async onStationChange(value: number | null) {
     this.selectedStation.set(value);
     this.station.set(null);
-    if (value) await this.loadStation(value);
+    this.maintenance.set(null);
+    this.maintenanceError.set('');
+    this.maintenanceMessage.set('');
+    this.maintenanceDuration = null;
+    if (value) {
+      await Promise.all([this.loadStation(value), this.loadStationMaintenance(value)]);
+    }
+  }
+
+  private async loadStationMaintenance(stationId: number): Promise<void> {
+    this.maintenanceLoading.set(true);
+    this.maintenanceError.set('');
+    try {
+      const response = await firstValueFrom(this.dashboardApi.stationMaintenance());
+      if (this.selectedStation() === stationId) {
+        this.maintenance.set(response.stations.find((item) => item.id === stationId) ?? null);
+      }
+    } catch (error: any) {
+      this.maintenanceError.set(error?.error?.detail ?? 'Could not load station maintenance status.');
+    } finally {
+      this.maintenanceLoading.set(false);
+    }
+  }
+
+  async updateMaintenance(enabled: boolean): Promise<void> {
+    const stationId = this.selectedStation();
+    if (!stationId || !this.auth.user()?.can_edit_maintenance) return;
+    this.maintenanceSaving.set(true);
+    this.maintenanceError.set('');
+    this.maintenanceMessage.set('');
+    try {
+      await firstValueFrom(this.dashboardApi.setStationMaintenance(
+        stationId,
+        enabled,
+        undefined,
+        enabled ? (this.maintenanceDuration ?? undefined) : undefined,
+      ));
+      this.maintenanceMessage.set(
+        enabled
+          ? (this.maintenanceDuration ? `Maintenance started for ${this.maintenanceDuration} minutes.` : 'Maintenance started.')
+          : 'Maintenance ended.',
+      );
+      await this.loadStationMaintenance(stationId);
+    } catch (error: any) {
+      this.maintenanceError.set(error?.error?.detail ?? 'Could not update station maintenance.');
+    } finally {
+      this.maintenanceSaving.set(false);
+    }
   }
 
   private async loadHierarchy<T>(load: () => Promise<T>, apply: (value: T) => void) {

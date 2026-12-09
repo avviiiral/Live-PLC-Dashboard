@@ -15,7 +15,7 @@ from django.db import transaction
 from django.db.models import OuterRef, Prefetch, Subquery
 from django.utils import timezone
 
-from core.models import PLCDevice, ProductionEvent, Station, StationStatusNotification, WebPushSubscription
+from core.models import PLCDevice, ProductionEvent, Station, StationStatusNotification, UserProfile, WebPushSubscription
 from core.services.production_schedule import (
     IDLE_GRACE_SECONDS, IDLE_MULTIPLIER, REPEAT_NOTIFICATION_SECONDS,
     evaluate_station, notifications_reached, schedule_prefetch,
@@ -207,9 +207,13 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
         if dispatch is None:
             continue
         sent_episodes += 1
-        # Re-read per episode: a failed delivery may have deleted a subscription.
-        for subscription in WebPushSubscription.objects.filter(user__is_active=True):
-            deliveries += _deliver(subscription, dispatch, now)
+        # Re-read per episode and enforce the same plant/line boundary as the dashboard.
+        subscriptions = WebPushSubscription.objects.filter(
+            user__is_active=True,
+        ).select_related("user", "user__profile")
+        for subscription in subscriptions:
+            if _subscription_can_access_station(subscription, dispatch):
+                deliveries += _deliver(subscription, dispatch, now)
     return {"deliveries": deliveries, "due_episodes": sent_episodes}
 
 
@@ -244,8 +248,28 @@ def _claim_notification(station_id, now):
         ),
         "url": "/overview",
         "station_id": station.pk,
+        "line_id": line.pk,
+        "plant_id": line.plant_id,
         "status": "idle",
     }
+
+
+def _subscription_can_access_station(subscription, station_scope):
+    """Only send station details to users whose assigned plant/line contains it."""
+    user = subscription.user
+    if user.is_superuser:
+        return True
+    try:
+        profile = user.profile
+    except UserProfile.DoesNotExist:
+        return False
+
+    role_code = profile.role.code
+    if role_code in {"PLANT_HEAD", "PRODUCTION_HEAD", "HOD_MANAGER"}:
+        return profile.assigned_lines.filter(plant_id=station_scope["plant_id"]).exists()
+    if role_code in {"HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"}:
+        return profile.assigned_lines.filter(pk=station_scope["line_id"]).exists()
+    return False
 
 
 def _deliver(subscription, payload, now):

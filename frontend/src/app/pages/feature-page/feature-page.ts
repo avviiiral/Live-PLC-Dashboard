@@ -1,4 +1,7 @@
 ﻿import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { AuthService } from '../../services/auth.service';
 import { ActivatedRoute } from '@angular/router';
 import { NotificationService } from '../../services/notification.service';
 import { DashboardService, StationMaintenanceItem } from '../../services/dashboard.service';
@@ -8,6 +11,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 @Component({
   selector: 'app-feature-page',
   standalone: true,
+  imports: [FormsModule],
   template: `
     <section class="feature-page">
       <div class="eyebrow">IIOT PLATFORM / MODULE</div>
@@ -96,6 +100,64 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
             </button>
           }
         </section>
+
+        <section class="settings-card password-settings" aria-labelledby="own-password-title">
+          <div class="settings-copy">
+            <h2 id="own-password-title">Change your password</h2>
+            <p>Update the password for your own account. Your current session will remain active.</p>
+          </div>
+          <form class="password-form" (ngSubmit)="changeOwnPassword()">
+            <label>Current password
+              <input type="password" name="currentPassword" [(ngModel)]="currentPassword" autocomplete="current-password" required>
+            </label>
+            <label>New password
+              <input type="password" name="newPassword" [(ngModel)]="newPassword" autocomplete="new-password" required>
+            </label>
+            <label>Confirm new password
+              <input type="password" name="confirmPassword" [(ngModel)]="confirmPassword" autocomplete="new-password" required>
+            </label>
+            <button class="settings-action" type="submit" [disabled]="passwordSaving">Change my password</button>
+          </form>
+          @if (passwordError) { <p class="settings-error" role="alert">{{ passwordError }}</p> }
+          @if (passwordMessage) { <p class="settings-status" role="status">{{ passwordMessage }}</p> }
+        </section>
+
+        @if (auth.user()?.can_manage_users || auth.user()?.is_superuser) {
+          <section class="settings-card password-settings" aria-labelledby="managed-password-title">
+            <div class="settings-copy">
+              <h2 id="managed-password-title">{{ auth.user()?.is_superuser ? 'Manage all account passwords' : 'Manage subordinate passwords' }}</h2>
+              <p>{{ auth.user()?.is_superuser ? 'As Super User, you can reset any account password.' : 'You can reset passwords for users anywhere below your position in the reporting hierarchy.' }} Passwords are reset, never displayed.</p>
+            </div>
+            @if (managedPasswordUsers().length) {
+              <form class="password-form" (ngSubmit)="resetManagedPassword()">
+                <label>User account
+                  <select name="managedUserId" [(ngModel)]="managedUserId" required>
+                    <option [ngValue]="null">Select user</option>
+                    @for (item of managedPasswordUsers(); track item.id) {
+                      @if (item.id !== auth.user()?.id) {
+                        <option [ngValue]="item.id">{{ item.name }} · {{ item.role_label }} · {{ item.email }}</option>
+                      }
+                    }
+                  </select>
+                </label>
+                <label>New password
+                  <input type="password" name="managedNewPassword" [(ngModel)]="managedNewPassword" autocomplete="new-password" required>
+                </label>
+                <label>Confirm new password
+                  <input type="password" name="managedConfirmPassword" [(ngModel)]="managedConfirmPassword" autocomplete="new-password" required>
+                </label>
+                <button class="settings-action" type="submit" [disabled]="managedPasswordSaving || managedUserId === null">
+                  {{ managedPasswordSaving ? 'Resetting…' : 'Reset selected user password' }}
+                </button>
+              </form>
+              <p class="password-hint">Use a password that is not based on the user's name, username or email. Django's configured password rules are enforced.</p>
+            } @else {
+              <p class="settings-note">No subordinate accounts are currently available for password reset.</p>
+            }
+            @if (managedPasswordError) { <p class="settings-error" role="alert">{{ managedPasswordError }}</p> }
+            @if (managedPasswordMessage) { <p class="settings-status" role="status">{{ managedPasswordMessage }}</p> }
+          </section>
+        }
       } @else {
         <div class="feature-placeholder">
           <div class="placeholder-symbol">↗</div>
@@ -133,6 +195,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
       font-size: 13px;
     }
 
+    .password-settings { align-items: stretch; flex-direction: column; }
+    .password-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; width:100%; }
+    .password-form label { display:flex; flex-direction:column; gap:6px; color:#526253; font-size:12px; font-weight:600; }
+    .password-form input,.password-form select { box-sizing:border-box; width:100%; min-width:0; height:40px; padding:0 10px; border:1px solid #dce3da; border-radius:7px; background:#fff; font:inherit; }
+    .password-form button { justify-self:start; }
+    .password-hint { margin:0; color:#68736b; font-size:12px; line-height:1.5; grid-column:1 / -1; }
     .settings-card {
       margin-top: 28px;
       padding: 24px;
@@ -165,6 +233,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
     .settings-action:disabled { opacity: .55; cursor: not-allowed; }
     @media (max-width: 640px) {
       .settings-card { align-items: stretch; flex-direction: column; }
+      .password-form { grid-template-columns:1fr; }
     }
 
     .events-maintenance {
@@ -262,6 +331,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 })
 export class FeaturePage {
   private readonly route = inject(ActivatedRoute);
+  private readonly http = inject(HttpClient);
+  protected readonly auth = inject(AuthService);
   private readonly dashboard = inject(DashboardService);
   protected readonly notifications = inject(NotificationService);
   protected readonly maintenanceStations = signal<StationMaintenanceItem[]>([]);
@@ -271,6 +342,21 @@ export class FeaturePage {
   protected readonly maintenanceStartTimes = signal<Record<number, string>>({});
   protected readonly maintenanceTimezone = signal("Asia/Kolkata");
   protected readonly maintenanceNowLocal = signal("");
+  protected readonly managedPasswordUsers = signal<Array<{id:number;name:string;email:string;role_label:string;is_superuser:boolean}>>([]);
+  protected managedUserId: number | null = null;
+  protected currentPassword = '';
+  protected newPassword = '';
+  protected confirmPassword = '';
+  protected passwordSaving = false;
+  protected passwordError = '';
+  protected passwordMessage = '';
+  protected managedNewPassword = '';
+  protected managedConfirmPassword = '';
+  protected managedPasswordSaving = false;
+  protected managedPasswordError = '';
+  protected managedPasswordMessage = '';
+
+  private readonly apiBase = () => `${window.location.protocol}//${window.location.hostname}:8000/api/v1`;
 
   readonly title = this.route.snapshot.data['title'] as string;
   readonly description = this.route.snapshot.data['description'] as string;
@@ -278,12 +364,77 @@ export class FeaturePage {
   constructor() {
     if (this.title === 'Settings') {
       this.notifications.refreshState().catch(() => undefined);
+      if (this.auth.user()?.can_manage_users || this.auth.user()?.is_superuser) void this.loadManagedPasswordUsers();
     }
     if (this.title === 'Production Events') {
       void this.loadMaintenance();
       interval(30_000).pipe(takeUntilDestroyed()).subscribe(() => {
         void this.loadMaintenance();
       });
+    }
+  }
+
+
+  async loadManagedPasswordUsers(): Promise<void> {
+    try {
+      const response = await firstValueFrom(this.http.get<any>(this.apiBase() + '/users/', { withCredentials: true }));
+      this.managedPasswordUsers.set(response.password_reset_users ?? []);
+    } catch (error: any) {
+      this.managedPasswordError = error?.error?.detail ?? 'Could not load subordinate accounts.';
+    }
+  }
+
+  async changeOwnPassword(): Promise<void> {
+    this.passwordError = '';
+    this.passwordMessage = '';
+    if (this.newPassword !== this.confirmPassword) {
+      this.passwordError = 'New password and confirmation do not match.';
+      return;
+    }
+    this.passwordSaving = true;
+    try {
+      const response = await firstValueFrom(this.http.post<any>(
+        this.apiBase() + '/auth/password/change/',
+        { current_password: this.currentPassword, new_password: this.newPassword, confirm_password: this.confirmPassword },
+        { withCredentials: true },
+      ));
+      this.passwordMessage = response.detail;
+      this.currentPassword = '';
+      this.newPassword = '';
+      this.confirmPassword = '';
+    } catch (error: any) {
+      this.passwordError = error?.error?.detail ?? 'Could not change your password.';
+    } finally {
+      this.passwordSaving = false;
+    }
+  }
+
+  async resetManagedPassword(): Promise<void> {
+    this.managedPasswordError = '';
+    this.managedPasswordMessage = '';
+    if (this.managedUserId === null) return;
+    if (this.managedNewPassword !== this.managedConfirmPassword) {
+      this.managedPasswordError = 'New password and confirmation do not match.';
+      return;
+    }
+    this.managedPasswordSaving = true;
+    try {
+      const response = await firstValueFrom(this.http.post<any>(
+        this.apiBase() + '/users/' + this.managedUserId + '/password/',
+        { new_password: this.managedNewPassword, confirm_password: this.managedConfirmPassword },
+        { withCredentials: true },
+      ));
+      this.managedPasswordMessage = response.detail;
+      this.managedNewPassword = '';
+      this.managedConfirmPassword = '';
+      this.managedUserId = null;
+    } catch (error: any) {
+      const detail = error?.error?.detail;
+      const validationErrors = Array.isArray(error?.error?.errors) ? error.error.errors.join(' ') : '';
+      this.managedPasswordError = [detail, validationErrors].filter(Boolean).join(' ')
+        || 'Could not reset the selected user password. Check the password requirements and try again.';
+    } finally {
+      this.managedPasswordSaving = false;
     }
   }
 

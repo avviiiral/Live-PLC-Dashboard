@@ -27,3 +27,6 @@ h3 small { color:#8a958c; font-size:10px; font-weight:500; }
 .notice.warning { background:#fff8eb; color:#835716; }
 .muted { color:#879188; font-size:11px; }
 @media (max-width:800px) { .cycle-grid { grid-template-columns:1fr; } }
+
+.duration-select { display:grid; gap:6px; min-width:190px; color:#536057; font-size:11px; font-weight:600; }
+.duration-select select { height:38px; border:1px solid #dce2db; border-radius:7px; padding:0 10px; background:#fff; color:#29352e; font:inherit; font-size:12px; }

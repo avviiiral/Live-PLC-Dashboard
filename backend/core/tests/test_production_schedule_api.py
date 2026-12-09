@@ -256,7 +256,7 @@ class StationScheduleApiTests(ScheduleApiTestCase):
         self.assertEqual(response.data["cycle_time_mode"], "CUSTOM")
 
     def test_dashboard_shows_the_inherited_cycle_time(self):
-        self.client.force_authenticate(self.operator)
+        self.client.force_authenticate(self.admin)
         hierarchy = self.client.get("/api/v1/dashboard/hierarchy/").data
         station = hierarchy["plants"][0]["lines"][0]["stations"][0]
         self.assertEqual(station["ideal_cycle_time_seconds"], 45.0)

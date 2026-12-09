@@ -1,6 +1,6 @@
 """Daily production totals for a selected calendar month."""
 import calendar
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 
 from django.db.models import Count, Q
 from django.db.models.functions import TruncDate
@@ -10,7 +10,7 @@ from core.services.analytics import AnalyticsRequestError, resolve_scope
 from core.services.time_buckets import local_day_bounds, reporting_timezone
 
 
-def monthly_production(params):
+def monthly_production(params, scope=None):
     raw_month = params.get("month")
     if raw_month:
         try:
@@ -25,7 +25,7 @@ def monthly_production(params):
     last_day = calendar.monthrange(month_start.year, month_start.month)[1]
     month_end = month_start.replace(day=last_day)
     start, end = local_day_bounds(month_start, month_end)
-    scope = resolve_scope(params)
+    scope = scope or resolve_scope(params)
     tz = reporting_timezone()
 
     rows = (
