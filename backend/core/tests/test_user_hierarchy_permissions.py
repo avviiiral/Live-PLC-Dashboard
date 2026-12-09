@@ -199,6 +199,30 @@ class UserHierarchyAndPermissionTests(TestCase):
         self.assertEqual(plant_wide.status_code, 400)
         self.assertIn("Select an assigned production line", plant_wide.data["detail"])
 
+    def test_hierarchy_selectors_are_scoped_and_configuration_writes_stay_superuser_only(self):
+        manager, _ = make_user_with_role("hierarchy.reader", "HOD_MANAGER", [self.line_a])
+        self.client.force_authenticate(manager)
+
+        plants = self.client.get(api("config/plants/"))
+        self.assertEqual(plants.status_code, 200, plants.data)
+        self.assertEqual([item["id"] for item in plants.data], [self.plant_one.pk])
+
+        lines = self.client.get(api("config/lines/"), {"plant_id": self.plant_one.pk})
+        self.assertEqual(lines.status_code, 200, lines.data)
+        self.assertEqual([item["id"] for item in lines.data], [self.line_a.pk])
+
+        stations = self.client.get(api("config/stations/"), {"line_id": self.line_a.pk})
+        self.assertEqual(stations.status_code, 200, stations.data)
+        self.assertEqual([item["id"] for item in stations.data], [self.station_a.pk])
+
+        outside_plant = self.client.get(api("config/lines/"), {"plant_id": self.plant_two.pk})
+        self.assertEqual(outside_plant.status_code, 403)
+        outside_line = self.client.get(api("config/stations/"), {"line_id": self.line_b.pk})
+        self.assertEqual(outside_line.status_code, 403)
+
+        create_plant = self.client.post(api("config/plants/"), {"name": "Forbidden Plant"}, format="json")
+        self.assertEqual(create_plant.status_code, 403)
+
     def test_role_permissions_for_schedules_and_maintenance(self):
         manager, _ = make_user_with_role("schedule.manager", "HOD_MANAGER", [self.line_a])
         line_head, _ = make_user_with_role("schedule.linehead", "LINE_HEAD", [self.line_a])
