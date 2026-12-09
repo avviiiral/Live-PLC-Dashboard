@@ -35,10 +35,15 @@ class PasswordChangeAPITests(TestCase):
             username="password.user", email="password.user@example.com", password="Initial#Password2026",
         )
         self.client = APIClient()
-        self.client.force_authenticate(self.user)
         self.url = api("auth/password/change/")
 
     def test_user_can_change_own_password_and_keep_authenticated_session(self):
+        login = self.client.post(api("auth/login/"), {
+            "username": "password.user",
+            "password": "Initial#Password2026",
+        }, format="json")
+        self.assertEqual(login.status_code, 200, login.data)
+
         response = self.client.post(self.url, {
             "current_password": "Initial#Password2026",
             "new_password": "Manufacturing!Access-2026-Rotate",
@@ -47,9 +52,12 @@ class PasswordChangeAPITests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password("Manufacturing!Access-2026-Rotate"))
-        self.assertEqual(self.client.get(api("auth/me/")).status_code, 200)
+        current_user = self.client.get(api("auth/me/"))
+        self.assertEqual(current_user.status_code, 200)
+        self.assertTrue(current_user.data["authenticated"])
 
     def test_wrong_current_password_is_rejected(self):
+        self.client.force_authenticate(self.user)
         response = self.client.post(self.url, {
             "current_password": "incorrect",
             "new_password": "Manufacturing!Access-2026-Rotate",
@@ -59,6 +67,7 @@ class PasswordChangeAPITests(TestCase):
         self.assertFalse(self.user.check_password("Manufacturing!Access-2026-Rotate"))
 
     def test_mismatch_and_invalid_password_are_rejected(self):
+        self.client.force_authenticate(self.user)
         mismatch = self.client.post(self.url, {
             "current_password": "Initial#Password2026",
             "new_password": "Manufacturing!Access-2026-Rotate",
@@ -90,6 +99,18 @@ class UserHierarchyAndPermissionTests(TestCase):
 
     def setUp(self):
         self.client = APIClient()
+
+    def test_current_user_payload_exposes_role_permissions(self):
+        maintenance, _ = make_user_with_role(
+            "current.user.maintenance", "MAINTENANCE", [self.line_a],
+        )
+        self.client.force_authenticate(maintenance)
+        response = self.client.get(api("auth/me/"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["role"], "MAINTENANCE")
+        self.assertTrue(response.data["can_edit_maintenance"])
+        self.assertFalse(response.data["can_edit_schedule"])
+        self.assertFalse(response.data["can_manage_users"])
 
     def test_full_hierarchy_and_allowed_child_roles(self):
         self.client.force_authenticate(self.admin)
