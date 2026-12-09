@@ -312,7 +312,9 @@ export class UserManagementPage implements OnInit {
       );
       if (role === null) return;
       payload['role'] = role.trim();
-      if (this.isPlantScopedRole(role.trim())) {
+      if (role.trim() === 'HOD_MANAGER') {
+        // HOD / Manager inherits its parent's plant scope automatically.
+      } else if (this.isPlantScopedRole(role.trim())) {
         const currentIds = user.plants.map((plant) => plant.id);
         const ids = window.prompt('Assigned plant IDs, comma separated', currentIds.join(','));
         if (ids === null) return;
