@@ -4,6 +4,7 @@ import { firstValueFrom } from 'rxjs';
 
 export interface CurrentUser {
   authenticated: boolean;
+  id?: number;
   is_superuser: boolean;
   username?: string;
   role?: string | null;
