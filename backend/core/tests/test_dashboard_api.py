@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from core.models import PLCLiveSnapshot, Station
+from core.models import PLCLiveSnapshot, Role, Station, UserProfile
 from core.services.station_tables import clear_schema_cache
 from core.tests.factories import ist, make_event, make_station
 
@@ -46,11 +46,18 @@ class DashboardAPITests(TestCase):
         ]
         for station, moment, result, plc, cycle in events:
             make_event(station, moment, result=result, plc_code=plc, cycle_time=cycle)
+        role, _ = Role.objects.get_or_create(
+            code="HOD_MANAGER", defaults={"name": "HOD / Manager"},
+        )
+        profile = UserProfile.objects.create(user=cls.operator, role=role)
+        profile.assigned_lines.set([cls.line])
 
     def setUp(self):
         clear_schema_cache()
         self.client = APIClient()
-        self.client.force_authenticate(self.operator)
+        # Aggregation tests exercise the global Super User view. Non-superuser
+        # row-level access is covered separately below.
+        self.client.force_authenticate(self.admin)
 
     def get(self, name, **params):
         response = self.client.get(url(name), params)
@@ -65,16 +72,25 @@ class DashboardAPITests(TestCase):
             with self.subTest(endpoint=name):
                 self.assertEqual(anonymous.get(url(name)).status_code, 403)
 
-    def test_any_authenticated_user_can_read_analytics(self):
+    def test_scoped_authenticated_user_can_read_assigned_analytics(self):
+        self.client.force_authenticate(self.operator)
+        params = {
+            "hierarchy": {},
+            "summary": {"line_id": self.line.pk, "date_from": "2026-12-02", "date_to": "2026-12-02"},
+            "hourly": {"line_id": self.line.pk, "date_from": "2026-12-02", "date_to": "2026-12-02"},
+            "station-live": {"station_id": self.middle.pk},
+            "recent-events": {"line_id": self.line.pk, "date_from": "2026-12-02", "date_to": "2026-12-02"},
+        }
         for name in ENDPOINTS:
             with self.subTest(endpoint=name):
-                self.assertEqual(self.client.get(url(name)).status_code, 200)
+                self.assertEqual(self.client.get(url(name), params[name]).status_code, 200)
 
     def test_plc_addresses_are_only_shown_to_superusers(self):
         PLCLiveSnapshot.objects.create(
             plc=self.middle.plcs.get(plc_id="PLC_01"), connection_status="ERROR",
             last_error="TCP error talking to 192.0.2.10", last_attempt_at=TODAY,
         )
+        self.client.force_authenticate(self.operator)
         operator_view = self.get("station-live", station_id=self.middle.pk)
         plc = next(item for item in operator_view["plcs"] if item["code"] == "PLC_01")
         self.assertNotIn("ip_address", plc)
