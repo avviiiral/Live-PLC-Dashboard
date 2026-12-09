@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 
 from collector.services.runtime import collector_runtime
 from core.api.permissions import IsSuperuser
+from core.api.access import allowed_line_queryset, allowed_plant_queryset, profile_for
 from core.models import ConfigurationMode, Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
 from core.services.machine_state import MachineStateConfigError, parse_machine_state_config
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
@@ -119,14 +120,34 @@ def station_payload(station):
     }
 
 
-class PlantListView(SuperuserAPIView):
+class ScopedHierarchyAPIView(APIView):
+    """Hierarchy reads are scoped; hierarchy mutations remain Super User only."""
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def require_superuser(request):
+        if not request.user.is_superuser:
+            return Response({"detail": "Only a Super User can modify plant, line or station configuration."}, status=403)
+        return None
+
+    @staticmethod
+    def has_access_profile(user):
+        return user.is_superuser or profile_for(user) is not None
+
+
+class PlantListView(ScopedHierarchyAPIView):
     def get(self, request):
+        if not self.has_access_profile(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
         return Response([
             {"id": item.pk, "plant_id": item.plant_id, "name": item.name}
-            for item in Plant.objects.filter(is_active=True).order_by("name")
+            for item in allowed_plant_queryset(request.user).order_by("name")
         ])
 
     def post(self, request):
+        denied = self.require_superuser(request)
+        if denied:
+            return denied
         name = str(request.data.get("name", "")).strip()
         if not name:
             return Response({"detail": "name is required."}, status=400)
@@ -139,19 +160,26 @@ class PlantListView(SuperuserAPIView):
         return Response({"id": item.pk, "plant_id": item.plant_id, "name": item.name}, status=201)
 
 
-class LineListView(SuperuserAPIView):
+class LineListView(ScopedHierarchyAPIView):
     def get(self, request):
         plant_id = request.query_params.get("plant_id")
         if not plant_id:
             return Response({"detail": "plant_id is required."}, status=400)
+        if not self.has_access_profile(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
+        if not allowed_plant_queryset(request.user).filter(pk=plant_id).exists():
+            return Response({"detail": "You do not have access to this plant."}, status=403)
         return Response([
             {"id": item.pk, "line_id": item.line_id, "name": item.name}
-            for item in ProductionLine.objects.filter(
+            for item in allowed_line_queryset(request.user).filter(
                 plant_id=plant_id, plant__is_active=True, is_active=True
             ).order_by("name")
         ])
 
     def post(self, request):
+        denied = self.require_superuser(request)
+        if denied:
+            return denied
         plant_id = request.data.get("plant_id")
         name = str(request.data.get("name", "")).strip()
         if not plant_id or not name:
@@ -169,11 +197,15 @@ class LineListView(SuperuserAPIView):
         return Response({"id": item.pk, "line_id": item.line_id, "name": item.name}, status=201)
 
 
-class StationListView(SuperuserAPIView):
+class StationListView(ScopedHierarchyAPIView):
     def get(self, request):
         line_id = request.query_params.get("line_id")
         if not line_id:
             return Response({"detail": "line_id is required."}, status=400)
+        if not self.has_access_profile(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
+        if not allowed_line_queryset(request.user).filter(pk=line_id).exists():
+            return Response({"detail": "You do not have access to this production line."}, status=403)
         return Response([
             station_payload(item)
             for item in Station.objects.filter(
@@ -182,6 +214,9 @@ class StationListView(SuperuserAPIView):
         ])
 
     def post(self, request):
+        denied = self.require_superuser(request)
+        if denied:
+            return denied
         line_id = request.data.get("line_id")
         name = str(request.data.get("name", "")).strip()
         if not line_id or not name:
