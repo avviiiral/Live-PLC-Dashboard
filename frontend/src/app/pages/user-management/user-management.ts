@@ -59,7 +59,12 @@ interface RoleOption { code: string; name: string; }
             </label>
           </div>
 
-          @if (isPlantScopedRole(selectedRole())) {
+          @if (selectedRole() === 'HOD_MANAGER') {
+            <div class="assignment">
+              <div class="assignment-title">Inherited plant access</div>
+              <p>This HOD / Manager automatically receives access to all active lines in the Production Head's assigned plant(s). No line assignment is required.</p>
+            </div>
+          } @else if (isPlantScopedRole(selectedRole())) {
             <div class="assignment">
               <div class="assignment-title">Assign plant(s)</div>
               <p>All active production lines in the selected plant(s) will be included.</p>
@@ -245,7 +250,7 @@ export class UserManagementPage implements OnInit {
     this.error.set('');
     this.success.set('');
     this.initialPassword.set('');
-    const assignment = this.isPlantScopedRole(role) ? this.selectedPlants() : this.selectedLines();
+    const assignment = role === 'HOD_MANAGER' ? [1] : (this.isPlantScopedRole(role) ? this.selectedPlants() : this.selectedLines());
     if (!assignment.length) {
       this.error.set(this.isPlantScopedRole(role)
         ? 'Select at least one plant for this account.'
@@ -261,9 +266,11 @@ export class UserManagementPage implements OnInit {
         surname: this.surname.trim(),
         whatsapp_number: this.whatsapp.trim(),
         email: this.email.trim(),
-        ...(this.isPlantScopedRole(role)
-          ? { plant_ids: this.selectedPlants() }
-          : { line_ids: this.selectedLines() }),
+        ...(role === 'HOD_MANAGER'
+          ? {}
+          : this.isPlantScopedRole(role)
+            ? { plant_ids: this.selectedPlants() }
+            : { line_ids: this.selectedLines() }),
       };
       const response = await firstValueFrom(
         this.http.post<any>(apiBase() + '/users/', payload, { withCredentials: true }),
