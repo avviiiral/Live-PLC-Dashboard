@@ -13,9 +13,13 @@ ROLE_LABELS = {
     "MAINTENANCE": "Maintenance",
 }
 
+# Creation permissions intentionally differ from the reporting structure:
+# Plant Heads may create any non-superuser role; Production Heads may create
+# every role except Plant Head and Super User. HOD / Manager retains its
+# operational scope and can create Line Head and Maintenance accounts only.
 CHILD_ROLES = {
-    "PLANT_HEAD": ("PRODUCTION_HEAD",),
-    "PRODUCTION_HEAD": ("HOD_MANAGER",),
+    "PLANT_HEAD": tuple(ROLE_LABELS),
+    "PRODUCTION_HEAD": tuple(code for code in ROLE_LABELS if code != "PLANT_HEAD"),
     "HOD_MANAGER": ("LINE_HEAD", "MAINTENANCE"),
     "LINE_HEAD": (),
     "MAINTENANCE": (),
@@ -107,7 +111,7 @@ def can_edit_maintenance(user):
 
 def child_roles_for(user):
     if user.is_superuser:
-        return ("PLANT_HEAD",)
+        return tuple(ROLE_LABELS)
     profile = profile_for(user)
     return CHILD_ROLES.get(profile.role.code, ()) if profile else ()
 
