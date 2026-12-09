@@ -12,7 +12,7 @@ export interface StationNode {
 }
 export interface LineNode { id: number; code: string; name: string; stations: StationNode[]; }
 export interface PlantNode { id: number; code: string; name: string; lines: LineNode[]; }
-export interface Hierarchy { plants: PlantNode[]; timezone: string; today: string; }
+export interface Hierarchy { plants: PlantNode[]; timezone: string; today: string; scope_level?: 'all' | 'plant' | 'line'; }
 
 export interface Ref { id: number; code: string; name: string; }
 export interface ScopeInfo {
