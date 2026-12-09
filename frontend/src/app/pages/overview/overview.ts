@@ -45,7 +45,7 @@ const STATUS_TEXT: Record<PlcStatus, string> = {
 const CHILD_LABEL = { plant: 'Plant', line: 'Line', station: 'Station', plc: 'PLC' } as const;
 
 function isAuthError(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
+  return error instanceof HttpErrorResponse && error.status === 401;
 }
 
 function pageVisible(): boolean {
