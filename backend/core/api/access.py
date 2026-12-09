@@ -130,7 +130,10 @@ def resolve_dashboard_scope(user, params):
     if scope.line and not allowed_lines.filter(pk=scope.line.pk).exists():
         raise PermissionDenied("You do not have access to this production line.")
 
-    if scope.plant:
+    # resolve_scope also populates parent plant/line objects for a line or
+    # station selection. Enforce plant-wide permission only when the requested
+    # aggregation level is actually the plant level.
+    if scope.level == "plant":
         if not allowed_lines.filter(plant=scope.plant).exists():
             raise PermissionDenied("You do not have access to this plant.")
         if profile.role.code not in PLANT_SCOPED_ROLES:
