@@ -1,6 +1,8 @@
 import secrets
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -130,6 +132,10 @@ class UserManagementView(APIView):
             return Response({
                 "detail": "Name, surname, WhatsApp number and email are required."
             }, status=400)
+        try:
+            validate_email(email)
+        except ValidationError:
+            return Response({"detail": "Enter a valid email address."}, status=400)
 
         User = get_user_model()
         if User.objects.filter(username__iexact=email).exists() or User.objects.filter(email__iexact=email).exists():
@@ -146,7 +152,8 @@ class UserManagementView(APIView):
             assignment_lines = ProductionLine.objects.filter(
                 plant__in=selected_plants, is_active=True, plant__is_active=True
             )
-            if not assignment_lines.exists():
+            represented_plant_ids = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+            if represented_plant_ids != set(plant_ids):
                 return Response({
                     "detail": "Each assigned plant must contain at least one active production line."
                 }, status=400)
@@ -206,6 +213,10 @@ class UserManagementView(APIView):
                     return Response({"detail": f"{key} cannot be empty."}, status=400)
                 if key == "email":
                     value = value.lower()
+                    try:
+                        validate_email(value)
+                    except ValidationError:
+                        return Response({"detail": "Enter a valid email address."}, status=400)
                     User = get_user_model()
                     if User.objects.filter(email__iexact=value).exclude(pk=user.pk).exists() or User.objects.filter(
                         username__iexact=value
@@ -271,7 +282,8 @@ class UserManagementView(APIView):
                 assignment_lines = ProductionLine.objects.filter(
                     plant__in=selected_plants, is_active=True, plant__is_active=True
                 )
-                if not assignment_lines.exists():
+                represented_plant_ids = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+                if represented_plant_ids != set(plant_ids):
                     return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
             else:
                 line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
