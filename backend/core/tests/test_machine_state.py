@@ -5,7 +5,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from core.models import MachineStateInterval, Station
+from core.models import MachineStateInterval, Station, Role, UserProfile
 from core.services.analytics import Scope, resolve_period
 from core.services.machine_state import machine_utilization
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
@@ -213,7 +213,27 @@ class MachineUtilizationAPITests(TestCase):
     def setUp(self):
         self.station = tracked_station()
         self.client = APIClient()
-        self.client.force_authenticate(get_user_model().objects.create_user("operator", password="pw"))
+
+        user = get_user_model().objects.create_user(
+            "operator",
+            password="pw",
+        )
+
+        role, _ = Role.objects.get_or_create(
+            code="PLANT_HEAD",
+            defaults={"name": "Plant Head"},
+        )
+
+        profile = UserProfile.objects.create(
+            user=user,
+            role=role,
+        )
+
+        profile.assigned_lines.set([
+            self.station.production_line,
+        ])
+
+        self.client.force_authenticate(user)
 
     def test_requires_authentication(self):
         self.assertEqual(APIClient().get(self.url).status_code, 403)

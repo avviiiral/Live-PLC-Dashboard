@@ -265,10 +265,21 @@ def _subscription_can_access_station(subscription, station_scope):
         return False
 
     role_code = profile.role.code
-    if role_code in {"PLANT_HEAD", "PRODUCTION_HEAD", "HOD_MANAGER"}:
-        return profile.assigned_lines.filter(plant_id=station_scope["plant_id"]).exists()
+
+    # Plant Head and Production Head can receive notifications
+    # for any line inside their assigned plant scope.
+    if role_code in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
+        return profile.assigned_lines.filter(
+            plant_id=station_scope["plant_id"]
+        ).exists()
+
+    # HOD / Manager, Line Head and Maintenance must match
+    # the exact assigned production line.
     if role_code in {"HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"}:
-        return profile.assigned_lines.filter(pk=station_scope["line_id"]).exists()
+        return profile.assigned_lines.filter(
+            pk=station_scope["line_id"]
+        ).exists()
+
     return False
 
 
