@@ -1,16 +1,17 @@
-"""Superuser endpoints for line default and station production schedules.
+"""Role-scoped line and station production-schedule endpoints.
 
-PUT replaces the whole schedule of one line or one station in a single
-transaction. Inheriting stations read line defaults at evaluation time, so a
-line change reaches them without copying records, and the push dispatcher
-picks up every change on its next pass.
+Only Plant Heads, Production Heads and HOD/Managers can update schedules;
+Line Heads and Maintenance can read schedules inside their assigned scope.
+PLC configuration endpoints remain Super User only.
 """
-
 from django.db import transaction
 from rest_framework.parsers import JSONParser
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from core.api.views import SuperuserAPIView, parse_ideal_cycle_time
+from core.api.access import can_access_line, can_edit_schedule
+from core.api.views import parse_ideal_cycle_time
 from core.models import ConfigurationMode, ProductionLine, ProductionShift, Station
 from core.services.production_schedule import (
     ScheduleError, effective_payload, idle_threshold_seconds, parse_shifts, replace_shifts,
@@ -39,7 +40,19 @@ def _schedule_error(exc):
     return Response({"detail": "Invalid production schedule.", "errors": exc.messages}, status=400)
 
 
-class LineProductionScheduleView(SuperuserAPIView):
+class ScopedScheduleAPIView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def _authorize_line(request, line, write=False):
+        if not can_access_line(request.user, line):
+            return Response({"detail": "You do not have access to this production line."}, status=403)
+        if write and not can_edit_schedule(request.user):
+            return Response({"detail": "Your role can view schedules but cannot change them."}, status=403)
+        return None
+
+
+class LineProductionScheduleView(ScopedScheduleAPIView):
     """Default ideal cycle time, shifts and breaks of one production line."""
 
     parser_classes = [JSONParser]
@@ -77,36 +90,54 @@ class LineProductionScheduleView(SuperuserAPIView):
         line = self._line(line_id)
         if line is None:
             return Response({"detail": "Production line not found."}, status=404)
+        denied = self._authorize_line(request, line)
+        if denied:
+            return denied
         return Response(self._payload(line))
 
     def put(self, request, line_id):
+        line = self._line(line_id)
+        if line is None:
+            return Response({"detail": "Production line not found."}, status=404)
+        denied = self._authorize_line(request, line, write=True)
+        if denied:
+            return denied
+
         data = request.data
         error = _unknown_fields(data, {"default_ideal_cycle_time_seconds", "shifts"})
         if error:
             return error
         if "default_ideal_cycle_time_seconds" not in data or "shifts" not in data:
-            return Response({"detail": "default_ideal_cycle_time_seconds and shifts are required."}, status=400)
+            return Response({
+                "detail": "default_ideal_cycle_time_seconds and shifts are required."
+            }, status=400)
         default, ideal_error = parse_ideal_cycle_time(data["default_ideal_cycle_time_seconds"])
         if ideal_error:
-            return Response({"detail": ideal_error.replace("ideal_cycle_time", "default_ideal_cycle_time")}, status=400)
+            return Response({
+                "detail": ideal_error.replace("ideal_cycle_time", "default_ideal_cycle_time")
+            }, status=400)
         try:
             shifts = parse_shifts(data["shifts"])
         except ScheduleError as exc:
             return _schedule_error(exc)
+
         with transaction.atomic():
             line = ProductionLine.objects.select_for_update().filter(
                 pk=line_id, is_active=True, plant__is_active=True,
             ).first()
             if line is None:
                 return Response({"detail": "Production line not found."}, status=404)
+            denied = self._authorize_line(request, line, write=True)
+            if denied:
+                return denied
             line.default_ideal_cycle_time_seconds = default
             line.save(update_fields=["default_ideal_cycle_time_seconds", "updated_at"])
             replace_shifts(line, shifts)
         return Response(self._payload(self._line(line_id)))
 
 
-class StationProductionScheduleView(SuperuserAPIView):
-    """Inherit/custom choice for a station's cycle time and schedule, and its effective configuration."""
+class StationProductionScheduleView(ScopedScheduleAPIView):
+    """Inherit/custom choice for a station's cycle time and schedule."""
 
     parser_classes = [JSONParser]
 
@@ -147,25 +178,43 @@ class StationProductionScheduleView(SuperuserAPIView):
         station = self._station(station_id)
         if station is None:
             return Response({"detail": "Station not found."}, status=404)
+        denied = self._authorize_line(request, station.production_line)
+        if denied:
+            return denied
         return Response(self._payload(station))
 
     def put(self, request, station_id):
+        station = self._station(station_id)
+        if station is None:
+            return Response({"detail": "Station not found."}, status=404)
+        denied = self._authorize_line(request, station.production_line, write=True)
+        if denied:
+            return denied
+
         data = request.data
-        error = _unknown_fields(data, {"cycle_time_mode", "ideal_cycle_time_seconds", "schedule_mode", "shifts"})
+        error = _unknown_fields(data, {
+            "cycle_time_mode", "ideal_cycle_time_seconds", "schedule_mode", "shifts"
+        })
         if error:
             return error
         cycle_mode, schedule_mode = data.get("cycle_time_mode"), data.get("schedule_mode")
         if cycle_mode not in MODES or schedule_mode not in MODES:
-            return Response({"detail": "cycle_time_mode and schedule_mode must be INHERIT or CUSTOM."}, status=400)
+            return Response({
+                "detail": "cycle_time_mode and schedule_mode must be INHERIT or CUSTOM."
+            }, status=400)
+
         ideal = None
         if cycle_mode == ConfigurationMode.CUSTOM:
             ideal, ideal_error = parse_ideal_cycle_time(data.get("ideal_cycle_time_seconds"))
             if ideal_error or ideal is None:
-                return Response({"detail": ideal_error or "A custom cycle time needs ideal_cycle_time_seconds."},
-                                status=400)
+                return Response({
+                    "detail": ideal_error or "A custom cycle time needs ideal_cycle_time_seconds."
+                }, status=400)
         elif data.get("ideal_cycle_time_seconds") is not None:
-            return Response({"detail": "ideal_cycle_time_seconds is only accepted with cycle_time_mode CUSTOM."},
-                            status=400)
+            return Response({
+                "detail": "ideal_cycle_time_seconds is only accepted with cycle_time_mode CUSTOM."
+            }, status=400)
+
         shifts = []
         if schedule_mode == ConfigurationMode.CUSTOM:
             if "shifts" not in data:
@@ -175,17 +224,27 @@ class StationProductionScheduleView(SuperuserAPIView):
             except ScheduleError as exc:
                 return _schedule_error(exc)
         elif data.get("shifts"):
-            return Response({"detail": "shifts are only accepted with schedule_mode CUSTOM."}, status=400)
+            return Response({
+                "detail": "shifts are only accepted with schedule_mode CUSTOM."
+            }, status=400)
+
         with transaction.atomic():
-            station = Station.objects.select_for_update().filter(
+            station = Station.objects.select_for_update().select_related(
+                "production_line"
+            ).filter(
                 pk=station_id, is_active=True,
                 production_line__is_active=True, production_line__plant__is_active=True,
             ).first()
             if station is None:
                 return Response({"detail": "Station not found."}, status=404)
-            station.cycle_time_mode, station.ideal_cycle_time_seconds = cycle_mode, ideal
+            denied = self._authorize_line(request, station.production_line, write=True)
+            if denied:
+                return denied
+            station.cycle_time_mode = cycle_mode
+            station.ideal_cycle_time_seconds = ideal
             station.schedule_mode = schedule_mode
-            station.save(update_fields=["cycle_time_mode", "ideal_cycle_time_seconds", "schedule_mode", "updated_at"])
-            # INHERIT keeps no station shifts, so restoring line defaults leaves nothing ambiguous behind.
+            station.save(update_fields=[
+                "cycle_time_mode", "ideal_cycle_time_seconds", "schedule_mode", "updated_at"
+            ])
             replace_shifts(station, shifts)
         return Response(self._payload(self._station(station_id)))
