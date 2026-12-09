@@ -250,8 +250,8 @@ export class UserManagementPage implements OnInit {
     this.error.set('');
     this.success.set('');
     this.initialPassword.set('');
-    const assignment = role === 'HOD_MANAGER' ? [1] : (this.isPlantScopedRole(role) ? this.selectedPlants() : this.selectedLines());
-    if (!assignment.length) {
+    const assignment = this.isPlantScopedRole(role) ? this.selectedPlants() : this.selectedLines();
+    if (role !== 'HOD_MANAGER' && !assignment.length) {
       this.error.set(this.isPlantScopedRole(role)
         ? 'Select at least one plant for this account.'
         : 'Select at least one production line for this account.');
