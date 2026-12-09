@@ -28,6 +28,74 @@ interface RoleOption { code: string; name: string; }
       @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
       @if (success()) { <div class="message success" role="status">{{ success() }}</div> }
 
+      @if (editingUser()) {
+        <div class="modal-backdrop" role="presentation" (click)="closeEditModal()">
+          <section class="edit-modal" role="dialog" aria-modal="true" aria-labelledby="edit-user-title" (click)="$event.stopPropagation()">
+            <div class="modal-head">
+              <div><div class="eyebrow">USER MANAGEMENT</div><h2 id="edit-user-title">Edit user</h2>
+                <p class="note">Update account details and permitted access assignments.</p></div>
+              <button class="icon-close" type="button" aria-label="Close" (click)="closeEditModal()">×</button>
+            </div>
+            <div class="form-grid">
+              <label class="field">First name
+                <input [(ngModel)]="editForm.name" name="editName" autocomplete="given-name">
+              </label>
+              <label class="field">Last name
+                <input [(ngModel)]="editForm.surname" name="editSurname" autocomplete="family-name">
+              </label>
+              <label class="field">WhatsApp number
+                <input [(ngModel)]="editForm.whatsapp_number" name="editWhatsapp" type="tel">
+              </label>
+              <label class="field">Email / login ID
+                <input [(ngModel)]="editForm.email" name="editEmail" type="email" autocomplete="email">
+              </label>
+            </div>
+            @if (isSuperuser()) {
+              <label class="field modal-role">Role
+                <select [(ngModel)]="editForm.role" name="editRole">
+                  @for (role of roleOptions(); track role.code) {
+                    <option [value]="role.code">{{ role.name }}</option>
+                  }
+                </select>
+              </label>
+              @if (editForm.role === 'HOD_MANAGER') {
+                <div class="assignment">
+                  <div class="assignment-title">Inherited plant access</div>
+                  <p>HOD / Manager inherits all active lines in the manager's assigned plant scope.</p>
+                </div>
+              } @else if (isPlantScopedRole(editForm.role)) {
+                <div class="assignment">
+                  <div class="assignment-title">Assign plant(s)</div>
+                  <div class="choices">
+                    @for (plant of plants(); track plant.id) {
+                      <label class="choice"><input type="checkbox" [checked]="editForm.plant_ids.includes(plant.id)"
+                        (change)="toggleEditPlant(plant.id, $any($event.target).checked)"><span>{{ plant.name }}</span></label>
+                    }
+                  </div>
+                </div>
+              } @else {
+                <div class="assignment">
+                  <div class="assignment-title">Assign production line(s)</div>
+                  <div class="choices">
+                    @for (line of lines(); track line.id) {
+                      <label class="choice"><input type="checkbox" [checked]="editForm.line_ids.includes(line.id)"
+                        (change)="toggleEditLine(line.id, $any($event.target).checked)"><span>{{ line.plant }} / {{ line.name }}</span></label>
+                    }
+                  </div>
+                </div>
+              }
+            }
+            @if (editError()) { <div class="message error" role="alert">{{ editError() }}</div> }
+            <div class="modal-actions">
+              <button class="secondary" type="button" (click)="closeEditModal()" [disabled]="savingEdit()">Cancel</button>
+              <button type="button" (click)="saveEditUser()" [disabled]="savingEdit()">
+                {{ savingEdit() ? 'Saving…' : 'Save changes' }}
+              </button>
+            </div>
+          </section>
+        </div>
+      }
+
       @if (canManageUsers()) {
         <section class="card">
           <h2>Create user</h2>
@@ -175,6 +243,12 @@ interface RoleOption { code: string; name: string; }
     .status{color:#236b39;font-weight:700}.status.inactive{color:#a33b35}.message{padding:12px;border-radius:8px;margin-top:15px;font-size:13px}
     .error{background:#fff1f0;color:#a52820}.success{background:#edf7ef;color:#236b39}.password-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
     .password-card code{font-size:14px;user-select:all}.password-card p{margin-bottom:8px}.password-card button{flex-shrink:0}
+    .modal-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(15,24,18,.58);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
+    .edit-modal{width:min(720px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#fff;border:1px solid #e4e9e2;border-radius:16px;padding:26px;box-shadow:0 24px 80px rgba(0,0,0,.24);color:#253329}
+    .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:20px}.modal-head h2{font-size:22px;margin:0}.modal-head .eyebrow{margin-bottom:7px}
+    .icon-close{width:34px;height:34px;padding:0;border-radius:50%;background:#eef2ed;color:#425444;font-size:22px;line-height:1}
+    .modal-role{margin-top:18px}.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px;padding-top:18px;border-top:1px solid #edf0ec}
+    .edit-modal .assignment{padding-top:4px}.edit-modal .choices{max-height:160px;overflow:auto}
     @media(max-width:700px){.form-grid{grid-template-columns:1fr}.card{padding:16px}.list-head{align-items:flex-start}.password-card{align-items:flex-start}}
   `],
 })
@@ -195,6 +269,11 @@ export class UserManagementPage implements OnInit {
   readonly initialPassword = signal('');
   readonly selectedLines = signal<number[]>([]);
   readonly selectedPlants = signal<number[]>([]);
+  readonly editingUser = signal<ManagedUser | null>(null);
+  readonly editError = signal('');
+  readonly savingEdit = signal(false);
+  editForm: { name: string; surname: string; whatsapp_number: string; email: string; role: string; plant_ids: number[]; line_ids: number[] } =
+    { name: '', surname: '', whatsapp_number: '', email: '', role: '', plant_ids: [], line_ids: [] };
 
   name = '';
   surname = '';
@@ -292,50 +371,90 @@ export class UserManagementPage implements OnInit {
     }
   }
 
-  async editUser(user: ManagedUser): Promise<void> {
-    const name = window.prompt('First name', user.name);
-    if (name === null) return;
-    const surname = window.prompt('Last name', user.surname);
-    if (surname === null) return;
-    const whatsapp = window.prompt('WhatsApp number', user.whatsapp_number);
-    if (whatsapp === null) return;
-    const email = window.prompt('Email / login ID', user.email);
-    if (email === null) return;
+  editUser(user: ManagedUser): void {
+    this.editError.set('');
+    this.editForm = {
+      name: user.name,
+      surname: user.surname,
+      whatsapp_number: user.whatsapp_number,
+      email: user.email,
+      role: user.role,
+      plant_ids: user.plants.map((plant) => plant.id),
+      line_ids: user.lines.map((line) => line.id),
+    };
+    this.editingUser.set(user);
+  }
+
+  closeEditModal(): void {
+    if (this.savingEdit()) return;
+    this.editingUser.set(null);
+    this.editError.set('');
+  }
+
+  toggleEditPlant(id: number, checked: boolean): void {
+    this.editForm.plant_ids = checked
+      ? [...this.editForm.plant_ids, id]
+      : this.editForm.plant_ids.filter((item) => item !== id);
+  }
+
+  toggleEditLine(id: number, checked: boolean): void {
+    this.editForm.line_ids = checked
+      ? [...this.editForm.line_ids, id]
+      : this.editForm.line_ids.filter((item) => item !== id);
+  }
+
+  async saveEditUser(): Promise<void> {
+    const user = this.editingUser();
+    if (!user || this.savingEdit()) return;
+    this.editError.set('');
+    const name = this.editForm.name.trim();
+    const surname = this.editForm.surname.trim();
+    const whatsapp = this.editForm.whatsapp_number.trim();
+    const email = this.editForm.email.trim();
+    if (!name || !surname || !whatsapp || !email) {
+      this.editError.set('First name, last name, WhatsApp number and email are required.');
+      return;
+    }
+    if (this.isSuperuser() && this.editForm.role !== 'HOD_MANAGER') {
+      const assignments = this.isPlantScopedRole(this.editForm.role)
+        ? this.editForm.plant_ids : this.editForm.line_ids;
+      if (!assignments.length) {
+        this.editError.set(this.isPlantScopedRole(this.editForm.role)
+          ? 'Select at least one plant for this role.'
+          : 'Select at least one production line for this role.');
+        return;
+      }
+    }
 
     const payload: Record<string, unknown> = {
-      name: name.trim(), surname: surname.trim(), whatsapp_number: whatsapp.trim(), email: email.trim(),
+      name, surname, whatsapp_number: whatsapp, email,
     };
     if (this.isSuperuser()) {
-      const role = window.prompt(
-        'Role code: ' + ['PLANT_HEAD', 'PRODUCTION_HEAD', 'HOD_MANAGER', 'LINE_HEAD', 'MAINTENANCE'].join(', '),
-        user.role,
-      );
-      if (role === null) return;
-      payload['role'] = role.trim();
-      if (role.trim() === 'HOD_MANAGER') {
-        // HOD / Manager inherits its parent's plant scope automatically.
-      } else if (this.isPlantScopedRole(role.trim())) {
-        const currentIds = user.plants.map((plant) => plant.id);
-        const ids = window.prompt('Assigned plant IDs, comma separated', currentIds.join(','));
-        if (ids === null) return;
-        payload['plant_ids'] = ids.trim() ? ids.split(',').map((value) => Number(value.trim())) : [];
+      payload['role'] = this.editForm.role;
+      if (this.editForm.role === 'HOD_MANAGER') {
+        payload['plant_ids'] = [];
+        payload['line_ids'] = [];
+      } else if (this.isPlantScopedRole(this.editForm.role)) {
+        payload['plant_ids'] = this.editForm.plant_ids;
         payload['line_ids'] = [];
       } else {
-        const currentIds = user.lines.map((line) => line.id);
-        const ids = window.prompt('Assigned production line IDs, comma separated', currentIds.join(','));
-        if (ids === null) return;
-        payload['line_ids'] = ids.trim() ? ids.split(',').map((value) => Number(value.trim())) : [];
+        payload['line_ids'] = this.editForm.line_ids;
         payload['plant_ids'] = [];
       }
     }
+
+    this.savingEdit.set(true);
     try {
       await firstValueFrom(
         this.http.patch(apiBase() + '/users/' + user.id + '/', payload, { withCredentials: true }),
       );
+      this.editingUser.set(null);
       this.success.set('User details updated.');
       await this.load();
     } catch (error: any) {
-      this.error.set(error?.error?.detail ?? 'Could not update user.');
+      this.editError.set(error?.error?.detail ?? 'Could not update user.');
+    } finally {
+      this.savingEdit.set(false);
     }
   }
 
