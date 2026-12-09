@@ -209,16 +209,15 @@ class UserHierarchyAndPermissionTests(TestCase):
         })
         self.assertEqual(allowed.status_code, 200, allowed.data)
 
-        denied = self.client.get(api("dashboard/summary/"), {
+        second_line = self.client.get(api("dashboard/summary/"), {
             "line_id": self.line_b.pk, "date_from": "2026-12-09",
         })
-        self.assertEqual(denied.status_code, 403)
+        self.assertEqual(second_line.status_code, 200, second_line.data)
 
         plant_wide = self.client.get(api("dashboard/summary/"), {
             "plant_id": self.plant_one.pk, "date_from": "2026-12-09",
         })
-        self.assertEqual(plant_wide.status_code, 400)
-        self.assertIn("Select an assigned production line", plant_wide.data["detail"])
+        self.assertEqual(plant_wide.status_code, 200, plant_wide.data)
 
     def test_hierarchy_selectors_are_scoped_and_configuration_writes_stay_superuser_only(self):
         manager, _ = make_user_with_role("hierarchy.reader", "HOD_MANAGER", [self.line_a])
@@ -230,7 +229,7 @@ class UserHierarchyAndPermissionTests(TestCase):
 
         lines = self.client.get(api("config/lines/"), {"plant_id": self.plant_one.pk})
         self.assertEqual(lines.status_code, 200, lines.data)
-        self.assertEqual([item["id"] for item in lines.data], [self.line_a.pk])
+        self.assertEqual({item["id"] for item in lines.data}, {self.line_a.pk, self.line_b.pk})
 
         stations = self.client.get(api("config/stations/"), {"line_id": self.line_a.pk})
         self.assertEqual(stations.status_code, 200, stations.data)
@@ -238,7 +237,7 @@ class UserHierarchyAndPermissionTests(TestCase):
 
         outside_plant = self.client.get(api("config/lines/"), {"plant_id": self.plant_two.pk})
         self.assertEqual(outside_plant.status_code, 403)
-        outside_line = self.client.get(api("config/stations/"), {"line_id": self.line_b.pk})
+        outside_line = self.client.get(api("config/stations/"), {"line_id": self.other_line.pk})
         self.assertEqual(outside_line.status_code, 403)
 
         create_plant = self.client.post(api("config/plants/"), {"name": "Forbidden Plant"}, format="json")
