@@ -197,7 +197,7 @@ export class UserManagementPage implements OnInit {
   email = '';
   roleCode = '';
 
-  readonly selectedRole = () => this.roleCode || this.roleOptions()[0]?.code || '';
+  readonly selectedRole = () => this.roleCode || (this.roleOptions().length === 1 ? this.roleOptions()[0].code : '');
   readonly selectedRoleLabel = () =>
     this.roleOptions().find((role) => role.code === this.selectedRole())?.name ?? 'Select a role';
 
