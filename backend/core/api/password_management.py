@@ -88,7 +88,13 @@ class ResetManagedUserPasswordView(APIView):
         try:
             validate_password(new_password, user=target_user)
         except ValidationError as exc:
-            return Response({"detail": " ".join(exc.messages)}, status=400)
+            return Response(
+                {
+                    "detail": "The password does not meet the configured security requirements.",
+                    "errors": list(exc.messages),
+                },
+                status=400,
+            )
 
         target_user.set_password(new_password)
         target_user.save(update_fields=["password"])
