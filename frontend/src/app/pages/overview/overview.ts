@@ -45,7 +45,15 @@ const STATUS_TEXT: Record<PlcStatus, string> = {
 const CHILD_LABEL = { plant: 'Plant', line: 'Line', station: 'Station', plc: 'PLC' } as const;
 
 function isAuthError(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && error.status === 401;
+  if (!(error instanceof HttpErrorResponse)) return false;
+  if (error.status === 401) return true;
+  // DRF SessionAuthentication can report unauthenticated requests as 403.
+  const detail = String(error.error?.detail ?? '').toLowerCase();
+  return error.status === 403 && (
+    detail.includes('authentication credentials were not provided') ||
+    detail.includes('not authenticated') ||
+    detail.includes('authentication credentials')
+  );
 }
 
 function pageVisible(): boolean {
