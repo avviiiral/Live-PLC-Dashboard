@@ -58,7 +58,9 @@ def allowed_plant_queryset(user):
         return active.none()
     if profile.role.code in PLANT_SCOPED_ROLES:
         return active.filter(pk__in=assigned_plant_queryset(profile).values("pk"))
-    return active.filter(lines__in=profile.assigned_lines.all()).distinct()
+    if profile.role.code in LINE_SCOPED_ROLES:
+        return active.filter(lines__in=profile.assigned_lines.all()).distinct()
+    return active.none()
 
 
 def allowed_line_queryset(user):
@@ -70,7 +72,9 @@ def allowed_line_queryset(user):
         return active.none()
     if profile.role.code in PLANT_SCOPED_ROLES:
         return active.filter(plant__in=assigned_plant_queryset(profile))
-    return active.filter(pk__in=profile.assigned_lines.values("pk"))
+    if profile.role.code in LINE_SCOPED_ROLES:
+        return active.filter(pk__in=profile.assigned_lines.values("pk"))
+    return active.none()
 
 
 def can_access_line(user, line):
@@ -118,7 +122,7 @@ def resolve_dashboard_scope(user, params):
     from core.services.analytics import AnalyticsRequestError
 
     profile = profile_for(user)
-    if not profile:
+    if not profile or profile.role.code not in PLANT_SCOPED_ROLES | LINE_SCOPED_ROLES:
         raise PermissionDenied("Your account has no assigned access scope.")
 
     allowed_lines = allowed_line_queryset(user)
