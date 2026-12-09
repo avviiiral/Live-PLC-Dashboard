@@ -79,6 +79,10 @@ class DashboardHierarchyView(DashboardAPIView):
             } for plant in plants],
             "timezone": settings.PRODUCTION_REPORTING_TIMEZONE,
             "today": analytics.local_today().isoformat(),
+            "scope_level": (
+                "line" if role_code_for(request.user) in {"HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"}
+                else "plant"
+            ),
         })
 
 
