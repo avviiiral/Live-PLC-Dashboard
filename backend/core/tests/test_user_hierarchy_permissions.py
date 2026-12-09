@@ -161,10 +161,10 @@ class UserHierarchyAndPermissionTests(TestCase):
         manager_response = self.client.post(api("users/"), {
             "name": "Department", "surname": "Manager", "email": "hod.manager@example.com",
             "whatsapp_number": "+910000000005", "role": "HOD_MANAGER",
-            "line_ids": [self.line_a.pk],
         }, format="json")
         self.assertEqual(manager_response.status_code, 201, manager_response.data)
         manager = get_user_model().objects.get(email="hod.manager@example.com")
+        self.assertEqual(set(manager.profile.assigned_lines.values_list("pk", flat=True)), {self.line_a.pk, self.line_b.pk})
 
         self.client.force_authenticate(manager)
         self.assertEqual(
@@ -187,7 +187,7 @@ class UserHierarchyAndPermissionTests(TestCase):
         outside_line = self.client.post(api("users/"), {
             "name": "Outside", "surname": "Line", "email": "outside.line@example.com",
             "whatsapp_number": "+910000000008", "role": "MAINTENANCE",
-            "line_ids": [self.line_b.pk],
+            "line_ids": [self.other_line.pk],
         }, format="json")
         self.assertEqual(outside_line.status_code, 403)
 
@@ -197,11 +197,11 @@ class UserHierarchyAndPermissionTests(TestCase):
 
         hierarchy = self.client.get(api("dashboard/hierarchy/"))
         self.assertEqual(hierarchy.status_code, 200)
-        self.assertEqual(hierarchy.data["scope_level"], "line")
+        self.assertEqual(hierarchy.data["scope_level"], "plant")
         self.assertEqual(len(hierarchy.data["plants"]), 1)
         self.assertEqual(
-            [line["id"] for line in hierarchy.data["plants"][0]["lines"]],
-            [self.line_a.pk],
+            {line["id"] for line in hierarchy.data["plants"][0]["lines"]},
+            {self.line_a.pk, self.line_b.pk},
         )
 
         allowed = self.client.get(api("dashboard/summary/"), {
