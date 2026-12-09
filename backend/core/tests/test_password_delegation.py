@@ -86,3 +86,13 @@ class DelegatedPasswordResetTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         target.refresh_from_db()
         self.assertTrue(target.check_password("Factory!Password-Reset-2026"))
+
+    def test_invalid_password_returns_actionable_validation_detail(self):
+        self.client.force_authenticate(self.manager)
+        response = self.client.post(
+            f"/api/v1/users/{self.line_head.pk}/password/",
+            {"new_password": "short", "confirm_password": "short"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(response.data.get("detail"))
