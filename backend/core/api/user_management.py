@@ -90,6 +90,42 @@ class UserManagementView(APIView):
                 **scope,
             })
 
+        # Password administration is available to the entire reporting
+        # subtree, not only direct reports. Super Users can reset every account.
+        if request.user.is_superuser:
+            reset_users = []
+            for account in get_user_model().objects.all().order_by("first_name", "last_name", "username"):
+                try:
+                    account_profile = account.profile
+                    role_label = account_profile.role.name
+                except UserProfile.DoesNotExist:
+                    role_label = "Super User" if account.is_superuser else "No role assigned"
+                reset_users.append({
+                    "id": account.pk,
+                    "name": account.get_full_name() or account.get_username(),
+                    "email": account.email or account.get_username(),
+                    "role_label": role_label,
+                    "is_superuser": account.is_superuser,
+                })
+        else:
+            all_profiles = list(UserProfile.objects.select_related("user", "role", "manager"))
+            descendant_ids = set()
+            frontier = {profile.pk}
+            while frontier:
+                next_frontier = {
+                    item.pk for item in all_profiles
+                    if item.manager_id in frontier and item.pk not in descendant_ids
+                }
+                descendant_ids.update(next_frontier)
+                frontier = next_frontier
+            reset_users = [{
+                "id": item.user_id,
+                "name": item.user.get_full_name() or item.user.get_username(),
+                "email": item.user.email or item.user.get_username(),
+                "role_label": item.role.name,
+                "is_superuser": item.user.is_superuser,
+            } for item in all_profiles if item.pk in descendant_ids]
+
         role_options = child_roles_for(request.user)
         plants = [
             {"id": plant.pk, "name": plant.name}
@@ -110,6 +146,7 @@ class UserManagementView(APIView):
             "is_superuser": request.user.is_superuser,
             "current_user_id": request.user.pk,
             "can_manage_users": bool(role_options),
+            "password_reset_users": reset_users,
         })
 
     def post(self, request):
