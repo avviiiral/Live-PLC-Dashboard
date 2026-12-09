@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ConfigurationService, LineSchedule, ShiftConfig, StationSchedule } from '../../services/configuration.service';
 import { StationsPage } from './stations';
+import { AuthService } from '../../services/auth.service';
 
 const dayShift = (): ShiftConfig => ({
   id: 1, name: 'Shift 1', start_time: '08:00', end_time: '17:00', working_days: [1, 2, 3, 4, 5, 6], is_enabled: true,
@@ -72,7 +73,20 @@ describe('StationsPage production schedule', () => {
     };
     TestBed.configureTestingModule({
       imports: [StationsPage],
-      providers: [{ provide: ConfigurationService, useValue: api }],
+      providers: [
+        { provide: ConfigurationService, useValue: api },
+        {
+          provide: AuthService,
+          useValue: {
+            user: () => ({
+              authenticated: true,
+              is_superuser: true,
+              can_edit_schedule: true,
+              can_edit_maintenance: true,
+            }),
+          },
+        },
+      ],
     });
     fixture = TestBed.createComponent(StationsPage);
     page = fixture.componentInstance;
