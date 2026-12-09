@@ -200,6 +200,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
     .password-form label { display:flex; flex-direction:column; gap:6px; color:#526253; font-size:12px; font-weight:600; }
     .password-form input,.password-form select { box-sizing:border-box; width:100%; min-width:0; height:40px; padding:0 10px; border:1px solid #dce3da; border-radius:7px; background:#fff; font:inherit; }
     .password-form button { justify-self:start; }
+    .password-hint { margin:0; color:#68736b; font-size:12px; line-height:1.5; grid-column:1 / -1; }
     .settings-card {
       margin-top: 28px;
       padding: 24px;
