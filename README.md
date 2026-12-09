@@ -349,7 +349,7 @@ Django-managed tables:
 | `StationDataTable` | Registry: station → physical table name (never changes once created). |
 | `StationDataColumn` | Registry: (PLC, tag, data type) → physical column, with `is_active`. |
 | `PLCLiveSnapshot` | One row per PLC with the latest values and connection state. |
-| `Role`, `UserProfile` | Roles and line assignments (application-level authorization still to be completed). |
+| `Role`, `UserProfile` | Role hierarchy, manager relationship, WhatsApp contact and assigned-line scope anchors used by server-side authorization. |
 
 Physical, service-managed tables: one `production_station_*` table per station (next section).
 
@@ -507,7 +507,7 @@ The dispatcher checks every 5 seconds by default. It persists each station idle 
 
 4. Run Angular at `http://localhost:4200` (or serve it over HTTPS outside local development), sign in, and select **Enable push notifications** on the Overview page. Allow browser notifications when prompted. Push requires a secure context: HTTPS in deployment or localhost for local development. The browser must support Service Workers and the Push API.
 
-5. The public-key and subscription API endpoints require an authenticated session. Subscriptions are stored per authenticated user; currently, every active subscription receives station idle notifications. Users can disable notifications from the same Overview control.
+5. The public-key and subscription API endpoints require an authenticated session. Subscriptions are stored per authenticated user; each subscription receives station IDLE notifications only for plants or production lines assigned to that user's role. Users can disable notifications from the same Overview control.
 
 6. If subscription fails, confirm the root `.env` has non-empty VAPID values and that the private PEM path exists; restart Django after changing `.env`; allow notifications for the exact frontend origin; and confirm `/sw.js` is served successfully. In DevTools → Network, inspect `GET /api/v1/notifications/push/public-key/` and `POST /api/v1/notifications/push/subscription/`. The public-key endpoint returns 503 when the VAPID public key is missing; both endpoints require login. A 403 on the POST can indicate a session/CSRF problem; a 400 means the subscription payload failed validation.
 
@@ -547,12 +547,48 @@ Earlier migrations also add production analytics fields and hour-bucket backfill
 
 ## Authentication and access
 
-- Angular uses Django session authentication.
-- CSRF protection is enabled for state-changing requests.
-- The API uses Django authentication and enforces superuser permissions for hierarchy and PLC configuration operations.
-- A Django superuser is required for the configuration console.
+- Angular uses Django session authentication. CSRF protection is enabled for state-changing requests.
+- Authorization is enforced by the Django API for every request; hiding a frontend control is not treated as a security boundary.
+- PLC hierarchy configuration, PLC/tag management, and workbook import remain restricted to Django Super Users.
+- An authenticated account without a `UserProfile` and an explicit access assignment is denied dashboard, user-management and station-maintenance access.
 
-The data model defines role codes for Plant Head, Production Head, Line Head, and Maintenance. Verify and complete the corresponding application-level authorization workflows before assigning real users operational access; the presence of role records alone should not be treated as proof that every business permission is fully implemented.
+### User hierarchy
+
+```text
+Super User
+  └── Plant Head
+        └── Production Head
+              └── HOD / Manager
+                    ├── Line Head
+                    └── Maintenance
+```
+
+| Role | Dashboard data scope | User administration | Operational permissions |
+|---|---|---|---|
+| **Super User** | All active plants, lines and stations | Creates Plant Heads; can manage all profiles and change role/scope assignments | Full system access; PLC configuration, schedule editing, maintenance updates; receives all station notifications |
+| **Plant Head** | Assigned plant(s), including their active lines and stations | Creates Production Heads only | Can edit production schedules and station maintenance in assigned plants |
+| **Production Head** | Assigned plant(s), including their active lines and stations | Creates HOD / Managers only | Can edit production schedules and station maintenance in assigned plants |
+| **HOD / Manager** | Explicitly assigned production lines and their stations | Creates Line Heads and Maintenance users only | Can edit schedules and station maintenance in assigned lines |
+| **Line Head** | Explicitly assigned production lines and their stations | Cannot create users | Dashboard and schedule read access; cannot edit schedules or maintenance |
+| **Maintenance** | Explicitly assigned production lines and their stations | Cannot create users | Dashboard and schedule read access; can start/end maintenance for stations in assigned lines |
+
+Plant Head and Production Head access is represented by assigning all active production lines in each selected plant. The API expands this plant anchor to the active lines in that plant, so new lines in the assigned plant are included. HOD / Manager, Line Head and Maintenance users are restricted to the specific line IDs assigned to their profile.
+
+Managers can create only the next role in the hierarchy. A HOD / Manager can choose either Line Head or Maintenance. The superuser creates the initial Plant Head account and assigns one or more plants. Normal managers can edit details and activate/deactivate only their direct reports; role and scope changes are reserved for Super Users. A manager with subordinate accounts cannot have their role/scope changed or be deleted until those accounts have been reassigned or removed.
+
+### Password changes
+
+Every signed-in user can open **Change password** from the application header. The API endpoint is `POST /api/v1/auth/password/change/`. It requires the current password, a new password and confirmation; Django's configured password validators are applied. A successful change keeps the current authenticated session active. The temporary initial password returned when a new user is created is displayed once in User Management; the user should replace it after signing in.
+
+### API scope enforcement
+
+Dashboard hierarchy, summary, hourly, monthly, live status, recent events, machine utilization, production inactivity, schedule and station-maintenance APIs apply the user's assigned scope. Requests for an unassigned plant, line or station are rejected. Plant-scoped roles can view plant-level aggregates; line-scoped roles must select an assigned line and cannot request a plant-wide aggregate.
+
+Schedule edits are permitted to Super User, Plant Head, Production Head and HOD / Manager. Maintenance status changes are permitted to Super User, Plant Head, Production Head, HOD / Manager and Maintenance. Line Head and Maintenance schedule access is read-only. PLC configuration remains Super User only.
+
+Station IDLE browser push notifications follow the same scope: Plant Head / Production Head receive notifications for assigned plants; HOD / Manager, Line Head and Maintenance receive notifications for assigned lines. Super Users receive all notifications. Users without a profile or with no matching scope receive none.
+
+**Upgrade note:** This feature reuses the existing `Role` and `UserProfile` models and does not add a database migration. After deploying it, sign in as a Django Super User and create the initial Plant Head account(s) through User Management. Existing non-superuser accounts that do not have a role profile and assigned scope must be assigned one before they can use the operational dashboard.
 
 ## Tests and build checks
 
