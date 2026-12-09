@@ -296,6 +296,15 @@ export class Overview {
     ).subscribe((hierarchy) => {
       this.hierarchy.set(hierarchy);
       const current = this.filters();
+      if (hierarchy.scope_level === 'line' && current.lineId === null) {
+        const plant = hierarchy.plants.find((item) => item.id === current.plantId && item.lines.length > 0)
+          ?? hierarchy.plants.find((item) => item.lines.length > 0);
+        const line = plant?.lines[0];
+        if (plant && line) {
+          this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+          return;
+        }
+      }
       if (hierarchy.plants.length === 1 && current.plantId === null) {
         this.applyFilters(withPlant(current, hierarchy.plants[0].id));
         return;
@@ -374,7 +383,16 @@ export class Overview {
     return value && Number.isInteger(id) && id > 0 ? id : null;
   }
 
-  selectPlant(value: string): void { this.applyFilters(withPlant(this.filters(), this.idOrNull(value))); }
+  selectPlant(value: string): void {
+    const plantId = this.idOrNull(value);
+    const next = withPlant(this.filters(), plantId);
+    if (this.hierarchy()?.scope_level === 'line' && plantId !== null) {
+      const firstLine = findPlant(this.hierarchy(), plantId)?.lines[0];
+      this.applyFilters(firstLine ? { ...next, lineId: firstLine.id, stationId: null } : next);
+      return;
+    }
+    this.applyFilters(next);
+  }
   selectLine(value: string): void { this.applyFilters(withLine(this.filters(), this.idOrNull(value))); }
   selectStation(value: string): void { this.applyFilters(withStation(this.filters(), this.idOrNull(value))); }
 
