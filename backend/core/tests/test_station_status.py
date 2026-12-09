@@ -8,7 +8,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils.dateparse import parse_datetime
 from rest_framework.test import APIClient
 
-from core.models import PLCLiveSnapshot, StationStatusNotification, WebPushSubscription
+from core.models import PLCLiveSnapshot, Role, StationStatusNotification, UserProfile, WebPushSubscription
 from core.services.analytics import Scope
 from core.services.production_inactivity import (
     dispatch_due_station_status_notifications, production_inactivity_data,
@@ -194,6 +194,9 @@ class StationPushDispatcherTests(TestCase):
         self.station = make_station(plcs=("PLC_01", "PLC_02"))
         self.shift = configure(self.station)
         self.user = get_user_model().objects.create_user("push-user", password="pw")
+        role, _ = Role.objects.get_or_create(code="HOD_MANAGER", defaults={"name": "HOD / Manager"})
+        profile = UserProfile.objects.create(user=self.user, role=role)
+        profile.assigned_lines.set([self.station.production_line])
         self.subscription = WebPushSubscription.objects.create(
             user=self.user, endpoint="https://push.example.test/endpoint",
             p256dh="p256dh", auth="auth",
@@ -204,6 +207,48 @@ class StationPushDispatcherTests(TestCase):
 
     def checkpoint(self):
         return StationStatusNotification.objects.get(station=self.station)
+
+    def test_push_notifications_are_isolated_by_assigned_production_line(self, send):
+        other_station = make_station(
+            plant_name=self.station.production_line.plant.name,
+            line_name="Separate Line",
+            station_name="Separate Line Station",
+            ip_prefix="198.51.100.",
+        )
+        configure(other_station)
+        make_event(self.station, NOW - timedelta(seconds=150))
+        make_event(other_station, NOW - timedelta(seconds=150))
+
+        other_user = get_user_model().objects.create_user("other-line-reader", password="pw")
+        role, _ = Role.objects.get_or_create(code="LINE_HEAD", defaults={"name": "Line Head"})
+        other_profile = UserProfile.objects.create(user=other_user, role=role)
+        other_profile.assigned_lines.set([other_station.production_line])
+        other_subscription = WebPushSubscription.objects.create(
+            user=other_user, endpoint="https://push.example.test/other-line",
+            p256dh="p256dh", auth="auth",
+        )
+
+        unassigned_user = get_user_model().objects.create_user("unassigned-reader", password="pw")
+        WebPushSubscription.objects.create(
+            user=unassigned_user, endpoint="https://push.example.test/unassigned",
+            p256dh="p256dh", auth="auth",
+        )
+
+        result = self.dispatch(NOW)
+        self.assertEqual(result["deliveries"], 2)
+        deliveries = {
+            (call.args[0].user_id, call.args[1]["station_id"])
+            for call in send.call_args_list
+        }
+        self.assertEqual(deliveries, {
+            (self.user.pk, self.station.pk),
+            (other_user.pk, other_station.pk),
+        })
+        self.assertNotIn((self.user.pk, other_station.pk), deliveries)
+        self.assertNotIn((other_user.pk, self.station.pk), deliveries)
+        self.assertNotIn((unassigned_user.pk, self.station.pk), deliveries)
+        self.assertNotIn((unassigned_user.pk, other_station.pk), deliveries)
+        self.assertIsNotNone(other_subscription.pk)
 
     def test_first_notification_is_sent_at_the_exact_threshold(self, send):
         last = NOW - timedelta(seconds=120)
@@ -332,6 +377,9 @@ class StationMaintenanceApiTests(TestCase):
     def setUp(self):
         self.station = make_station()
         self.user = get_user_model().objects.create_user("maintenance-user", password="pw")
+        role, _ = Role.objects.get_or_create(code="MAINTENANCE", defaults={"name": "Maintenance"})
+        profile = UserProfile.objects.create(user=self.user, role=role)
+        profile.assigned_lines.set([self.station.production_line])
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.now = ist(2026, 12, 8, 12, 0)
