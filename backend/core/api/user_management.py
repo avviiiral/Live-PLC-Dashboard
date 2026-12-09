@@ -251,6 +251,8 @@ class UserManagementView(APIView):
                 parent_plants = allowed_plant_queryset(parent_user)
                 parent_lines = allowed_line_queryset(parent_user)
             else:
+                if role_code != "PLANT_HEAD":
+                    return Response({"detail": "A top-level account without a manager must remain a Plant Head."}, status=400)
                 parent_plants = allowed_plant_queryset(request.user)
                 parent_lines = allowed_line_queryset(request.user)
 
@@ -296,5 +298,9 @@ class UserManagementView(APIView):
             user = User.objects.get(pk=user_id)
         except User.DoesNotExist:
             return Response({"detail": "User not found."}, status=404)
+        if UserProfile.objects.filter(manager__user=user).exists():
+            return Response({
+                "detail": "This user has subordinate accounts. Reassign or delete those accounts before deleting this user."
+            }, status=409)
         user.delete()
         return Response({"detail": "User account permanently deleted."})
