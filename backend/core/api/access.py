@@ -1,9 +1,5 @@
-"""Role hierarchy and row-level scope helpers.
-
-Authorization is evaluated on every API request. Frontend visibility is only
-a convenience and is never treated as an access-control boundary.
-"""
-from core.models import Plant, ProductionLine, Station, UserProfile
+"""Role hierarchy and resource-scope authorization helpers."""
+from core.models import Plant, ProductionLine, UserProfile
 from core.services import analytics
 
 PLANT_SCOPED_ROLES = {"PLANT_HEAD", "PRODUCTION_HEAD"}
@@ -43,6 +39,16 @@ def role_code_for(user):
     return profile.role.code if profile else None
 
 
+def assigned_plant_queryset(profile):
+    """Return plants represented by the assigned-line anchors of a plant role."""
+    if not profile:
+        return Plant.objects.none()
+    return Plant.objects.filter(
+        lines__in=profile.assigned_lines.all(),
+        is_active=True,
+    ).distinct()
+
+
 def allowed_plant_queryset(user):
     active = Plant.objects.filter(is_active=True)
     if user.is_superuser:
@@ -51,7 +57,7 @@ def allowed_plant_queryset(user):
     if not profile:
         return active.none()
     if profile.role.code in PLANT_SCOPED_ROLES:
-        return active.filter(pk__in=profile.assigned_plants.values("pk"))
+        return active.filter(pk__in=assigned_plant_queryset(profile).values("pk"))
     return active.filter(lines__in=profile.assigned_lines.all()).distinct()
 
 
@@ -63,14 +69,15 @@ def allowed_line_queryset(user):
     if not profile:
         return active.none()
     if profile.role.code in PLANT_SCOPED_ROLES:
-        return active.filter(plant__in=profile.assigned_plants.filter(is_active=True))
+        return active.filter(plant__in=assigned_plant_queryset(profile))
     return active.filter(pk__in=profile.assigned_lines.values("pk"))
 
 
 def can_access_line(user, line):
     if user.is_superuser:
         return True
-    return allowed_line_queryset(user).filter(pk=getattr(line, "pk", line)).exists()
+    line_id = getattr(line, "pk", line)
+    return allowed_line_queryset(user).filter(pk=line_id).exists()
 
 
 def can_access_station(user, station):
@@ -102,38 +109,34 @@ def child_roles_for(user):
 
 
 def resolve_dashboard_scope(user, params):
-    """Resolve a requested dashboard scope and reject any out-of-scope ID."""
+    """Resolve dashboard filters and reject scopes outside the user's access boundary."""
     scope = analytics.resolve_scope(params)
     if user.is_superuser:
         return scope
 
+    from rest_framework.exceptions import PermissionDenied
+    from core.services.analytics import AnalyticsRequestError
+
     profile = profile_for(user)
     if not profile:
-        from rest_framework.exceptions import PermissionDenied
         raise PermissionDenied("Your account has no assigned access scope.")
 
     allowed_lines = allowed_line_queryset(user)
-    allowed_ids = set(allowed_lines.values_list("pk", flat=True))
-    if not allowed_ids:
-        from rest_framework.exceptions import PermissionDenied
+    if not allowed_lines.exists():
         raise PermissionDenied("No active production lines are assigned to your account.")
 
-    if scope.station and scope.station.production_line_id not in allowed_ids:
-        from rest_framework.exceptions import PermissionDenied
+    if scope.station and not allowed_lines.filter(pk=scope.station.production_line_id).exists():
         raise PermissionDenied("You do not have access to this station.")
-    if scope.line and scope.line.pk not in allowed_ids:
-        from rest_framework.exceptions import PermissionDenied
+    if scope.line and not allowed_lines.filter(pk=scope.line.pk).exists():
         raise PermissionDenied("You do not have access to this production line.")
+
     if scope.plant:
-        if profile.role.code not in PLANT_SCOPED_ROLES:
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("Your role is assigned to specific production lines, not an entire plant.")
-        if not profile.assigned_plants.filter(pk=scope.plant.pk, is_active=True).exists():
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("You do not have access to this plant.")
         if not allowed_lines.filter(plant=scope.plant).exists():
-            from rest_framework.exceptions import PermissionDenied
-            raise PermissionDenied("The selected plant has no active production lines in your scope.")
+            raise PermissionDenied("You do not have access to this plant.")
+        if profile.role.code not in PLANT_SCOPED_ROLES:
+            raise AnalyticsRequestError(
+                "Select an assigned production line. Your role does not have plant-wide dashboard access."
+            )
 
     if scope.level == "all":
         if profile.role.code in PLANT_SCOPED_ROLES:
@@ -141,12 +144,10 @@ def resolve_dashboard_scope(user, params):
             if plants.count() == 1:
                 scope = analytics.Scope(plant=plants.first())
             else:
-                from core.services.analytics import AnalyticsRequestError
                 raise AnalyticsRequestError("Select one of your assigned plants to view its dashboard.")
         elif allowed_lines.count() == 1:
             scope = analytics.Scope(line=allowed_lines.select_related("plant").first())
         else:
-            from core.services.analytics import AnalyticsRequestError
             raise AnalyticsRequestError("Select one of your assigned production lines to view its dashboard.")
 
     return scope
