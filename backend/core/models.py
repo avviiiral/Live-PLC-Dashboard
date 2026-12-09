@@ -14,7 +14,7 @@ from django.utils import timezone
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from django.db.models.fields.related_descriptors import RelatedManager
+    from django_stubs_ext.db.models.manager import RelatedManager
 
 
 def slug_id(value: str) -> str:
@@ -562,6 +562,7 @@ class UserProfile(models.Model):
     whatsapp_number = models.CharField(max_length=20, blank=True)
 
     if TYPE_CHECKING:
+        objects: models.Manager["UserProfile"]
         user_id: int
         manager_id: int | None
         managed_profiles: RelatedManager["UserProfile"]

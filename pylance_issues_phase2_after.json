@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "branch": "feat/Test-Resolve",
+  "base_commit": "302b574fbd8f8c376307ec43aeffb64da86aa187",
+  "status": "not_run",
+  "note": "This is a validation-status record, not a fabricated Pyright diagnostic export. A post-change Pyright run is required to populate diagnostics and counts.",
+  "baseline": {
+    "diagnostic_count": 608,
+    "resolved_in_phase1": 132,
+    "new_in_phase1": 4,
+    "by_category": {
+      "reportAttributeAccessIssue": 522,
+      "reportArgumentType": 46,
+      "reportGeneralTypeIssues": 28,
+      "reportIncompatibleMethodOverride": 4,
+      "reportAssignmentType": 2,
+      "reportOperatorIssue": 2,
+      "reportOptionalContextManager": 2,
+      "reportCallIssue": 1,
+      "reportReturnType": 1
+    }
+  },
+  "after": {
+    "analyzer_run": false,
+    "diagnostic_count": null,
+    "diagnostics": null,
+    "resolved_count_verified": 0,
+    "remaining_count": null,
+    "newly_introduced_count": null
+  },
+  "source_fixes": [
+    {
+      "file": "backend/core/models.py",
+      "issue": "RelatedManager unknown import symbol",
+      "correction": "Import RelatedManager from django_stubs_ext.db.models.manager",
+      "validation": "not_run"
+    },
+    {
+      "file": "backend/core/models.py",
+      "issue": "UserProfile.objects attribute unknown",
+      "occurrences_reported": 3,
+      "correction": "Declare objects: models.Manager[UserProfile] in the TYPE_CHECKING block",
+      "validation": "not_run"
+    }
+  ],
+  "validation": {
+    "pyright": "not_run",
+    "targeted_tests": "not_run",
+    "full_tests": "not_run",
+    "django_check": "not_run",
+    "makemigrations_check": "not_run",
+    "git_apply_check": "not_run"
+  },
+  "unverified": [
+    "Actual locally installed Python, Django, DRF, django-stubs, django-stubs-ext, Pyright and mypy versions",
+    "Selected VS Code interpreter and virtual environment",
+    "All diagnostics outside the four targeted source locations",
+    "Post-change remaining and newly introduced diagnostic counts"
+  ]
+}
