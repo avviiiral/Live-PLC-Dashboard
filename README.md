@@ -572,13 +572,13 @@ Super User
 | **Line Head** | Explicitly assigned production lines and their stations | Cannot create users | Dashboard and schedule read access; cannot edit schedules or maintenance |
 | **Maintenance** | Explicitly assigned production lines and their stations | Cannot create users | Dashboard and schedule read access; can start/end maintenance for stations in assigned lines |
 
-Plant Head and Production Head access is represented by assigning all active production lines in each selected plant. The API expands this plant anchor to the active lines in that plant, so new lines in the assigned plant are included. HOD / Manager, Line Head and Maintenance users are restricted to the specific line IDs assigned to their profile.
+Plant Head and Production Head access is represented by assigning all active production lines in each selected plant. HOD / Manager automatically inherits the Production Head's complete plant scope and does not need an individual line assignment. The API expands the inherited plant anchor to active lines in that plant. Line Head and Maintenance users are restricted to the specific line IDs selected by their HOD / Manager.
 
 Managers can create only the next role in the hierarchy. A HOD / Manager can choose either Line Head or Maintenance. The superuser creates the initial Plant Head account and assigns one or more plants. Normal managers can edit details and activate/deactivate only their direct reports; role and scope changes are reserved for Super Users. A manager with subordinate accounts cannot have their role/scope changed or be deleted until those accounts have been reassigned or removed.
 
 ### Password changes
 
-Every signed-in user can open **Change password** from the application header. The API endpoint is `POST /api/v1/auth/password/change/`. It requires the current password, a new password and confirmation; Django's configured password validators are applied. A successful change keeps the current authenticated session active. The temporary initial password returned when a new user is created is displayed once in User Management; the user should replace it after signing in.
+Every signed-in user can change their own password in **Settings** using their current password. The API endpoint is `POST /api/v1/auth/password/change/`; Django's configured password validators are applied and the current session remains active. Super Users can reset any account password, including accounts without a UserProfile. Every manager can reset passwords for any account below them in the reporting hierarchy (not peers or managers above them) from **Settings**. Delegated resets require a new password and confirmation and never reveal an existing password. The temporary initial password returned when a new user is created is displayed once in User Management; the user should replace it after signing in.
 
 ### API scope enforcement
 
