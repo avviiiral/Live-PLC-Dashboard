@@ -1,4 +1,5 @@
 import secrets
+from typing import TYPE_CHECKING, cast
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -14,6 +15,11 @@ from core.api.access import (
     profile_for,
 )
 from core.models import ProductionLine, Role, UserProfile
+
+if TYPE_CHECKING:
+    # django-stubs types get_user_model() as AbstractBaseUser (only its mypy plugin reads
+    # AUTH_USER_MODEL). This module needs AbstractUser fields: names, email, is_superuser.
+    from django.contrib.auth.models import AbstractUser
 
 
 def _role_options(codes):
@@ -94,9 +100,10 @@ class UserManagementView(APIView):
         # subtree, not only direct reports. Super Users can reset every account.
         if request.user.is_superuser:
             reset_users = []
-            for account in get_user_model().objects.all().order_by("first_name", "last_name", "username"):
+            user_model = cast("type[AbstractUser]", get_user_model())
+            for account in user_model.objects.all().order_by("first_name", "last_name", "username"):
                 try:
-                    account_profile = account.profile
+                    account_profile = UserProfile.objects.get(user=account)
                     role_label = account_profile.role.name
                 except UserProfile.DoesNotExist:
                     role_label = "Super User" if account.is_superuser else "No role assigned"
@@ -110,7 +117,7 @@ class UserManagementView(APIView):
         else:
             all_profiles = list(UserProfile.objects.select_related("user", "role", "manager"))
             descendant_ids = set()
-            frontier = {profile.pk}
+            frontier = {profile.pk} if profile else set()
             while frontier:
                 next_frontier = {
                     item.pk for item in all_profiles
@@ -174,7 +181,7 @@ class UserManagementView(APIView):
         except ValidationError:
             return Response({"detail": "Enter a valid email address."}, status=400)
 
-        User = get_user_model()
+        User = cast("type[AbstractUser]", get_user_model())
         if User.objects.filter(username__iexact=email).exists() or User.objects.filter(email__iexact=email).exists():
             return Response({"detail": "An account with this email already exists."}, status=400)
 
@@ -187,7 +194,7 @@ class UserManagementView(APIView):
                 return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
         elif role_code in PLANT_SCOPED_ROLES:
             plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
-            if error:
+            if plant_ids is None:
                 return Response({"detail": error}, status=400)
             selected_plants = allowed_plant_queryset(request.user).filter(pk__in=plant_ids)
             if selected_plants.count() != len(plant_ids):
@@ -202,7 +209,7 @@ class UserManagementView(APIView):
                 }, status=400)
         else:
             line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
-            if error:
+            if line_ids is None:
                 return Response({"detail": error}, status=400)
             assignment_lines = allowed_line_queryset(request.user).filter(pk__in=line_ids)
             if assignment_lines.count() != len(line_ids):
@@ -321,7 +328,7 @@ class UserManagementView(APIView):
                     return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
             elif role_code in PLANT_SCOPED_ROLES:
                 plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
-                if error:
+                if plant_ids is None:
                     return Response({"detail": error}, status=400)
                 selected_plants = parent_plants.filter(pk__in=plant_ids)
                 if selected_plants.count() != len(plant_ids):
@@ -334,7 +341,7 @@ class UserManagementView(APIView):
                     return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
             else:
                 line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
-                if error:
+                if line_ids is None:
                     return Response({"detail": error}, status=400)
                 assignment_lines = parent_lines.filter(pk__in=line_ids)
                 if assignment_lines.count() != len(line_ids):

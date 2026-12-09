@@ -87,7 +87,7 @@ def _digest(*parts: Any, length: int = 8) -> str:
     return hashlib.sha1(raw).hexdigest()[:length]
 
 
-def build_station_table_name(plant_id: str, line_id: str, station_id: str, station_pk: int) -> str:
+def build_station_table_name(plant_id: str, line_id: str, station_id: str, station_pk: int | None) -> str:
     """Readable, deterministic table name with a collision-proof ``_s<pk>`` suffix."""
     if not isinstance(station_pk, int) or station_pk <= 0:
         raise StationTableError("A saved station primary key is required to name its table.")

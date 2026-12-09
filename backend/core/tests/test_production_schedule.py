@@ -98,7 +98,9 @@ class IdleClockTests(SimpleTestCase):
     def test_break_inside_an_overnight_shift(self):
         night = (shift("22:00", "06:00", breaks=[("23:30", "00:15"), ("02:00", "02:30")]),)
         self.assertEqual(active_seconds(night, IST, at(7, 22), at(8, 6)), 8 * 3600 - 75 * 60)
-        self.assertEqual(schedule_state(night, IST, at(8, 0, 5))[1].name, "Break 0")
+        _, current_break = schedule_state(night, IST, at(8, 0, 5))
+        assert current_break is not None
+        self.assertEqual(current_break.name, "Break 0")
 
     def test_overnight_shift_belongs_to_its_start_working_day(self):
         # Monday-Friday nights: Friday night runs into Saturday, Sunday night does not run.
@@ -122,9 +124,13 @@ class IdleClockTests(SimpleTestCase):
 
     def test_schedule_state_reports_shift_and_break(self):
         shifts = (shift("08:00", "17:00", breaks=[("13:00", "13:30")], name="Day"),)
-        self.assertEqual(schedule_state(shifts, IST, at(7, 12))[0].name, "Day")
-        self.assertIsNone(schedule_state(shifts, IST, at(7, 12))[1])
-        self.assertEqual(schedule_state(shifts, IST, at(7, 13, 10))[1].name, "Break 0")
+        current_shift, current_break = schedule_state(shifts, IST, at(7, 12))
+        assert current_shift is not None
+        self.assertEqual(current_shift.name, "Day")
+        self.assertIsNone(current_break)
+        _, current_break = schedule_state(shifts, IST, at(7, 13, 10))
+        assert current_break is not None
+        self.assertEqual(current_break.name, "Break 0")
         self.assertEqual(schedule_state(shifts, IST, at(7, 17)), (None, None))
 
     def test_unsorted_shifts_still_yield_the_right_due_time(self):

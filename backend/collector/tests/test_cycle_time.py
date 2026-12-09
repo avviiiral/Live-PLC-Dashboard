@@ -38,7 +38,9 @@ class DetectorCycleTimeTests(SimpleTestCase):
         for second in range(12, 24):  # still processing, polled every second
             self.detector.observe(3, float(second), T0 + timedelta(seconds=second - 10))
         result = self.detector.observe(1, 23.5, T0 + timedelta(seconds=12.5))
+        assert result is not None
         self.assertEqual(result.result, "PASS")
+        assert result.cycle_time_seconds is not None
         self.assertAlmostEqual(result.cycle_time_seconds, 12.5)
         self.assertEqual(result.cycle_started_at, T0 + timedelta(seconds=1))
 
@@ -46,7 +48,9 @@ class DetectorCycleTimeTests(SimpleTestCase):
         self.detector.observe(0, 1.0, T0)
         self.detector.observe(3, 2.0, T0)
         result = self.detector.observe(2, 6.0, T0 - timedelta(hours=1))  # wall clock moved backwards
+        assert result is not None
         self.assertEqual(result.result, "FAIL")
+        assert result.cycle_time_seconds is not None
         self.assertAlmostEqual(result.cycle_time_seconds, 4.0)
 
     def test_idle_reset_restarts_timing(self):
@@ -54,23 +58,29 @@ class DetectorCycleTimeTests(SimpleTestCase):
         self.detector.observe(3, 2.0)
         self.detector.observe(0, 3.0)
         self.detector.observe(3, 4.0)
-        self.assertAlmostEqual(self.detector.observe(1, 5.5).cycle_time_seconds, 1.5)
+        result = self.detector.observe(1, 5.5)
+        assert result is not None and result.cycle_time_seconds is not None
+        self.assertAlmostEqual(result.cycle_time_seconds, 1.5)
 
     def test_invalidated_cycle_still_reports_result_without_time(self):
         self.detector.observe(0, 1.0)
         self.detector.observe(3, 2.0)
         self.detector.invalidate_cycle_timing()
         result = self.detector.observe(1, 3.0)
+        assert result is not None
         self.assertEqual(result.result, "PASS")
         self.assertIsNone(result.cycle_time_seconds)
         self.detector.observe(0, 4.0)
         self.detector.observe(3, 5.0)
-        self.assertAlmostEqual(self.detector.observe(1, 6.0).cycle_time_seconds, 1.0)
+        result = self.detector.observe(1, 6.0)
+        assert result is not None and result.cycle_time_seconds is not None
+        self.assertAlmostEqual(result.cycle_time_seconds, 1.0)
 
     def test_large_poll_gap_discards_the_measurement(self):
         self.detector.observe(0, 1.0)
         self.detector.observe(3, 2.0)
         result = self.detector.observe(1, 9.0)  # 7 s without an observation, limit is 5 s
+        assert result is not None
         self.assertEqual(result.result, "PASS")
         self.assertIsNone(result.cycle_time_seconds)
 
@@ -78,6 +88,7 @@ class DetectorCycleTimeTests(SimpleTestCase):
         self.detector.observe(0)
         self.detector.observe(3)
         result = self.detector.observe(1)
+        assert result is not None
         self.assertEqual((result.result, result.raw_value), ("PASS", 1))
         self.assertIsNone(result.cycle_time_seconds)
         self.assertIsNone(result.cycle_started_at)
@@ -85,6 +96,7 @@ class DetectorCycleTimeTests(SimpleTestCase):
     def test_result_without_observed_processing_is_recorded_without_cycle_time(self):
         self.detector.observe(0, 1.0)
         result = self.detector.observe(1, 2.0)
+        assert result is not None
         self.assertEqual(result.result, "PASS")
         self.assertEqual(result.raw_value, 1)
         self.assertIsNone(result.cycle_started_at)
@@ -114,6 +126,7 @@ class RunnerCycleTimeTests(SimpleTestCase):
         self.plc.set_value("Result_MW3112", 1)
         [event] = self.runner.poll_once()
         self.assertEqual(event.result, "PASS")
+        assert event.cycle_time_seconds is not None
         self.assertAlmostEqual(event.cycle_time_seconds, 10.0)
         self.assertEqual(event.cycle_start_at, start_wall)
         self.assertEqual(event.occurred_at, self.clock.wall)
@@ -150,5 +163,6 @@ class RunnerCycleTimeTests(SimpleTestCase):
         self.plc.set_value("Result_MW3112", 1)
         other.set_value("Result_MW3112", 2)
         events = {event.plc_id: event for event in self.runner.poll_once()}
+        assert events["PLC-1"].cycle_time_seconds is not None and events["PLC-2"].cycle_time_seconds is not None
         self.assertAlmostEqual(events["PLC-1"].cycle_time_seconds, 5.0)
         self.assertAlmostEqual(events["PLC-2"].cycle_time_seconds, 3.0)

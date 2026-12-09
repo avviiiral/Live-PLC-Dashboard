@@ -1,12 +1,12 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils.dateparse import parse_datetime
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import PLCLiveSnapshot, Role, StationStatusNotification, UserProfile, WebPushSubscription
 from core.services.analytics import Scope
@@ -193,7 +193,7 @@ class StationPushDispatcherTests(TestCase):
     def setUp(self):
         self.station = make_station(plcs=("PLC_01", "PLC_02"))
         self.shift = configure(self.station)
-        self.user = get_user_model().objects.create_user("push-user", password="pw")
+        self.user = User.objects.create_user("push-user", password="pw")
         role, _ = Role.objects.get_or_create(code="HOD_MANAGER", defaults={"name": "HOD / Manager"})
         profile = UserProfile.objects.create(user=self.user, role=role)
         profile.assigned_lines.set([self.station.production_line])
@@ -219,7 +219,7 @@ class StationPushDispatcherTests(TestCase):
         make_event(self.station, NOW - timedelta(seconds=150))
         make_event(other_station, NOW - timedelta(seconds=150))
 
-        other_user = get_user_model().objects.create_user("other-line-reader", password="pw")
+        other_user = User.objects.create_user("other-line-reader", password="pw")
         role, _ = Role.objects.get_or_create(code="LINE_HEAD", defaults={"name": "Line Head"})
         other_profile = UserProfile.objects.create(user=other_user, role=role)
         other_profile.assigned_lines.set([other_station.production_line])
@@ -228,7 +228,7 @@ class StationPushDispatcherTests(TestCase):
             p256dh="p256dh", auth="auth",
         )
 
-        unassigned_user = get_user_model().objects.create_user("unassigned-reader", password="pw")
+        unassigned_user = User.objects.create_user("unassigned-reader", password="pw")
         WebPushSubscription.objects.create(
             user=unassigned_user, endpoint="https://push.example.test/unassigned",
             p256dh="p256dh", auth="auth",
@@ -373,10 +373,10 @@ class StationPushDispatcherTests(TestCase):
         self.assertEqual(send.call_args.args[1]["station_id"], self.station.pk)
 
 
-class StationMaintenanceApiTests(TestCase):
+class StationMaintenanceApiTests(APITestCase):
     def setUp(self):
         self.station = make_station()
-        self.user = get_user_model().objects.create_user("maintenance-user", password="pw")
+        self.user = User.objects.create_user("maintenance-user", password="pw")
         role, _ = Role.objects.get_or_create(code="MAINTENANCE", defaults={"name": "Maintenance"})
         profile = UserProfile.objects.create(user=self.user, role=role)
         profile.assigned_lines.set([self.station.production_line])

@@ -1,4 +1,5 @@
 ﻿import uuid
+from typing import cast
 from unittest.mock import Mock
 
 from django.test import SimpleTestCase
@@ -7,7 +8,7 @@ from collector.services.collector_service import (
     StationCollector,
     build_station_collectors,
 )
-from collector.services.station_runner import DetectedProductionEvent
+from collector.services.station_runner import DetectedProductionEvent, StationRunner
 
 
 class FakeRunner:
@@ -47,7 +48,7 @@ class StationCollectorTests(SimpleTestCase):
         self.runner = FakeRunner()
         self.save_event = Mock()
         self.collector = StationCollector(
-            self.runner,
+            cast(StationRunner, self.runner),  # duck-typed double: only what StationCollector uses
             save_event=self.save_event,
         )
 
@@ -185,7 +186,7 @@ class ConnectionCleanupTests(SimpleTestCase):
 
         runner = FakeRunner()
         runner.events = [make_event()]
-        collector = StationCollector(runner, save_event=Mock(side_effect=RuntimeError("db down")))
+        collector = StationCollector(cast(StationRunner, runner), save_event=Mock(side_effect=RuntimeError("db down")))
         broken = Mock(in_atomic_block=False, alias="default")
         broken.close_if_unusable_or_obsolete.side_effect = RuntimeError("socket closed")
         with patch.object(collector_service.connections, "all", return_value=[broken]):

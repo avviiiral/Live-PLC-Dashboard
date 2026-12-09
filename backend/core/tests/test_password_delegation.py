@@ -1,11 +1,10 @@
-from django.contrib.auth import get_user_model
-from django.test import TestCase
-from rest_framework.test import APIClient
+from django.contrib.auth.models import User
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import Plant, ProductionLine, Role, UserProfile
 
 
-class DelegatedPasswordResetTests(TestCase):
+class DelegatedPasswordResetTests(APITestCase):
     def setUp(self):
         self.client = APIClient()
         plant = Plant.objects.create(name="Password Plant")
@@ -17,7 +16,7 @@ class DelegatedPasswordResetTests(TestCase):
         }
 
         def account(username, role_code, manager=None, lines=()):
-            user = get_user_model().objects.create_user(
+            user = User.objects.create_user(
                 username=username, email=f"{username}@example.com", password="Initial#Password2026",
             )
             role, _ = Role.objects.get_or_create(code=role_code, defaults={"name": role_names[role_code]})
@@ -68,10 +67,10 @@ class DelegatedPasswordResetTests(TestCase):
         self.assertEqual(parent_response.status_code, 403)
 
     def test_superuser_can_reset_account_without_user_profile(self):
-        admin = get_user_model().objects.create_superuser(
+        admin = User.objects.create_superuser(
             username="password.admin", email="password.admin@example.com", password="Initial#Password2026",
         )
-        target = get_user_model().objects.create_user(
+        target = User.objects.create_user(
             username="profileless", email="profileless@example.com", password="Initial#Password2026",
         )
         self.client.force_authenticate(admin)

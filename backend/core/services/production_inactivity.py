@@ -187,13 +187,14 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             else:
                 current = checkpoint
         sent = current.notification_number if current else 0
-        if current and evaluation.monitoring_enabled:
-            due = evaluation.due_at(evaluation.config.threshold_seconds + sent * REPEAT_NOTIFICATION_SECONDS)
+        threshold = evaluation.config.threshold_seconds  # never None while monitoring is enabled
+        if current and evaluation.monitoring_enabled and threshold is not None:
+            due = evaluation.due_at(threshold + sent * REPEAT_NOTIFICATION_SECONDS)
             if due != current.next_due_at:
                 current.next_due_at = due
                 current.save(update_fields=["next_due_at", "updated_at"])
         if evaluation.status == "idle" and notifications_reached(
-            evaluation.active_idle_seconds, evaluation.config.threshold_seconds,
+            evaluation.active_idle_seconds, threshold,
         ) > sent:
             due_station_ids.append(station.pk)
     # Checkpoints of stations, lines or plants that are no longer active.
@@ -225,9 +226,10 @@ def _claim_notification(station_id, now):
             return None
         # Re-evaluate under the lock: a concurrent pass or a new result may have changed the episode.
         evaluation = evaluate_station(station, station.last_result_at, now)
-        if evaluation.status != "idle":
-            return None
         threshold = evaluation.config.threshold_seconds
+        # An idle status always has a configured threshold and a running idle clock.
+        if evaluation.status != "idle" or threshold is None or evaluation.active_idle_seconds is None:
+            return None
         checkpoint, _ = StationStatusNotification.objects.select_for_update().get_or_create(
             station_id=station_id, last_result_at=station.last_result_at,
         )

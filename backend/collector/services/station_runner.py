@@ -191,7 +191,8 @@ class StationRunner:
                     self.pending_detections.pop(plc_id, None)
 
                 state_tag = self.state_tags.get(plc_id)
-                if state_tag and self.clock() >= self.next_state_read_at[plc_id]:
+                # state_tags is filled only when machine_state_config is set (see __init__).
+                if state_tag and self.machine_state_config and self.clock() >= self.next_state_read_at[plc_id]:
                     self.next_state_read_at[plc_id] = self.clock() + self.polling_interval_ms / 1000
                     try:
                         raw_state = adapter.read_tag(state_tag) if hasattr(adapter, "read_tag") else adapter.read_all()[state_tag]

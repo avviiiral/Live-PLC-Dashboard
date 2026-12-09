@@ -1,12 +1,11 @@
-from django.contrib.auth import get_user_model
-from django.test import TestCase
-from rest_framework.test import APIClient
+from django.contrib.auth.models import User
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import PLCTag, Role, UserProfile
 from core.tests.factories import ist, make_event, make_station
 
 
-class FailureReasonAnalysisTests(TestCase):
+class FailureReasonAnalysisTests(APITestCase):
     def setUp(self):
         self.station = make_station(tags=(
             ("Result_MW3112", "MW3112", "result"),
@@ -22,7 +21,7 @@ class FailureReasonAnalysisTests(TestCase):
         PLCTag.objects.filter(
             plc__station=self.station, name="Diode_Test_MW5026"
         ).update(include_in_failure_analysis=False)
-        user = get_user_model().objects.create_user("failure-reader", password="pw")
+        user = User.objects.create_user("failure-reader", password="pw")
         role, _ = Role.objects.get_or_create(
             code="LINE_HEAD", defaults={"name": "Line Head"},
         )

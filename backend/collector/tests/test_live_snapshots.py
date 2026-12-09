@@ -41,6 +41,7 @@ class LiveSnapshotTests(TestCase):
         self.assertEqual(snapshot.connection_status, "CONNECTED")
         self.assertEqual(snapshot.tag_values["Coil_Short_MW3008"], 125)
         self.assertEqual(snapshot.tag_values["Result_MW3112"], 1)
+        assert first is not None and snapshot.last_success_at is not None
         self.assertGreaterEqual(snapshot.last_success_at, first)
 
     def test_each_plc_has_an_independent_snapshot(self):
@@ -56,6 +57,7 @@ class LiveSnapshotTests(TestCase):
         self.assertEqual(broken.connection_status, "ERROR")
         self.assertIn("PLC_02 unreachable", broken.last_error)
         self.assertEqual(broken.tag_values["Coil_Short_MW3008"], 22)  # last known reading is kept
+        assert broken.last_attempt_at is not None and broken.last_success_at is not None
         self.assertGreater(broken.last_attempt_at, broken.last_success_at)
 
     def test_status_transitions_update_the_plc_record(self):
@@ -95,7 +97,7 @@ class LiveSnapshotTests(TestCase):
         self.assertEqual(result["delivered"], 1)
         event = self.station.production_events.get()
         self.assertEqual((event.result, event.plc.plc_id), ("FAIL", "PLC_02"))
-        self.assertIsNotNone(event.cycle_time_seconds)
+        assert event.cycle_time_seconds is not None and event.cycle_start_at is not None
         self.assertGreaterEqual(event.cycle_time_seconds, 0)
         self.assertLess(event.occurred_at - event.cycle_start_at, timedelta(seconds=5))
         self.assertLessEqual(event.occurred_at, timezone.now())

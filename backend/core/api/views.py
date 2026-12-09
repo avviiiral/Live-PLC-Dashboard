@@ -383,7 +383,7 @@ class StationConfigurationDetailView(SuperuserAPIView):
 class PLCImportTemplateView(SuperuserAPIView):
     def get(self, request):
         workbook = Workbook()
-        sheet = workbook.active
+        sheet = workbook.worksheets[0]  # the default (active) sheet of a new workbook
         sheet.title = "PLC_Tags"
         sheet.append([
             "PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
@@ -475,7 +475,7 @@ class PLCImportBaseView(SuperuserAPIView):
 class PLCImportPreviewView(PLCImportBaseView):
     def post(self, request):
         station, plcs, error = self.validate_upload(request)
-        if error:
+        if station is None or plcs is None:
             return error
         return Response({
             "valid": True,
@@ -491,7 +491,7 @@ class PLCImportPreviewView(PLCImportBaseView):
 class PLCImportConfirmView(PLCImportBaseView):
     def post(self, request):
         station, plcs, error = self.validate_upload(request)
-        if error:
+        if station is None or plcs is None:
             return error
         incoming_ids = {plc["plc_id"] for plc in plcs}
         stats = {"plcs_created": 0, "plcs_updated": 0, "plcs_deactivated": 0,
@@ -568,7 +568,9 @@ class WebPushSubscriptionView(APIView):
         if not isinstance(subscription, dict):
             subscription = request.data
         endpoint = subscription.get("endpoint")
-        keys = subscription.get("keys") if isinstance(subscription.get("keys"), dict) else {}
+        keys = subscription.get("keys")
+        if not isinstance(keys, dict):
+            keys = {}
         p256dh, auth = keys.get("p256dh"), keys.get("auth")
         if not all(isinstance(value, str) and value for value in (endpoint, p256dh, auth)):
             return Response({"detail": "A valid Push API subscription is required."}, status=400)

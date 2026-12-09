@@ -1,6 +1,5 @@
-from django.contrib.auth import get_user_model
-from django.test import TestCase
-from rest_framework.test import APIClient
+from django.contrib.auth.models import User
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import (
     Plant, ProductionLine, Role, Station, UserProfile,
@@ -13,7 +12,7 @@ def api(path):
 
 
 def make_user_with_role(username, role_code, lines=(), manager=None):
-    user = get_user_model().objects.create_user(
+    user = User.objects.create_user(
         username=username, email=f"{username}@example.com", password="OldPassword#2026",
     )
     role_names = {
@@ -29,9 +28,9 @@ def make_user_with_role(username, role_code, lines=(), manager=None):
     return user, profile
 
 
-class PasswordChangeAPITests(TestCase):
+class PasswordChangeAPITests(APITestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_user(
+        self.user = User.objects.create_user(
             username="password.user", email="password.user@example.com", password="Initial#Password2026",
         )
         self.client = APIClient()
@@ -83,10 +82,10 @@ class PasswordChangeAPITests(TestCase):
         self.assertEqual(weak.status_code, 400)
 
 
-class UserHierarchyAndPermissionTests(TestCase):
+class UserHierarchyAndPermissionTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
-        cls.admin = get_user_model().objects.create_superuser(
+        cls.admin = User.objects.create_superuser(
             username="root", email="root@example.com", password="Root#Password2026",
         )
         cls.plant_one = Plant.objects.create(name="Plant One")
@@ -120,8 +119,8 @@ class UserHierarchyAndPermissionTests(TestCase):
             "plant_ids": [self.plant_one.pk],
         }, format="json")
         self.assertEqual(created_plant_head.status_code, 201, created_plant_head.data)
-        plant_head = get_user_model().objects.get(email="plant.head@example.com")
-        plant_head_profile = plant_head.profile
+        plant_head = User.objects.get(email="plant.head@example.com")
+        plant_head_profile = UserProfile.objects.get(user=plant_head)
         self.assertEqual(set(plant_head_profile.assigned_lines.values_list("pk", flat=True)),
                          {self.line_a.pk, self.line_b.pk})
 
@@ -153,7 +152,7 @@ class UserHierarchyAndPermissionTests(TestCase):
             "plant_ids": [self.plant_one.pk],
         }, format="json")
         self.assertEqual(production_head_response.status_code, 201, production_head_response.data)
-        production_head = get_user_model().objects.get(email="production.head@example.com")
+        production_head = User.objects.get(email="production.head@example.com")
 
         self.client.force_authenticate(production_head)
         production_head_list = self.client.get(api("users/"))
@@ -183,8 +182,8 @@ class UserHierarchyAndPermissionTests(TestCase):
             "whatsapp_number": "+910000000005", "role": "HOD_MANAGER",
         }, format="json")
         self.assertEqual(manager_response.status_code, 201, manager_response.data)
-        manager = get_user_model().objects.get(email="hod.manager@example.com")
-        self.assertEqual(set(manager.profile.assigned_lines.values_list("pk", flat=True)), {self.line_a.pk, self.line_b.pk})
+        manager = User.objects.get(email="hod.manager@example.com")
+        self.assertEqual(set(UserProfile.objects.get(user=manager).assigned_lines.values_list("pk", flat=True)), {self.line_a.pk, self.line_b.pk})
 
         self.client.force_authenticate(manager)
         self.assertEqual(
@@ -304,11 +303,11 @@ class UserHierarchyAndPermissionTests(TestCase):
         self.assertEqual(maintenance_schedule_write.status_code, 403)
 
     def test_only_superuser_can_change_roles_and_parent_deletion_cannot_orphan_children(self):
-        plant_head, _ = make_user_with_role(
+        plant_head, plant_head_profile = make_user_with_role(
             "root.planthead", "PLANT_HEAD", [self.line_a, self.line_b],
         )
         production_head, _ = make_user_with_role(
-            "root.productionhead", "PRODUCTION_HEAD", [self.line_a], manager=plant_head.profile,
+            "root.productionhead", "PRODUCTION_HEAD", [self.line_a], manager=plant_head_profile,
         )
         self.client.force_authenticate(plant_head)
         forbidden = self.client.patch(api(f"users/{production_head.pk}/"), {

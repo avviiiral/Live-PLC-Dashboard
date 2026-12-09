@@ -1,0 +1,9 @@
+# Development-only tools: static type checking with Pyright / Pylance.
+# Not needed at runtime. Install with: pip install -r backend/requirements-dev.txt
+# djangorestframework-stubs 3.18.x matches DRF 3.18 and requires django-stubs 6.1.x,
+# which lists Django 5.2 as supported. These pins do not change Django or DRF.
+-r requirements.txt
+django-stubs==6.1.3
+django-stubs-ext==6.1.3
+djangorestframework-stubs==3.18.2
+pyright==1.1.414
