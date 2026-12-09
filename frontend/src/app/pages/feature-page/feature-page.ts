@@ -427,7 +427,10 @@ export class FeaturePage {
       this.managedConfirmPassword = '';
       this.managedUserId = null;
     } catch (error: any) {
-      this.managedPasswordError = error?.error?.detail ?? 'Could not reset the selected user password.';
+      const detail = error?.error?.detail;
+      const validationErrors = Array.isArray(error?.error?.errors) ? error.error.errors.join(' ') : '';
+      this.managedPasswordError = [detail, validationErrors].filter(Boolean).join(' ')
+        || 'Could not reset the selected user password. Check the password requirements and try again.';
     } finally {
       this.managedPasswordSaving = false;
     }
