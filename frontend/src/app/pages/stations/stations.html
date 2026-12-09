@@ -65,7 +65,7 @@
           </div>
         </div>
         <h3>Shifts and breaks</h3>
-        <app-shift-editor [shifts]="lineShifts" [readonly]="!canEditSchedule()" (changed)="lineState.dirty.set(true)" />
+        <app-shift-editor [shifts]="lineShifts" [readOnly]="!canEditSchedule()" (changed)="lineState.dirty.set(true)" />
         <div class="inheriting">
           <strong>Stations inheriting these defaults</strong>
           @for (item of data.inheriting_stations; track item.id) {
@@ -140,7 +140,7 @@
             Custom for this station</label>
         </div>
         @if (scheduleMode === 'CUSTOM') {
-          <app-shift-editor [shifts]="stationShifts" [readonly]="!canEditSchedule()" (changed)="stationState.dirty.set(true)" />
+          <app-shift-editor [shifts]="stationShifts" [readOnly]="!canEditSchedule()" (changed)="stationState.dirty.set(true)" />
         } @else {
           <ul class="summary-list">
             @for (shift of data.line_defaults.shifts; track $index) {
