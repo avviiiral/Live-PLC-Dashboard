@@ -56,7 +56,7 @@ Keep `.env`, `backend/vapid_private.pem`, and private PLC configuration out of G
 
 ## Backend — Django
 
-Run the following commands from the `backend` directory:
+First run `cd backend` from the repository directory. Run the remaining commands in this section from `backend`:
 
 | Command | What it does |
 |---|---|
@@ -113,7 +113,7 @@ This diagnostic reads PLC memory only; it does not write to the PLC. Stop the no
 
 ## Frontend — Angular
 
-Run the following commands from the `frontend` directory:
+First run `cd frontend` from the repository directory. Run the remaining commands in this section from `frontend`:
 
 | Command | What it does |
 |---|---|
