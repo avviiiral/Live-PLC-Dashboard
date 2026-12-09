@@ -142,7 +142,13 @@ class UserManagementView(APIView):
             return Response({"detail": "An account with this email already exists."}, status=400)
 
         assignment_lines = ProductionLine.objects.none()
-        if role_code in PLANT_SCOPED_ROLES:
+        if role_code == "HOD_MANAGER":
+            # HOD / Manager inherits all active lines in the Production Head's
+            # assigned plant scope; no individual line assignment is required.
+            assignment_lines = allowed_line_queryset(request.user)
+            if not assignment_lines.exists():
+                return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
+        elif role_code in PLANT_SCOPED_ROLES:
             plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
             if error:
                 return Response({"detail": error}, status=400)
@@ -272,7 +278,11 @@ class UserManagementView(APIView):
             )
             target.role = role
 
-            if role_code in PLANT_SCOPED_ROLES:
+            if role_code == "HOD_MANAGER":
+                assignment_lines = parent_lines
+                if not assignment_lines.exists():
+                    return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
+            elif role_code in PLANT_SCOPED_ROLES:
                 plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
                 if error:
                     return Response({"detail": error}, status=400)
