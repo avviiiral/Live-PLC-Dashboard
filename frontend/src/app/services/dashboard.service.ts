@@ -259,6 +259,7 @@ export class DashboardService {
     stationId: number,
     underMaintenance: boolean,
     maintenanceStartedAt?: string,
+    durationMinutes?: number,
   ): Observable<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }> {
     return this.http.post<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }>(
       `${apiBase()}/dashboard/station-maintenance/`,
@@ -266,6 +267,7 @@ export class DashboardService {
         station_id: stationId,
         under_maintenance: underMaintenance,
         maintenance_started_at: maintenanceStartedAt,
+        duration_minutes: durationMinutes,
       },
       { withCredentials: true },
     );
