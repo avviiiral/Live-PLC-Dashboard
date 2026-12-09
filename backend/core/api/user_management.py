@@ -158,7 +158,7 @@ class UserManagementView(APIView):
         role_code = str(request.data.get("role") or (allowed_roles[0] if len(allowed_roles) == 1 else "")).strip()
         if role_code not in allowed_roles:
             return Response({
-                "detail": "You are not permitted to create this role. Users can only be created at the next level of the hierarchy."
+                "detail": "You are not permitted to create this role. Your role can create only the role types allowed by the access policy."
             }, status=403)
 
         name = str(request.data.get("name", "")).strip()
@@ -180,8 +180,8 @@ class UserManagementView(APIView):
 
         assignment_lines = ProductionLine.objects.none()
         if role_code == "HOD_MANAGER":
-            # HOD / Manager inherits all active lines in the Production Head's
-            # assigned plant scope; no individual line assignment is required.
+            # HOD / Manager inherits all active lines in the creator's assigned
+            # plant scope; no individual line assignment is required.
             assignment_lines = allowed_line_queryset(request.user)
             if not assignment_lines.exists():
                 return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
