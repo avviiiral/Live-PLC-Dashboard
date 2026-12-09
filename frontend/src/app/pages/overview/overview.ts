@@ -296,6 +296,10 @@ export class Overview {
     ).subscribe((hierarchy) => {
       this.hierarchy.set(hierarchy);
       const current = this.filters();
+      if (hierarchy.scope_level === 'plant' && current.plantId === null && hierarchy.plants.length > 0) {
+        this.applyFilters(withPlant(current, hierarchy.plants[0].id));
+        return;
+      }
       if (hierarchy.scope_level === 'line' && current.lineId === null) {
         const plant = hierarchy.plants.find((item) => item.id === current.plantId && item.lines.length > 0)
           ?? hierarchy.plants.find((item) => item.lines.length > 0);
@@ -412,9 +416,28 @@ export class Overview {
   /** Breadcrumb navigation back up the hierarchy. */
   goTo(level: 'all' | 'plant' | 'line'): void {
     const current = this.filters();
-    if (level === 'all') this.applyFilters(withPlant(current, null));
-    else if (level === 'plant') this.applyFilters(withPlant(current, current.plantId));
-    else this.applyFilters(withLine(current, current.lineId));
+    const scopeLevel = this.hierarchy()?.scope_level;
+    if (level === 'all') {
+      if (scopeLevel === 'plant' && this.plants().length) {
+        this.applyFilters(withPlant(current, this.plants()[0].id));
+      } else if (scopeLevel === 'line') {
+        const plant = findPlant(this.hierarchy(), current.plantId) ?? this.plants()[0];
+        const line = plant?.lines[0];
+        if (plant && line) this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+      } else {
+        this.applyFilters(withPlant(current, null));
+      }
+    } else if (level === 'plant') {
+      if (scopeLevel === 'line') {
+        const plant = findPlant(this.hierarchy(), current.plantId);
+        const line = plant?.lines[0];
+        if (plant && line) this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+      } else {
+        this.applyFilters(withPlant(current, current.plantId));
+      }
+    } else {
+      this.applyFilters(withLine(current, current.lineId));
+    }
   }
 
   /** Drill down from a station comparison row to that station. */
