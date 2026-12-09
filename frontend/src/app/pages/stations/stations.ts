@@ -107,6 +107,9 @@ export class StationsPage implements OnInit {
     this.stations.set([]);
     this.line.set(null);
     this.station.set(null);
+    this.maintenance.set(null);
+    this.maintenanceError.set('');
+    this.maintenanceMessage.set('');
     if (value) await this.loadHierarchy(() => this.api.lines(value), (lines) => this.lines.set(lines));
   }
 
@@ -131,6 +134,7 @@ export class StationsPage implements OnInit {
     this.maintenance.set(null);
     this.maintenanceError.set('');
     this.maintenanceMessage.set('');
+    this.maintenanceDuration = null;
     if (value) {
       await Promise.all([this.loadStation(value), this.loadStationMaintenance(value)]);
     }
