@@ -5,7 +5,7 @@ from core.api.dashboard import (
     DashboardMachineUtilizationView, DashboardStationLiveView, DashboardRecentEventsView,
     DashboardProductionInactivityView, StationMaintenanceView,
 )
-from core.api.password_management import ChangePasswordView
+from core.api.password_management import ChangePasswordView, ResetManagedUserPasswordView
 from core.api.views import (
     CsrfCookieView, CurrentUserView, SessionLoginView, SessionLogoutView,
     PlantListView, LineListView, StationListView, StationPLCListView,
@@ -18,6 +18,7 @@ from core.api.production_schedule import LineProductionScheduleView, StationProd
 urlpatterns = [
     path("users/", UserManagementView.as_view(), name="user-management"),
     path("users/<int:user_id>/", UserManagementView.as_view(), name="user-management-detail"),
+    path("users/<int:user_id>/password/", ResetManagedUserPasswordView.as_view(), name="user-password-reset"),
     path("auth/csrf/", CsrfCookieView.as_view(), name="api-csrf"),
     path("auth/me/", CurrentUserView.as_view(), name="api-current-user"),
     path("auth/login/", SessionLoginView.as_view(), name="api-login"),
