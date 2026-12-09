@@ -1,10 +1,13 @@
 """Small builders shared by the analytics and station-table tests."""
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
-from core.models import Plant, PLCDevice, PLCTag, ProductionEvent, ProductionLine, Station
+from core.models import (
+    Plant, PLCDevice, PLCTag, ProductionEvent, ProductionLine, ProductionShift, ShiftBreak, Station,
+)
+from core.services.production_schedule import days_to_mask
 
 IST = ZoneInfo("Asia/Kolkata")
 DETECTION = {
@@ -26,6 +29,7 @@ def make_station(plant_name="BGLIIN", line_name="20 Amp Manual", station_name="M
     station = Station.objects.create(
         production_line=line, name=station_name, event_detection_config=DETECTION,
         ideal_cycle_time_seconds=Decimal(str(ideal)) if ideal is not None else None,
+        cycle_time_mode="INHERIT" if ideal is None else "CUSTOM",
     )
     for index, code in enumerate(plcs, start=1):
         plc = PLCDevice.objects.create(
@@ -45,3 +49,25 @@ def make_event(station, occurred_at, result="PASS", plc_code=None, cycle_time=No
         occurred_at=occurred_at, cycle_time_seconds=cycle_time,
         tag_values=tag_values if tag_values is not None else {"Result_MW3112": 1 if result == "PASS" else 2},
     )
+
+
+def add_shift(owner, start, end, name="Shift", days=range(1, 8), breaks=(), enabled=True):
+    """Create a shift on a line or a station. ``breaks`` holds ``(start, end[, enabled])`` tuples."""
+    field = "station" if isinstance(owner, Station) else "production_line"
+    shift = ProductionShift.objects.create(
+        **{field: owner}, name=name, start_time=time.fromisoformat(start), end_time=time.fromisoformat(end),
+        working_days=days_to_mask(days), is_enabled=enabled,
+    )
+    for index, (b_start, b_end, *rest) in enumerate(breaks, start=1):
+        ShiftBreak.objects.create(
+            shift=shift, name=f"Break {index}", start_time=time.fromisoformat(b_start),
+            end_time=time.fromisoformat(b_end), is_enabled=rest[0] if rest else True,
+        )
+    return shift
+
+
+def set_line_cycle_time(station, seconds):
+    line = station.production_line
+    line.default_ideal_cycle_time_seconds = Decimal(str(seconds)) if seconds is not None else None
+    line.save(update_fields=["default_ideal_cycle_time_seconds"])
+    return line

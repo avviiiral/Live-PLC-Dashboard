@@ -1,3 +1,4 @@
+@if (auth.user()?.authenticated) {
 <div class="app-shell">
   <div class="sidebar-backdrop" [class.visible]="mobileNavOpen()" (click)="closeNavigation()"></div>
   <aside class="sidebar" [class.sidebar-open]="mobileNavOpen()">
@@ -43,6 +44,7 @@
       <div class="topbar-right">
         @if (auth.user()?.authenticated) {
           <div class="user-context"><small>SIGNED IN</small><strong>{{ auth.user()?.username }}</strong></div>
+          <a class="login-link" routerLink="/change-password">Change password</a>
           <button class="logout-button" (click)="logout()">Sign out</button>
         } @else {
           <a class="login-link" routerLink="/login">Sign in</a>
@@ -53,3 +55,7 @@
     <footer class="main-footer"><span>IIoT 4.0 Production Monitoring Platform</span><span>Development build · 2026</span></footer>
   </main>
 </div>
+
+} @else {
+  <router-outlet />
+}

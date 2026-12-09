@@ -1,15 +1,9 @@
-"""Role hierarchy and resource-scope helpers.
-
-Plant-scoped roles use the existing assigned_lines relation as a durable
-plant anchor: every line in an assigned plant is added at assignment time,
-and authorization expands that anchor to all current lines in the plant.
-Line-scoped roles are restricted to their explicitly assigned lines.
-"""
+"""Role hierarchy and resource-scope authorization helpers."""
 from core.models import Plant, ProductionLine, UserProfile
 from core.services import analytics
 
-PLANT_SCOPED_ROLES = {"PLANT_HEAD", "PRODUCTION_HEAD"}
-LINE_SCOPED_ROLES = {"HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"}
+PLANT_SCOPED_ROLES = {"PLANT_HEAD", "PRODUCTION_HEAD", "HOD_MANAGER"}
+LINE_SCOPED_ROLES = {"LINE_HEAD", "MAINTENANCE"}
 
 ROLE_LABELS = {
     "PLANT_HEAD": "Plant Head",
@@ -19,9 +13,13 @@ ROLE_LABELS = {
     "MAINTENANCE": "Maintenance",
 }
 
+# Creation permissions intentionally differ from the reporting structure:
+# Plant Heads may create any non-superuser role; Production Heads may create
+# every role except Plant Head and Super User. HOD / Manager retains its
+# operational scope and can create Line Head and Maintenance accounts only.
 CHILD_ROLES = {
-    "PLANT_HEAD": ("PRODUCTION_HEAD",),
-    "PRODUCTION_HEAD": ("HOD_MANAGER",),
+    "PLANT_HEAD": tuple(ROLE_LABELS),
+    "PRODUCTION_HEAD": tuple(code for code in ROLE_LABELS if code != "PLANT_HEAD"),
     "HOD_MANAGER": ("LINE_HEAD", "MAINTENANCE"),
     "LINE_HEAD": (),
     "MAINTENANCE": (),
@@ -46,10 +44,13 @@ def role_code_for(user):
 
 
 def assigned_plant_queryset(profile):
-    """Plants represented by a plant-scoped user's assigned-line anchors."""
+    """Return plants represented by the assigned-line anchors of a plant role."""
     if not profile:
         return Plant.objects.none()
-    return Plant.objects.filter(lines__in=profile.assigned_lines.all()).distinct()
+    return Plant.objects.filter(
+        lines__in=profile.assigned_lines.all(),
+        is_active=True,
+    ).distinct()
 
 
 def allowed_plant_queryset(user):
@@ -61,7 +62,9 @@ def allowed_plant_queryset(user):
         return active.none()
     if profile.role.code in PLANT_SCOPED_ROLES:
         return active.filter(pk__in=assigned_plant_queryset(profile).values("pk"))
-    return active.filter(lines__in=profile.assigned_lines.all()).distinct()
+    if profile.role.code in LINE_SCOPED_ROLES:
+        return active.filter(lines__in=profile.assigned_lines.all()).distinct()
+    return active.none()
 
 
 def allowed_line_queryset(user):
@@ -72,14 +75,17 @@ def allowed_line_queryset(user):
     if not profile:
         return active.none()
     if profile.role.code in PLANT_SCOPED_ROLES:
-        return active.filter(plant__in=assigned_plant_queryset(profile).filter(is_active=True))
-    return active.filter(pk__in=profile.assigned_lines.values("pk"))
+        return active.filter(plant__in=assigned_plant_queryset(profile))
+    if profile.role.code in LINE_SCOPED_ROLES:
+        return active.filter(pk__in=profile.assigned_lines.values("pk"))
+    return active.none()
 
 
 def can_access_line(user, line):
     if user.is_superuser:
         return True
-    return allowed_line_queryset(user).filter(pk=getattr(line, "pk", line)).exists()
+    line_id = getattr(line, "pk", line)
+    return allowed_line_queryset(user).filter(pk=line_id).exists()
 
 
 def can_access_station(user, station):
@@ -105,13 +111,13 @@ def can_edit_maintenance(user):
 
 def child_roles_for(user):
     if user.is_superuser:
-        return ("PLANT_HEAD",)
+        return tuple(ROLE_LABELS)
     profile = profile_for(user)
     return CHILD_ROLES.get(profile.role.code, ()) if profile else ()
 
 
 def resolve_dashboard_scope(user, params):
-    """Resolve a requested dashboard scope and reject any out-of-scope ID."""
+    """Resolve dashboard filters and reject scopes outside the user's access boundary."""
     scope = analytics.resolve_scope(params)
     if user.is_superuser:
         return scope
@@ -120,7 +126,7 @@ def resolve_dashboard_scope(user, params):
     from core.services.analytics import AnalyticsRequestError
 
     profile = profile_for(user)
-    if not profile:
+    if not profile or profile.role.code not in PLANT_SCOPED_ROLES | LINE_SCOPED_ROLES:
         raise PermissionDenied("Your account has no assigned access scope.")
 
     allowed_lines = allowed_line_queryset(user)
@@ -131,11 +137,17 @@ def resolve_dashboard_scope(user, params):
         raise PermissionDenied("You do not have access to this station.")
     if scope.line and not allowed_lines.filter(pk=scope.line.pk).exists():
         raise PermissionDenied("You do not have access to this production line.")
-    if scope.plant:
-        if profile.role.code not in PLANT_SCOPED_ROLES:
-            raise PermissionDenied("Your role is assigned to specific production lines, not an entire plant.")
-        if not assigned_plant_queryset(profile).filter(pk=scope.plant.pk, is_active=True).exists():
+
+    # resolve_scope also populates parent plant/line objects for a line or
+    # station selection. Enforce plant-wide permission only when the requested
+    # aggregation level is actually the plant level.
+    if scope.level == "plant":
+        if not allowed_lines.filter(plant=scope.plant).exists():
             raise PermissionDenied("You do not have access to this plant.")
+        if profile.role.code not in PLANT_SCOPED_ROLES:
+            raise AnalyticsRequestError(
+                "Select an assigned production line. Your role does not have plant-wide dashboard access."
+            )
 
     if scope.level == "all":
         if profile.role.code in PLANT_SCOPED_ROLES:

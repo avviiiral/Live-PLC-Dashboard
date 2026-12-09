@@ -18,7 +18,11 @@ from rest_framework.views import APIView
 
 from collector.services.runtime import collector_runtime
 from core.api.permissions import IsSuperuser
-from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
+from core.api.access import (
+    allowed_line_queryset, allowed_plant_queryset, can_edit_maintenance,
+    can_edit_schedule, child_roles_for, profile_for,
+)
+from core.models import ConfigurationMode, Plant, ProductionLine, Station, PLCDevice, PLCTag, StationDataTable
 from core.services.machine_state import MachineStateConfigError, parse_machine_state_config
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
 from core.services.station_tables import StationTableError, ensure_station_table
@@ -35,17 +39,37 @@ class CsrfCookieView(APIView):
         return Response({"detail": "CSRF cookie set."})
 
 
+def current_user_payload(user):
+    profile = profile_for(user)
+    return {
+        "authenticated": True,
+        "id": user.pk,
+        "is_superuser": user.is_superuser,
+        "username": user.get_username(),
+        "role": "SUPER_USER" if user.is_superuser else (profile.role.code if profile else None),
+        "role_label": "Super User" if user.is_superuser else (profile.role.name if profile else None),
+        "can_manage_users": bool(child_roles_for(user)),
+        "can_edit_schedule": can_edit_schedule(user),
+        "can_edit_maintenance": can_edit_maintenance(user),
+    }
+
+
 class CurrentUserView(APIView):
     authentication_classes = [SessionAuthentication]
     permission_classes = [AllowAny]
 
     def get(self, request):
         if not request.user.is_authenticated:
-            return Response({"authenticated": False, "is_superuser": False})
-        return Response({
-            "authenticated": True, "is_superuser": request.user.is_superuser,
-            "username": request.user.get_username(),
-        })
+            return Response({
+                "authenticated": False,
+                "is_superuser": False,
+                "role": None,
+                "role_label": None,
+                "can_manage_users": False,
+                "can_edit_schedule": False,
+                "can_edit_maintenance": False,
+            })
+        return Response(current_user_payload(request.user))
 
 
 @method_decorator(csrf_protect, name="dispatch")
@@ -63,10 +87,7 @@ class SessionLoginView(APIView):
         if not user.is_active:
             return Response({"detail": "This account is inactive."}, status=status.HTTP_403_FORBIDDEN)
         login(request, user)
-        return Response({
-            "authenticated": True, "is_superuser": user.is_superuser,
-            "username": user.get_username(),
-        })
+        return Response(current_user_payload(user))
 
 
 class SessionLogoutView(APIView):
@@ -105,24 +126,48 @@ def parse_ideal_cycle_time(value):
 
 def station_payload(station):
     ideal = station.ideal_cycle_time_seconds
+    effective = station.effective_ideal_cycle_time_seconds
     return {
         "id": station.pk, "station_id": station.station_id, "name": station.name,
         "polling_interval_ms": station.polling_interval_ms,
         "reconnect_interval_ms": station.reconnect_interval_ms,
         "ideal_cycle_time_seconds": float(ideal) if ideal is not None else None,
+        "cycle_time_mode": station.cycle_time_mode,
+        "effective_ideal_cycle_time_seconds": float(effective) if effective is not None else None,
+        "schedule_mode": station.schedule_mode,
         "machine_state_config": station.machine_state_config or None,
         "no_result_alert_threshold_seconds":station.no_result_alert_threshold_seconds,
     }
 
 
-class PlantListView(SuperuserAPIView):
+class ScopedHierarchyAPIView(APIView):
+    """Hierarchy reads are scoped; hierarchy mutations remain Super User only."""
+    permission_classes = [IsAuthenticated]
+
+    @staticmethod
+    def require_superuser(request):
+        if not request.user.is_superuser:
+            return Response({"detail": "Only a Super User can modify plant, line or station configuration."}, status=403)
+        return None
+
+    @staticmethod
+    def has_access_profile(user):
+        return user.is_superuser or profile_for(user) is not None
+
+
+class PlantListView(ScopedHierarchyAPIView):
     def get(self, request):
+        if not self.has_access_profile(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
         return Response([
             {"id": item.pk, "plant_id": item.plant_id, "name": item.name}
-            for item in Plant.objects.filter(is_active=True).order_by("name")
+            for item in allowed_plant_queryset(request.user).order_by("name")
         ])
 
     def post(self, request):
+        denied = self.require_superuser(request)
+        if denied:
+            return denied
         name = str(request.data.get("name", "")).strip()
         if not name:
             return Response({"detail": "name is required."}, status=400)
@@ -135,19 +180,26 @@ class PlantListView(SuperuserAPIView):
         return Response({"id": item.pk, "plant_id": item.plant_id, "name": item.name}, status=201)
 
 
-class LineListView(SuperuserAPIView):
+class LineListView(ScopedHierarchyAPIView):
     def get(self, request):
         plant_id = request.query_params.get("plant_id")
         if not plant_id:
             return Response({"detail": "plant_id is required."}, status=400)
+        if not self.has_access_profile(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
+        if not allowed_plant_queryset(request.user).filter(pk=plant_id).exists():
+            return Response({"detail": "You do not have access to this plant."}, status=403)
         return Response([
             {"id": item.pk, "line_id": item.line_id, "name": item.name}
-            for item in ProductionLine.objects.filter(
+            for item in allowed_line_queryset(request.user).filter(
                 plant_id=plant_id, plant__is_active=True, is_active=True
             ).order_by("name")
         ])
 
     def post(self, request):
+        denied = self.require_superuser(request)
+        if denied:
+            return denied
         plant_id = request.data.get("plant_id")
         name = str(request.data.get("name", "")).strip()
         if not plant_id or not name:
@@ -165,19 +217,26 @@ class LineListView(SuperuserAPIView):
         return Response({"id": item.pk, "line_id": item.line_id, "name": item.name}, status=201)
 
 
-class StationListView(SuperuserAPIView):
+class StationListView(ScopedHierarchyAPIView):
     def get(self, request):
         line_id = request.query_params.get("line_id")
         if not line_id:
             return Response({"detail": "line_id is required."}, status=400)
+        if not self.has_access_profile(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
+        if not allowed_line_queryset(request.user).filter(pk=line_id).exists():
+            return Response({"detail": "You do not have access to this production line."}, status=403)
         return Response([
             station_payload(item)
             for item in Station.objects.filter(
                 production_line_id=line_id, production_line__is_active=True, is_active=True
-            ).order_by("name")
+            ).select_related("production_line").order_by("name")
         ])
 
     def post(self, request):
+        denied = self.require_superuser(request)
+        if denied:
+            return denied
         line_id = request.data.get("line_id")
         name = str(request.data.get("name", "")).strip()
         if not line_id or not name:
@@ -195,6 +254,7 @@ class StationListView(SuperuserAPIView):
             with transaction.atomic():
                 item = Station.objects.create(
                     production_line=line, name=name, ideal_cycle_time_seconds=ideal,
+                    cycle_time_mode=ConfigurationMode.INHERIT if ideal is None else ConfigurationMode.CUSTOM,
                     event_detection_config={
                         "trigger_tag": "Result_MW3112", "active_values": [1, 2],
                         "rearm_value": 0, "processing_value": 3,
@@ -275,6 +335,8 @@ class StationConfigurationDetailView(SuperuserAPIView):
             if error:
                 return Response({"detail": error}, status=400)
             updates["ideal_cycle_time_seconds"] = ideal
+            # A station value is an override; clearing it returns the station to the line default.
+            updates["cycle_time_mode"] = ConfigurationMode.INHERIT if ideal is None else ConfigurationMode.CUSTOM
         if "machine_state_config" in request.data:
             try:
                 updates["machine_state_config"] = parse_machine_state_config(request.data["machine_state_config"]) or {}

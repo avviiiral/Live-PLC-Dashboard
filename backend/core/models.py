@@ -46,6 +46,11 @@ class ProductionLine(models.Model):
     plant = models.ForeignKey(Plant, on_delete=models.PROTECT, related_name="lines")
     line_id = models.CharField(max_length=64)
     name = models.CharField(max_length=150)
+    # Default ideal cycle time for stations that inherit it. NULL means not configured.
+    default_ideal_cycle_time_seconds = models.DecimalField(
+        max_digits=9, decimal_places=3, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -55,6 +60,11 @@ class ProductionLine(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["plant", "line_id"], name="unique_line_per_plant"),
             models.UniqueConstraint("plant", models.functions.Lower("name"), name="unique_line_name_ci_per_plant"),
+            models.CheckConstraint(
+                condition=Q(default_ideal_cycle_time_seconds__isnull=True)
+                | Q(default_ideal_cycle_time_seconds__gt=0),
+                name="line_default_ideal_cycle_time_positive",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -64,6 +74,11 @@ class ProductionLine(models.Model):
 
     def __str__(self):
         return f"{self.plant.name} / {self.name}"
+
+
+class ConfigurationMode(models.TextChoices):
+    INHERIT = "INHERIT", "Inherit from production line"
+    CUSTOM = "CUSTOM", "Custom station configuration"
 
 
 class Station(models.Model):
@@ -78,10 +93,18 @@ class Station(models.Model):
     # {"running_values": [...], "stopped_values": [...], "idle_alert_threshold_seconds": n|null}
     # for the PLCs' machine_state tags. Empty means machine state is not configured.
     machine_state_config = models.JSONField(default=dict, blank=True)
-    # Configured per station; never defaulted. NULL means "not configured yet".
+    # INHERIT uses the line default; CUSTOM uses ideal_cycle_time_seconds below.
+    cycle_time_mode = models.CharField(
+        max_length=10, choices=ConfigurationMode.choices, default=ConfigurationMode.INHERIT,
+    )
+    # Station override, set only in CUSTOM mode; never defaulted.
     ideal_cycle_time_seconds = models.DecimalField(
         max_digits=9, decimal_places=3, null=True, blank=True,
         validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    # INHERIT uses the line's shifts and breaks; CUSTOM uses this station's own.
+    schedule_mode = models.CharField(
+        max_length=10, choices=ConfigurationMode.choices, default=ConfigurationMode.INHERIT,
     )
     # Alert when no PASS or FAIL production result is recorded
     # within this station-specific time threshold.
@@ -91,6 +114,11 @@ class Station(models.Model):
         blank=True,
         validators=[MinValueValidator(1)],
     )
+    # Temporary planned maintenance window. Inactivity monitoring is paused
+    # for this station until maintenance_until; timestamps are retained so the
+    # idle clock can resume without counting the maintenance interval.
+    maintenance_started_at = models.DateTimeField(null=True, blank=True)
+    maintenance_until = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -104,6 +132,11 @@ class Station(models.Model):
                 condition=Q(ideal_cycle_time_seconds__isnull=True) | Q(ideal_cycle_time_seconds__gt=0),
                 name="station_ideal_cycle_time_positive",
             ),
+            models.CheckConstraint(
+                condition=Q(cycle_time_mode=ConfigurationMode.INHERIT, ideal_cycle_time_seconds__isnull=True)
+                | Q(cycle_time_mode=ConfigurationMode.CUSTOM, ideal_cycle_time_seconds__isnull=False),
+                name="station_cycle_time_override_matches_mode",
+            ),
         ]
 
     def save(self, *args, **kwargs):
@@ -111,8 +144,74 @@ class Station(models.Model):
             self.station_id = slug_id(self.name)
         return super().save(*args, **kwargs)
 
+    @property
+    def effective_ideal_cycle_time_seconds(self):
+        """Ideal cycle time the station uses: its override or the line default (may be None)."""
+        if self.cycle_time_mode == ConfigurationMode.CUSTOM:
+            return self.ideal_cycle_time_seconds
+        return self.production_line.default_ideal_cycle_time_seconds
+
     def __str__(self):
         return f"{self.production_line.name} / {self.name}"
+
+
+class ProductionShift(models.Model):
+    """One shift of a line default schedule or of a station custom schedule.
+
+    Exactly one owner is set. Times are plant-local wall-clock times; an end at
+    or before the start continues into the next day (end == start is 24 hours).
+    working_days is a bit mask of ISO weekdays (bit 0 = Monday) of the day the
+    shift starts.
+    """
+
+    production_line = models.ForeignKey(
+        ProductionLine, on_delete=models.CASCADE, null=True, blank=True, related_name="shifts",
+    )
+    station = models.ForeignKey(Station, on_delete=models.CASCADE, null=True, blank=True, related_name="shifts")
+    name = models.CharField(max_length=100)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    working_days = models.PositiveSmallIntegerField()
+    is_enabled = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["start_time", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(production_line__isnull=False, station__isnull=True)
+                | Q(production_line__isnull=True, station__isnull=False),
+                name="shift_has_exactly_one_owner",
+            ),
+            models.CheckConstraint(
+                condition=Q(working_days__gte=1, working_days__lte=127), name="shift_working_days_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.name} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
+
+
+class ShiftBreak(models.Model):
+    """A pause inside its parent shift; plant-local wall-clock times."""
+
+    shift = models.ForeignKey(ProductionShift, on_delete=models.CASCADE, related_name="breaks")
+    name = models.CharField(max_length=100)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    is_enabled = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["start_time", "id"]
+        constraints = [
+            models.CheckConstraint(condition=~Q(start_time=models.F("end_time")), name="break_not_empty"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} {self.start_time:%H:%M}-{self.end_time:%H:%M}"
 
 
 class PLCDevice(models.Model):
@@ -292,6 +391,37 @@ class MachineStateInterval(models.Model):
         return f"{self.plc} / {self.state} from {self.started_at}"
 
 
+class StationMaintenanceInterval(models.Model):
+    """One maintenance episode with its manually entered start time."""
+
+    station = models.ForeignKey(
+        Station, on_delete=models.CASCADE, related_name="maintenance_intervals",
+    )
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]
+        indexes = [
+            models.Index(fields=["station", "started_at"], name="maintenance_station_start_idx"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["station"], condition=Q(ended_at__isnull=True),
+                name="one_open_maintenance",
+            ),
+            models.CheckConstraint(
+                condition=Q(ended_at__isnull=True) | Q(ended_at__gt=models.F("started_at")),
+                name="maintenance_end_after_start",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.station} maintenance from {self.started_at}"
+
+
 class StationDataTable(models.Model):
     """Registry of the physical per-station production table.
 
@@ -367,6 +497,7 @@ class Role(models.Model):
     class Code(models.TextChoices):
         PLANT_HEAD = "PLANT_HEAD", "Plant Head"
         PRODUCTION_HEAD = "PRODUCTION_HEAD", "Production Head"
+        HOD_MANAGER = "HOD_MANAGER", "HOD / Manager"
         LINE_HEAD = "LINE_HEAD", "Line Head"
         MAINTENANCE = "MAINTENANCE", "Maintenance"
 
@@ -382,6 +513,8 @@ class UserProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="user_profiles")
     assigned_lines = models.ManyToManyField(ProductionLine, blank=True, related_name="assigned_user_profiles")
+    manager = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="managed_profiles")
+    whatsapp_number = models.CharField(max_length=20, blank=True)
 
     def __str__(self):
         return f"{self.user.username} / {self.role.name}"
@@ -407,11 +540,16 @@ class WebPushSubscription(models.Model):
 
 
 class StationStatusNotification(models.Model):
-    """Notification dispatch checkpoint for one station idle episode."""
+    """Notification dispatch checkpoint for one station idle episode.
+
+    notification_number is the last idle-ladder step sent (step 1 at the idle
+    threshold, then one per 120 eligible seconds); next_due_at is the
+    recalculated due time of the following step, NULL when none is scheduled.
+    """
     station = models.ForeignKey(Station, on_delete=models.CASCADE, related_name="status_notifications")
     last_result_at = models.DateTimeField()
     notification_number = models.PositiveIntegerField(default=0)
-    next_due_at = models.DateTimeField()
+    next_due_at = models.DateTimeField(null=True, blank=True)
     last_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

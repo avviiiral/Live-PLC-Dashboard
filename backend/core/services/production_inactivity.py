@@ -1,34 +1,116 @@
-"""Station production activity status derived from the latest PASS/FAIL event.
+"""Station production activity status and IDLE push notifications.
 
-This status is intentionally distinct from physical machine-state telemetry:
-a station is considered LIVE while any PLC assigned to it has produced a
-PASS/FAIL event within the last minute.
+Production activity comes only from PASS/FAIL results of any PLC assigned to
+the station; PLC connection health is reported separately. Both the dashboard
+status and the push dispatcher evaluate stations with
+``production_schedule.evaluate_station``, so a station is IDLE, and a push is
+due, only after ``2 x ideal cycle time + 30 s`` of scheduled operating time
+(shifts minus breaks and maintenance) without a result.
 """
 import json
 import logging
-from datetime import timedelta
+from collections import defaultdict
 
-from django.conf import settings
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import OuterRef, Prefetch, Subquery
 from django.utils import timezone
 
-from core.models import ProductionEvent, Station, PLCDevice, PLCLiveSnapshot
+from core.models import PLCDevice, ProductionEvent, Station, StationStatusNotification, UserProfile, WebPushSubscription
+from core.services.production_schedule import (
+    IDLE_GRACE_SECONDS, IDLE_MULTIPLIER, REPEAT_NOTIFICATION_SECONDS,
+    evaluate_station, notifications_reached, schedule_prefetch,
+)
 
-LIVE_THRESHOLD_SECONDS = settings.STATION_STATUS_LIVE_SECONDS
-FIRST_ALERT_SECONDS = settings.STATION_STATUS_FIRST_ALERT_SECONDS
-REPEAT_ALERT_SECONDS = settings.STATION_STATUS_REPEAT_ALERT_SECONDS
+logger = logging.getLogger(__name__)
+RESULTS = [ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL]
+# A dispatcher pass deletes the open episode of stations in these states.
+EPISODE_ENDING_STATUSES = {"maintenance", "no_data"}
+
+
+def monitored_stations():
+    """Return active stations with schedule, PLC snapshots and latest PASS/FAIL result preloaded."""
+    latest = ProductionEvent.objects.filter(station=OuterRef("pk"), result__in=RESULTS).order_by("-occurred_at", "-pk")
+    return (
+        Station.objects.filter(
+            is_active=True, production_line__is_active=True, production_line__plant__is_active=True,
+        )
+        .select_related("production_line__plant")
+        .prefetch_related(
+            *schedule_prefetch(),
+            Prefetch("plcs", queryset=PLCDevice.objects.filter(is_active=True).select_related("live_snapshot"),
+                     to_attr="active_plcs"),
+        )
+        .annotate(
+            last_result_at=Subquery(latest.values("occurred_at")[:1]),
+            last_result=Subquery(latest.values("result")[:1]),
+        )
+    )
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def _clock(value):
+    return f"{value:%H:%M}"
+
+
+def _episode_key(station, evaluation):
+    # Same ids as before for maintenance / no data; dashboard toasts deduplicate on them.
+    if evaluation.status in {"maintenance", "no_data", "not_configured"} or station.last_result_at is None:
+        return evaluation.status.replace("_", "-")
+    return station.last_result_at.isoformat()
+
+
+def _status_item(station, evaluation, now):
+    line, plant = station.production_line, station.production_line.plant
+    config = evaluation.config
+    shift, current_break = evaluation.current_shift, evaluation.current_break
+    active = round(evaluation.active_idle_seconds, 3) if evaluation.active_idle_seconds is not None else None
+    item = {
+        "id": f"station:{station.pk}:{_episode_key(station, evaluation)}",
+        "station": {"id": station.pk, "name": station.name, "code": station.station_id},
+        "line": {"id": line.pk, "name": line.name, "code": line.line_id},
+        "plant": {"id": plant.pk, "name": plant.name, "code": plant.plant_id},
+        "last_result": station.last_result,
+        "last_result_at": _iso(station.last_result_at),
+        # Kept for existing consumers: the schedule-aware idle clock, like active_idle_seconds.
+        "elapsed_seconds": active,
+        "active_idle_seconds": active,
+        "status": evaluation.status,
+        "connection_status": _connection_status(station, now),
+        "next_notification_at": _iso(evaluation.next_notification_at()),
+        "effective_cycle_time_seconds": (
+            float(config.cycle_time_seconds) if config.cycle_time_seconds is not None else None
+        ),
+        "idle_multiplier": IDLE_MULTIPLIER,
+        "idle_grace_seconds": IDLE_GRACE_SECONDS,
+        "idle_threshold_seconds": config.threshold_seconds,
+        "cycle_time_mode": station.cycle_time_mode,
+        "schedule_mode": station.schedule_mode,
+        "effective_schedule_source": config.schedule_source,
+        "current_shift": (
+            {"name": shift.name, "start_time": _clock(shift.start), "end_time": _clock(shift.end)} if shift else None
+        ),
+        "current_break": (
+            {"name": current_break.name, "start_time": _clock(current_break.start),
+             "end_time": _clock(current_break.end)} if current_break else None
+        ),
+        "monitoring_enabled": evaluation.monitoring_enabled,
+        "configuration_issues": config.issues,
+    }
+    if evaluation.status == "maintenance":
+        item["maintenance_started_at"] = (
+            station.maintenance_started_at.isoformat() if station.maintenance_started_at else None
+        )
+        item["maintenance_until"] = _iso(station.maintenance_until)
+    return item
 
 
 def production_inactivity_data(scope, now=None):
-    """Return station statuses in scope, aggregating production across all PLCs."""
+    """Return the status of every active station in ``scope``, aggregating all of its PLCs."""
     now = now or timezone.now()
-    stations = Station.objects.filter(
-        is_active=True,
-        production_line__is_active=True,
-        production_line__plant__is_active=True,
-    ).select_related("production_line", "production_line__plant")
-
+    stations = monitored_stations()
     if scope.station is not None:
         stations = stations.filter(pk=scope.station.pk)
     elif scope.line is not None:
@@ -36,213 +118,177 @@ def production_inactivity_data(scope, now=None):
     elif scope.plant is not None:
         stations = stations.filter(production_line__plant=scope.plant)
 
-    latest_by_station = {
-        row["station_id"]: row["last_result_at"]
-        for row in ProductionEvent.objects.filter(
-            station__in=stations,
-            result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
-        ).values("station_id").annotate(last_result_at=Max("occurred_at"))
-    }
-    latest_results = {}
-    for event in ProductionEvent.objects.filter(
-        station__in=stations,
-        result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
-    ).select_related("station").order_by("station_id", "-occurred_at", "-pk"):
-        latest_results.setdefault(event.station_id, event.result)
-
-    statuses = []
-    alerts = []
-    for station in stations:
-        line = station.production_line
-        plant = line.plant
-        last_result_at = latest_by_station.get(station.pk)
-        if last_result_at is None:
-            statuses.append({
-                "id": f"station:{station.pk}:no-data",
-                "station": {"id": station.pk, "name": station.name, "code": station.station_id},
-                "line": {"id": line.pk, "name": line.name, "code": line.line_id},
-                "plant": {"id": plant.pk, "name": plant.name, "code": plant.plant_id},
-                "last_result": None,
-                "last_result_at": None,
-                "elapsed_seconds": None,
-                "status": "no_data",
-                "connection_status": _connection_status(station, now),
-                "next_notification_at": None,
-            })
-            continue
-
-        elapsed = max(0.0, (now - last_result_at).total_seconds())
-        current_status = "live" if elapsed <= LIVE_THRESHOLD_SECONDS else "idle"
-        item = {
-            "id": f"station:{station.pk}:{last_result_at.isoformat()}",
-            "station": {"id": station.pk, "name": station.name, "code": station.station_id},
-            "line": {"id": line.pk, "name": line.name, "code": line.line_id},
-            "plant": {"id": plant.pk, "name": plant.name, "code": plant.plant_id},
-            "last_result": latest_results.get(station.pk),
-            "last_result_at": last_result_at.isoformat(),
-            "elapsed_seconds": round(elapsed, 3),
-            "status": current_status,
-            "connection_status": _connection_status(station, now),
-            "next_notification_at": (
-                last_result_at + timedelta(seconds=FIRST_ALERT_SECONDS)
-            ).isoformat() if elapsed < FIRST_ALERT_SECONDS else (
-                last_result_at + timedelta(
-                    seconds=FIRST_ALERT_SECONDS +
-                    (int((elapsed - FIRST_ALERT_SECONDS) // REPEAT_ALERT_SECONDS) + 1) * REPEAT_ALERT_SECONDS
-                )
-            ).isoformat() if current_status == "idle" else None,
-        }
-        statuses.append(item)
-        if current_status == "idle" and elapsed > FIRST_ALERT_SECONDS:
-            alerts.append(item)
-
+    statuses = [
+        _status_item(station, evaluate_station(station, station.last_result_at, now), now)
+        for station in stations
+    ]
     return {
         "statuses": statuses,
-        "alerts": alerts,
+        "alerts": [item for item in statuses if item["status"] == "idle"],
         "thresholds": {
-            "live_seconds": LIVE_THRESHOLD_SECONDS,
-            "first_notification_seconds": FIRST_ALERT_SECONDS,
-            "repeat_notification_seconds": REPEAT_ALERT_SECONDS,
+            "idle_multiplier": IDLE_MULTIPLIER,
+            "idle_grace_seconds": IDLE_GRACE_SECONDS,
+            "repeat_notification_seconds": REPEAT_NOTIFICATION_SECONDS,
         },
     }
 
 
 def _connection_status(station, now):
     """Summarize PLC health independently from production activity."""
-    plcs = list(PLCDevice.objects.filter(station=station, is_active=True))
+    plcs = station.active_plcs
     if not plcs:
         return "no_plcs"
-    snapshots = {
-        row.plc_id: row for row in PLCLiveSnapshot.objects.filter(plc__in=plcs)
-    }
     states = []
+    stale_after = max(15, 3 * station.polling_interval_ms / 1000)
     for plc in plcs:
-        snapshot = snapshots.get(plc.pk)
+        snapshot = getattr(plc, "live_snapshot", None)
         if snapshot is None:
             states.append("unknown")
         elif snapshot.connection_status != PLCDevice.ConnectionStatus.CONNECTED:
             states.append(snapshot.connection_status.lower())
-        elif snapshot.last_success_at is None or (
-            now - snapshot.last_success_at
-        ).total_seconds() > max(15, 3 * plc.station.polling_interval_ms / 1000):
+        elif snapshot.last_success_at is None or (now - snapshot.last_success_at).total_seconds() > stale_after:
             states.append("stale")
         else:
             states.append("connected")
-    if "connected" in states:
-        return "connected"
-    if "stale" in states:
-        return "stale"
-    if "error" in states:
-        return "error"
-    if "disconnected" in states:
-        return "disconnected"
+    for state in ("connected", "stale", "error", "disconnected"):
+        if state in states:
+            return state
     return "unknown"
 
 
 def production_inactivity_alerts(scope, now=None):
-    """Compatibility helper returning stations currently past the first alert threshold."""
+    """Compatibility helper returning the stations that are currently IDLE."""
     return production_inactivity_data(scope, now=now)["alerts"]
 
 
 def dispatch_due_station_status_notifications(now=None, limit=200):
-    """Send due IDLE push notifications once per station and repeat interval.
+    """Send due IDLE push notifications, at most once per idle-ladder step.
 
-    A checkpoint belongs to the exact latest PASS/FAIL timestamp. Any new
-    event invalidates the old episode before another push is sent.
+    A checkpoint belongs to one idle episode (station + latest PASS/FAIL time)
+    and stores how many ladder steps were sent: the first is due when the idle
+    clock reaches the threshold, then one every 120 more eligible seconds.
+    Each pass recomputes due times from the current configuration, so cycle
+    time, shift, break, inheritance and maintenance changes apply on the next
+    pass. A new result, active maintenance or a deactivated station ends the
+    episode. Pushes are sent only while the station is IDLE inside a shift.
     """
-    from core.models import StationStatusNotification, WebPushSubscription
     now = now or timezone.now()
-    first = timedelta(seconds=FIRST_ALERT_SECONDS)
-    repeat = timedelta(seconds=REPEAT_ALERT_SECONDS)
-    live = timedelta(seconds=LIVE_THRESHOLD_SECONDS)
+    checkpoints = defaultdict(list)
+    for checkpoint in StationStatusNotification.objects.all():
+        checkpoints[checkpoint.station_id].append(checkpoint)
 
-    latest_rows = ProductionEvent.objects.filter(
-        station__is_active=True,
-        station__production_line__is_active=True,
-        station__production_line__plant__is_active=True,
-        result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
-    ).values("station_id").annotate(last_result_at=Max("occurred_at"))
+    stale_ids, due_station_ids = [], []
+    for station in monitored_stations():
+        evaluation = evaluate_station(station, station.last_result_at, now)
+        current = None
+        for checkpoint in checkpoints.pop(station.pk, []):
+            if checkpoint.last_result_at != station.last_result_at or evaluation.status in EPISODE_ENDING_STATUSES:
+                stale_ids.append(checkpoint.pk)
+            else:
+                current = checkpoint
+        sent = current.notification_number if current else 0
+        if current and evaluation.monitoring_enabled:
+            due = evaluation.due_at(evaluation.config.threshold_seconds + sent * REPEAT_NOTIFICATION_SECONDS)
+            if due != current.next_due_at:
+                current.next_due_at = due
+                current.save(update_fields=["next_due_at", "updated_at"])
+        if evaluation.status == "idle" and notifications_reached(
+            evaluation.active_idle_seconds, evaluation.config.threshold_seconds,
+        ) > sent:
+            due_station_ids.append(station.pk)
+    # Checkpoints of stations, lines or plants that are no longer active.
+    stale_ids += [checkpoint.pk for remaining in checkpoints.values() for checkpoint in remaining]
+    if stale_ids:
+        StationStatusNotification.objects.filter(pk__in=stale_ids).delete()
 
-    # Create checkpoints before the first due time so the first alert is sent
-    # at last_result + 120 seconds, not 5 seconds late on the next loop.
-    for row in latest_rows:
-        if now - row["last_result_at"] > live:
-            StationStatusNotification.objects.get_or_create(
-                station_id=row["station_id"],
-                last_result_at=row["last_result_at"],
-                defaults={"next_due_at": row["last_result_at"] + first},
-            )
-
-    due_ids = list(StationStatusNotification.objects.filter(
-        next_due_at__lte=now,
-        station__is_active=True,
-        station__production_line__is_active=True,
-        station__production_line__plant__is_active=True,
-    ).order_by("next_due_at").values_list("pk", flat=True)[:limit])
-
-    deliveries = 0
-    for checkpoint_id in due_ids:
-        # Read the current episode and advance its due time atomically. Sending
-        # occurs after commit so network latency never holds a DB row lock.
-        with transaction.atomic():
-            checkpoint = (
-                StationStatusNotification.objects.select_for_update()
-                .select_related("station__production_line__plant")
-                .filter(pk=checkpoint_id).first()
-            )
-            if checkpoint is None or checkpoint.next_due_at > now:
-                continue
-            latest = ProductionEvent.objects.filter(
-                station_id=checkpoint.station_id,
-                result__in=[ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL],
-            ).aggregate(last_result_at=Max("occurred_at"))["last_result_at"]
-            if latest is None or latest != checkpoint.last_result_at or now - latest <= live:
-                checkpoint.delete()
-                continue
-            station = checkpoint.station
-            checkpoint.notification_number += 1
-            checkpoint.last_sent_at = now
-            checkpoint.next_due_at = latest + first + repeat * checkpoint.notification_number
-            checkpoint.save(update_fields=["notification_number", "last_sent_at", "next_due_at", "updated_at"])
-            subscriptions = list(WebPushSubscription.objects.filter(user__is_active=True).select_related("user"))
-            dispatch = {
-                "checkpoint_id": checkpoint.pk,
-                "station_id": station.pk,
-                "last_result_at": latest,
-                "notification_number": checkpoint.notification_number,
-                "title": f"Station IDLE: {station.name}",
-                "body": (
-                    f"{station.production_line.plant.name} / {station.production_line.name} · "
-                    f"No production result for {int((now - latest).total_seconds())} seconds."
-                ),
-            }
-
-        # Send to the subscription snapshot captured with the checkpoint.
-        payload = {
-            "title": dispatch["title"],
-            "body": dispatch["body"],
-            "url": "/overview",
-            "station_id": dispatch["station_id"],
-            "status": "idle",
-        }
+    deliveries = sent_episodes = 0
+    for station_id in due_station_ids[:limit]:
+        dispatch = _claim_notification(station_id, now)
+        if dispatch is None:
+            continue
+        sent_episodes += 1
+        # Re-read per episode and enforce the same plant/line boundary as the dashboard.
+        subscriptions = WebPushSubscription.objects.filter(
+            user__is_active=True,
+        ).select_related("user", "user__profile")
         for subscription in subscriptions:
-            try:
-                _send_web_push(subscription, payload)
-                subscription.last_success_at = now
-                subscription.last_error = ""
-                subscription.save(update_fields=["last_success_at", "last_error", "updated_at"])
-                deliveries += 1
-            except Exception as exc:
-                message = str(exc)[:2000]
-                subscription.last_error = message
-                subscription.save(update_fields=["last_error", "updated_at"])
-                if "410" in message or "404" in message:
-                    subscription.delete()
-                logging.getLogger(__name__).warning(
-                    "Web Push failed for subscription %s: %s", subscription.pk, message
-                )
+            if _subscription_can_access_station(subscription, dispatch):
+                deliveries += _deliver(subscription, dispatch, now)
+    return {"deliveries": deliveries, "due_episodes": sent_episodes}
 
-    return {"deliveries": deliveries, "due_episodes": len(due_ids)}
+
+def _claim_notification(station_id, now):
+    """Advance one station's checkpoint under a row lock; return the push payload or None."""
+    with transaction.atomic():
+        station = monitored_stations().filter(pk=station_id).first()
+        if station is None or station.last_result_at is None:
+            return None
+        # Re-evaluate under the lock: a concurrent pass or a new result may have changed the episode.
+        evaluation = evaluate_station(station, station.last_result_at, now)
+        if evaluation.status != "idle":
+            return None
+        threshold = evaluation.config.threshold_seconds
+        checkpoint, _ = StationStatusNotification.objects.select_for_update().get_or_create(
+            station_id=station_id, last_result_at=station.last_result_at,
+        )
+        reached = notifications_reached(evaluation.active_idle_seconds, threshold)
+        if reached <= checkpoint.notification_number:
+            return None
+        checkpoint.notification_number = reached
+        checkpoint.last_sent_at = now
+        checkpoint.next_due_at = evaluation.due_at(threshold + reached * REPEAT_NOTIFICATION_SECONDS)
+        checkpoint.save(update_fields=["notification_number", "last_sent_at", "next_due_at", "updated_at"])
+    line = station.production_line
+    return {
+        "title": f"Station IDLE: {station.name}",
+        "body": (
+            f"{line.plant.name} / {line.name} · No production result for "
+            f"{int(evaluation.active_idle_seconds)} s of scheduled production time "
+            f"(threshold {int(threshold)} s)."
+        ),
+        "url": "/overview",
+        "station_id": station.pk,
+        "line_id": line.pk,
+        "plant_id": line.plant_id,
+        "status": "idle",
+    }
+
+
+def _subscription_can_access_station(subscription, station_scope):
+    """Only send station details to users whose assigned plant/line contains it."""
+    user = subscription.user
+    if user.is_superuser:
+        return True
+    try:
+        profile = user.profile
+    except UserProfile.DoesNotExist:
+        return False
+
+    role_code = profile.role.code
+    if role_code in {"PLANT_HEAD", "PRODUCTION_HEAD", "HOD_MANAGER"}:
+        return profile.assigned_lines.filter(plant_id=station_scope["plant_id"]).exists()
+    if role_code in {"HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"}:
+        return profile.assigned_lines.filter(pk=station_scope["line_id"]).exists()
+    return False
+
+
+def _deliver(subscription, payload, now):
+    """Send one push; return 1 on success. Network I/O happens outside any DB transaction."""
+    try:
+        _send_web_push(subscription, payload)
+    except Exception as exc:
+        message = str(exc)[:2000]
+        subscription.last_error = message
+        subscription.save(update_fields=["last_error", "updated_at"])
+        if "410" in message or "404" in message:
+            subscription.delete()
+        logger.warning("Web Push failed for subscription %s: %s", subscription.pk, message)
+        return 0
+    subscription.last_success_at = now
+    subscription.last_error = ""
+    subscription.save(update_fields=["last_success_at", "last_error", "updated_at"])
+    return 1
+
 
 def _send_web_push(subscription, payload):
     from django.conf import settings

@@ -4,8 +4,14 @@ import { firstValueFrom } from 'rxjs';
 
 export interface CurrentUser {
   authenticated: boolean;
+  id?: number;
   is_superuser: boolean;
   username?: string;
+  role?: string | null;
+  role_label?: string | null;
+  can_manage_users?: boolean;
+  can_edit_schedule?: boolean;
+  can_edit_maintenance?: boolean;
 }
 
 const apiBase = () => `${window.location.protocol}//${window.location.hostname}:8000/api/v1`;

@@ -12,7 +12,7 @@ export interface StationNode {
 }
 export interface LineNode { id: number; code: string; name: string; stations: StationNode[]; }
 export interface PlantNode { id: number; code: string; name: string; lines: LineNode[]; }
-export interface Hierarchy { plants: PlantNode[]; timezone: string; today: string; }
+export interface Hierarchy { plants: PlantNode[]; timezone: string; today: string; scope_level?: 'all' | 'plant' | 'line'; }
 
 export interface Ref { id: number; code: string; name: string; }
 export interface ScopeInfo {
@@ -82,6 +82,10 @@ export interface Summary {
     configured: boolean | null;
     capacity: Capacity | null;
     stations_missing_ideal: number;
+    daily_production_ideal_time_seconds?: number | null;
+    daily_scheduled_time_seconds?: number | null;
+    maintenance_excluded_seconds?: number | null;
+    daily_ideal_time_date?: string | null;
   };
   connectivity: Connectivity;
   collector: CollectorInfo;
@@ -247,6 +251,28 @@ export function filterParams(filters: DashboardFilters): HttpParams {
 export class DashboardService {
   private readonly http = inject(HttpClient);
 
+  stationMaintenance(): Observable<StationMaintenanceList> {
+    return this.http.get<StationMaintenanceList>(`${apiBase()}/dashboard/station-maintenance/`, { withCredentials: true });
+  }
+
+  setStationMaintenance(
+    stationId: number,
+    underMaintenance: boolean,
+    maintenanceStartedAt?: string,
+    durationMinutes?: number,
+  ): Observable<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }> {
+    return this.http.post<{ id: number; maintenance_active: boolean; maintenance_started_at: string | null; maintenance_until: string | null }>(
+      `${apiBase()}/dashboard/station-maintenance/`,
+      {
+        station_id: stationId,
+        under_maintenance: underMaintenance,
+        maintenance_started_at: maintenanceStartedAt,
+        duration_minutes: durationMinutes,
+      },
+      { withCredentials: true },
+    );
+  }
+
   monthlyProduction(filters: DashboardFilters, month: string): Observable<MonthlyProduction> {
     const params = filterParams({ ...filters, date: null }).set('month', month);
     return this.http.get<MonthlyProduction>(`${apiBase()}/dashboard/monthly-production/`, { params, withCredentials: true });
@@ -305,6 +331,9 @@ export class DashboardService {
   }
 }
 
+export type StationActivity =
+  | 'live' | 'idle' | 'maintenance' | 'outside_shift' | 'on_break' | 'no_data' | 'not_configured';
+export interface ScheduleWindow { name: string; start_time: string; end_time: string; }
 export interface StationStatus {
   id: string;
   station: Ref;
@@ -312,16 +341,30 @@ export interface StationStatus {
   plant: Ref;
   last_result: 'PASS' | 'FAIL' | null;
   last_result_at: string | null;
+  /** Same value as active_idle_seconds: scheduled time without a PASS/FAIL result. */
   elapsed_seconds: number | null;
-  status: 'live' | 'idle' | 'no_data';
+  active_idle_seconds: number | null;
+  status: StationActivity;
+  maintenance_until?: string | null;
   connection_status: 'connected' | 'stale' | 'error' | 'disconnected' | 'unknown' | 'no_plcs';
   next_notification_at: string | null;
+  effective_cycle_time_seconds: number | null;
+  idle_multiplier: number;
+  idle_grace_seconds: number;
+  idle_threshold_seconds: number | null;
+  cycle_time_mode: 'INHERIT' | 'CUSTOM';
+  schedule_mode: 'INHERIT' | 'CUSTOM';
+  effective_schedule_source: 'line' | 'station';
+  current_shift: ScheduleWindow | null;
+  current_break: ScheduleWindow | null;
+  monitoring_enabled: boolean;
+  configuration_issues: string[];
 }
 export interface StationStatusResponse {
   scope: { level: 'all' | 'plant' | 'line' | 'station' };
   statuses: StationStatus[];
   alerts: StationStatus[];
-  thresholds: { live_seconds: number; first_notification_seconds: number; repeat_notification_seconds: number };
+  thresholds: { idle_multiplier: number; idle_grace_seconds: number; repeat_notification_seconds: number };
   generated_at: string;
 }
 export interface ProductionInactivityAlert {
@@ -355,4 +398,30 @@ export interface ProductionInactivityResponse {
   statuses: ProductionInactivityStatus[];
   alerts: ProductionInactivityAlert[];
   generated_at: string;
+}
+
+
+export interface StationMaintenanceItem {
+  id: number;
+  code: string;
+  name: string;
+  line: string;
+  plant: string;
+  maintenance_active: boolean;
+  maintenance_started_at: string | null;
+  maintenance_until: string | null;
+  maintenance_duration_minutes: number | null;
+  maintenance_started_at_local?: string | null;
+}
+export interface StationMaintenanceList {
+  stations: StationMaintenanceItem[];
+  duration_options: number[];
+  maintenance_timezone: string;
+  maintenance_now_local: string;
+  generated_at: string;
+}
+export interface StationMaintenanceUpdate {
+  station_id: number;
+  under_maintenance: boolean;
+  duration_minutes?: number;
 }

@@ -25,7 +25,6 @@ import {
 } from './format';
 import { MachineAlerts } from './machine-alerts';
 import { ProductionInactivityStatusComponent } from './production-inactivity-status';
-import { NotificationService } from '../../services/notification.service';
 
 export const POLL_INTERVAL_MS = 4000;
 export const STALE_AFTER_MS = 3 * POLL_INTERVAL_MS;
@@ -46,7 +45,15 @@ const STATUS_TEXT: Record<PlcStatus, string> = {
 const CHILD_LABEL = { plant: 'Plant', line: 'Line', station: 'Station', plc: 'PLC' } as const;
 
 function isAuthError(error: unknown): boolean {
-  return error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
+  if (!(error instanceof HttpErrorResponse)) return false;
+  if (error.status === 401) return true;
+  // DRF SessionAuthentication can report unauthenticated requests as 403.
+  const detail = String(error.error?.detail ?? '').toLowerCase();
+  return error.status === 403 && (
+    detail.includes('authentication credentials were not provided') ||
+    detail.includes('not authenticated') ||
+    detail.includes('authentication credentials')
+  );
 }
 
 function pageVisible(): boolean {
@@ -67,7 +74,6 @@ function pageVisible(): boolean {
 export class Overview {
   private readonly api = inject(DashboardService);
   protected readonly auth = inject(AuthService);
-  protected readonly notifications = inject(NotificationService);
 
   readonly hierarchy = signal<Hierarchy | null>(null);
   readonly filters = signal<DashboardFilters>(ALL_FILTERS);
@@ -192,16 +198,80 @@ export class Overview {
     if (!summary) return [];
     if (summary.scope.level === 'station') {
       return summary.breakdown.items.map((item) => ({
-        id: item.id, name: item.name, context: item.code, total: item.total,
+        id: item.id, name: item.name, context: item.code, total: item.pass, fail: item.fail,
         pass_rate: item.pass_rate, avg_cycle_time_seconds: item.avg_cycle_time_seconds, selectable: false,
       }));
     }
     const showContext = summary.scope.level !== 'line';
     return summary.stations.map((station) => ({
-      id: station.id, name: station.name, total: station.total, pass_rate: station.pass_rate, selectable: true,
+      id: station.id, name: station.name, total: station.pass, fail: station.fail, pass_rate: station.pass_rate, selectable: true,
       avg_cycle_time_seconds: station.avg_cycle_time_seconds,
       ideal_cycle_time_seconds: station.ideal_cycle_time_seconds,
       context: showContext ? `${station.plant.name} / ${station.line.name}` : undefined,
+    }));
+  });
+
+  /** Aggregate station metrics by plant for the all-plants comparison. */
+  readonly plantComparisonRows = computed<ComparisonRow[]>(() => {
+    const summary = this.summary();
+    if (!summary || summary.scope.level !== 'all') return [];
+    const grouped = new Map<number, {
+      id: number; name: string; total: number; fail: number; cycleSamples: number;
+      weightedCycleTotal: number;
+    }>();
+    for (const station of summary.stations) {
+      const plant = grouped.get(station.plant.id) ?? {
+        id: station.plant.id, name: station.plant.name, total: 0, fail: 0,
+        cycleSamples: 0, weightedCycleTotal: 0,
+      };
+      plant.total += station.pass;
+      plant.fail += station.fail;
+      plant.cycleSamples += station.cycle_time_samples;
+      if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
+        plant.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
+      }
+      grouped.set(station.plant.id, plant);
+    }
+    return [...grouped.values()].map((plant) => ({
+      id: plant.id,
+      name: plant.name,
+      total: plant.total,
+      fail: plant.fail,
+      pass_rate: (plant.total + plant.fail) > 0 ? (plant.total / (plant.total + plant.fail)) * 100 : null,
+      avg_cycle_time_seconds: plant.cycleSamples > 0 ? plant.weightedCycleTotal / plant.cycleSamples : null,
+      selectable: true,
+    }));
+  });
+
+  /** Aggregate station metrics by production line for the plant-level comparison. */
+  readonly lineComparisonRows = computed<ComparisonRow[]>(() => {
+    const summary = this.summary();
+    if (!summary || summary.scope.level !== 'plant') return [];
+    const grouped = new Map<number, {
+      id: number; name: string; total: number; fail: number; cycleSamples: number;
+      weightedCycleTotal: number;
+    }>();
+    for (const station of summary.stations) {
+      const line = grouped.get(station.line.id) ?? {
+        id: station.line.id, name: station.line.name, total: 0, fail: 0,
+        cycleSamples: 0, weightedCycleTotal: 0,
+      };
+      line.total += station.pass;
+      line.fail += station.fail;
+      line.cycleSamples += station.cycle_time_samples;
+      if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
+        line.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
+      }
+      grouped.set(station.line.id, line);
+    }
+    return [...grouped.values()].map((line) => ({
+      id: line.id,
+      name: line.name,
+      total: line.total,
+      fail: line.fail,
+      pass_rate: (line.total + line.fail) > 0 ? (line.total / (line.total + line.fail)) * 100 : null,
+      avg_cycle_time_seconds: line.cycleSamples > 0 ? line.weightedCycleTotal / line.cycleSamples : null,
+      selectable: true,
     }));
   });
 
@@ -213,8 +283,6 @@ export class Overview {
   });
 
   constructor() {
-    this.notifications.refreshState().catch(() => undefined);
-
     this.filters$.pipe(
       distinctUntilChanged(sameFilters),
       switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
@@ -235,6 +303,24 @@ export class Overview {
       takeUntilDestroyed(),
     ).subscribe((hierarchy) => {
       this.hierarchy.set(hierarchy);
+      const current = this.filters();
+      if (hierarchy.scope_level === 'plant' && current.plantId === null && hierarchy.plants.length > 0) {
+        this.applyFilters(withPlant(current, hierarchy.plants[0].id));
+        return;
+      }
+      if (hierarchy.scope_level === 'line' && current.lineId === null) {
+        const plant = hierarchy.plants.find((item) => item.id === current.plantId && item.lines.length > 0)
+          ?? hierarchy.plants.find((item) => item.lines.length > 0);
+        const line = plant?.lines[0];
+        if (plant && line) {
+          this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+          return;
+        }
+      }
+      if (hierarchy.plants.length === 1 && current.plantId === null) {
+        this.applyFilters(withPlant(current, hierarchy.plants[0].id));
+        return;
+      }
       const sanitized = sanitizeFilters(hierarchy, this.filters());
       if (!sameFilters(sanitized, this.filters())) this.applyFilters(sanitized);
     });
@@ -309,7 +395,16 @@ export class Overview {
     return value && Number.isInteger(id) && id > 0 ? id : null;
   }
 
-  selectPlant(value: string): void { this.applyFilters(withPlant(this.filters(), this.idOrNull(value))); }
+  selectPlant(value: string): void {
+    const plantId = this.idOrNull(value);
+    const next = withPlant(this.filters(), plantId);
+    if (this.hierarchy()?.scope_level === 'line' && plantId !== null) {
+      const firstLine = findPlant(this.hierarchy(), plantId)?.lines[0];
+      this.applyFilters(firstLine ? { ...next, lineId: firstLine.id, stationId: null } : next);
+      return;
+    }
+    this.applyFilters(next);
+  }
   selectLine(value: string): void { this.applyFilters(withLine(this.filters(), this.idOrNull(value))); }
   selectStation(value: string): void { this.applyFilters(withStation(this.filters(), this.idOrNull(value))); }
 
@@ -329,9 +424,28 @@ export class Overview {
   /** Breadcrumb navigation back up the hierarchy. */
   goTo(level: 'all' | 'plant' | 'line'): void {
     const current = this.filters();
-    if (level === 'all') this.applyFilters(withPlant(current, null));
-    else if (level === 'plant') this.applyFilters(withPlant(current, current.plantId));
-    else this.applyFilters(withLine(current, current.lineId));
+    const scopeLevel = this.hierarchy()?.scope_level;
+    if (level === 'all') {
+      if (scopeLevel === 'plant' && this.plants().length) {
+        this.applyFilters(withPlant(current, this.plants()[0].id));
+      } else if (scopeLevel === 'line') {
+        const plant = findPlant(this.hierarchy(), current.plantId) ?? this.plants()[0];
+        const line = plant?.lines[0];
+        if (plant && line) this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+      } else {
+        this.applyFilters(withPlant(current, null));
+      }
+    } else if (level === 'plant') {
+      if (scopeLevel === 'line') {
+        const plant = findPlant(this.hierarchy(), current.plantId);
+        const line = plant?.lines[0];
+        if (plant && line) this.applyFilters({ ...withPlant(current, plant.id), lineId: line.id, stationId: null });
+      } else {
+        this.applyFilters(withPlant(current, current.plantId));
+      }
+    } else {
+      this.applyFilters(withLine(current, current.lineId));
+    }
   }
 
   /** Drill down from a station comparison row to that station. */
@@ -341,6 +455,20 @@ export class Overview {
     this.applyFilters({
       plantId: station.plant.id, lineId: station.line.id, stationId: station.id, date: this.filters().date,
     });
+  }
+
+  /** Drill down from the all-plants comparison to the selected plant. */
+  openPlant(plantId: number): void {
+    if (!this.hierarchy()?.plants.some((item) => item.id === plantId)) return;
+    this.applyFilters({ ...withPlant(this.filters(), plantId), date: this.filters().date });
+  }
+
+  /** Drill down from a plant-level line comparison to the selected line. */
+  openLine(lineId: number): void {
+    const plantId = this.filters().plantId;
+    const line = this.selectedPlant()?.lines.find((item) => item.id === lineId);
+    if (!plantId || !line) return;
+    this.applyFilters({ plantId, lineId: line.id, stationId: null, date: this.filters().date });
   }
 
   toggleEvent(uuid: string): void {

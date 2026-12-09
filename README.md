@@ -349,7 +349,7 @@ Django-managed tables:
 | `StationDataTable` | Registry: station → physical table name (never changes once created). |
 | `StationDataColumn` | Registry: (PLC, tag, data type) → physical column, with `is_active`. |
 | `PLCLiveSnapshot` | One row per PLC with the latest values and connection state. |
-| `Role`, `UserProfile` | Roles and line assignments (application-level authorization still to be completed). |
+| `Role`, `UserProfile` | Role hierarchy, manager relationship, WhatsApp contact and assigned-line scope anchors used by server-side authorization. |
 
 Physical, service-managed tables: one `production_station_*` table per station (next section).
 
@@ -397,6 +397,14 @@ The measurement resolution is one polling interval. `cycle_time_seconds` is stor
 No PLC tag is used as a cycle-time source. The sample workbook contains a `Start_Time_MW438` tag, but its meaning and units are not documented, so it is stored like any other measurement and not interpreted.
 
 ### Ideal cycle time
+
+### Station production schedule and idle detection
+
+Open **Stations** (superuser) to configure, per production line, a default ideal cycle time and its shifts (name, start/end, working days, enabled) with breaks inside each shift. A station either inherits the line values or overrides them: the cycle time and the shift/break schedule are overridden independently (`cycle_time_mode` and `schedule_mode`, `INHERIT` or `CUSTOM`). Inherited values are read from the line at evaluation time, so a line change reaches every inheriting station at once; **Restore line defaults** removes a station's overrides. Times are plant-local in `PRODUCTION_REPORTING_TIMEZONE`; an end at or before the start continues into the next day and belongs to the start day's working day.
+
+A station is IDLE once it has had no PASS/FAIL result from any of its PLCs for `2 × ideal cycle time + 30 s` of eligible time: inside an enabled shift, outside its enabled breaks and outside maintenance. Outside a shift or during a break the clock pauses and the station shows OUTSIDE SHIFT or ON BREAK; without an effective cycle time or an enabled shift it shows SCHEDULE NOT CONFIGURED and sends no notifications. The first push is sent at the threshold and then every 120 further eligible seconds; a new result ends the episode. The dashboard status and `send_station_status_push` use the same calculation (`core/services/production_schedule.py`).
+
+API (superuser, CSRF token required for session requests): `GET`/`PUT /api/v1/config/lines/<id>/production-schedule/` and `GET`/`PUT /api/v1/config/stations/<id>/production-schedule/` (the station response includes the `effective` configuration and its sources). Existing stations keep their own ideal cycle time as a CUSTOM override after migrating; no cycle time is invented, and no station is monitored until its line or the station has shifts.
 
 `Station.ideal_cycle_time_seconds` is the expected time for one unit on one PLC of the station, from processing start to result. It is empty until a superuser sets it on the **PLC Configuration** page (select a station, then *Production analytics*) or through `PATCH /api/v1/config/stations/<id>/` with `{"ideal_cycle_time_seconds": 12.5}` (`null` clears it). It is never defaulted. When it is set, the station dashboard shows the ideal next to the measured average and a theoretical capacity of 3600 / ideal units per hour per PLC (× active PLCs for the station, assuming its PLCs run cycles in parallel). Without it the dashboard says that the ideal is not configured. The dashboard does not compute OEE or efficiency, because availability and planned production time are not recorded.
 
@@ -499,7 +507,7 @@ The dispatcher checks every 5 seconds by default. It persists each station idle 
 
 4. Run Angular at `http://localhost:4200` (or serve it over HTTPS outside local development), sign in, and select **Enable push notifications** on the Overview page. Allow browser notifications when prompted. Push requires a secure context: HTTPS in deployment or localhost for local development. The browser must support Service Workers and the Push API.
 
-5. The public-key and subscription API endpoints require an authenticated session. Subscriptions are stored per authenticated user; currently, every active subscription receives station idle notifications. Users can disable notifications from the same Overview control.
+5. The public-key and subscription API endpoints require an authenticated session. Subscriptions are stored per authenticated user; each subscription receives station IDLE notifications only for plants or production lines assigned to that user's role. Users can disable notifications from the same Overview control.
 
 6. If subscription fails, confirm the root `.env` has non-empty VAPID values and that the private PEM path exists; restart Django after changing `.env`; allow notifications for the exact frontend origin; and confirm `/sw.js` is served successfully. In DevTools → Network, inspect `GET /api/v1/notifications/push/public-key/` and `POST /api/v1/notifications/push/subscription/`. The public-key endpoint returns 503 when the VAPID public key is missing; both endpoints require login. A 403 on the POST can indicate a session/CSRF problem; a 400 means the subscription payload failed validation.
 
@@ -539,12 +547,48 @@ Earlier migrations also add production analytics fields and hour-bucket backfill
 
 ## Authentication and access
 
-- Angular uses Django session authentication.
-- CSRF protection is enabled for state-changing requests.
-- The API uses Django authentication and enforces superuser permissions for hierarchy and PLC configuration operations.
-- A Django superuser is required for the configuration console.
+- Angular uses Django session authentication. CSRF protection is enabled for state-changing requests.
+- Authorization is enforced by the Django API for every request; hiding a frontend control is not treated as a security boundary.
+- PLC hierarchy configuration, PLC/tag management, and workbook import remain restricted to Django Super Users.
+- An authenticated account without a `UserProfile` and an explicit access assignment is denied dashboard, user-management and station-maintenance access.
 
-The data model defines role codes for Plant Head, Production Head, Line Head, and Maintenance. Verify and complete the corresponding application-level authorization workflows before assigning real users operational access; the presence of role records alone should not be treated as proof that every business permission is fully implemented.
+### User hierarchy
+
+```text
+Super User
+  └── Plant Head
+        └── Production Head
+              └── HOD / Manager
+                    ├── Line Head
+                    └── Maintenance
+```
+
+| Role | Dashboard data scope | User administration | Operational permissions |
+|---|---|---|---|
+| **Super User** | All active plants, lines and stations | Creates Plant Heads; can manage all profiles and change role/scope assignments | Full system access; PLC configuration, schedule editing, maintenance updates; receives all station notifications |
+| **Plant Head** | Assigned plant(s), including their active lines and stations | Creates Production Heads only | Can edit production schedules and station maintenance in assigned plants |
+| **Production Head** | Assigned plant(s), including their active lines and stations | Creates HOD / Managers only | Can edit production schedules and station maintenance in assigned plants |
+| **HOD / Manager** | Explicitly assigned production lines and their stations | Creates Line Heads and Maintenance users only | Can edit schedules and station maintenance in assigned lines |
+| **Line Head** | Explicitly assigned production lines and their stations | Cannot create users | Dashboard and schedule read access; cannot edit schedules or maintenance |
+| **Maintenance** | Explicitly assigned production lines and their stations | Cannot create users | Dashboard and schedule read access; can start/end maintenance for stations in assigned lines |
+
+Plant Head and Production Head access is represented by assigning all active production lines in each selected plant. HOD / Manager automatically inherits the Production Head's complete plant scope and does not need an individual line assignment. The API expands the inherited plant anchor to active lines in that plant. Line Head and Maintenance users are restricted to the specific line IDs selected by their HOD / Manager.
+
+Managers can create only the next role in the hierarchy. A HOD / Manager can choose either Line Head or Maintenance. The superuser creates the initial Plant Head account and assigns one or more plants. Normal managers can edit details and activate/deactivate only their direct reports; role and scope changes are reserved for Super Users. A manager with subordinate accounts cannot have their role/scope changed or be deleted until those accounts have been reassigned or removed.
+
+### Password changes
+
+Every signed-in user can change their own password in **Settings** using their current password. The API endpoint is `POST /api/v1/auth/password/change/`; Django's configured password validators are applied and the current session remains active. Super Users can reset any account password, including accounts without a UserProfile. Every manager can reset passwords for any account below them in the reporting hierarchy (not peers or managers above them) from **Settings**. Delegated resets require a new password and confirmation and never reveal an existing password. The temporary initial password returned when a new user is created is displayed once in User Management; the user should replace it after signing in.
+
+### API scope enforcement
+
+Dashboard hierarchy, summary, hourly, monthly, live status, recent events, machine utilization, production inactivity, schedule and station-maintenance APIs apply the user's assigned scope. Requests for an unassigned plant, line or station are rejected. Plant-scoped roles can view plant-level aggregates; line-scoped roles must select an assigned line and cannot request a plant-wide aggregate.
+
+Schedule edits are permitted to Super User, Plant Head, Production Head and HOD / Manager. Maintenance status changes are permitted to Super User, Plant Head, Production Head, HOD / Manager and Maintenance. Line Head and Maintenance schedule access is read-only. PLC configuration remains Super User only.
+
+Station IDLE browser push notifications follow the same scope: Plant Head / Production Head receive notifications for assigned plants; HOD / Manager, Line Head and Maintenance receive notifications for assigned lines. Super Users receive all notifications. Users without a profile or with no matching scope receive none.
+
+**Upgrade note:** This feature reuses the existing `Role` and `UserProfile` models and does not add a database migration. After deploying it, sign in as a Django Super User and create the initial Plant Head account(s) through User Management. Existing non-superuser accounts that do not have a role profile and assigned scope must be assigned one before they can use the operational dashboard.
 
 ## Tests and build checks
 

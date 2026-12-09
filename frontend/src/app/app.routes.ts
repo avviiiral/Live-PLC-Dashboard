@@ -1,31 +1,47 @@
 import { Routes } from '@angular/router';
-import { Overview } from './pages/overview/overview';
-import { FeaturePage } from './pages/feature-page/feature-page';
-import { ConfigurationPage } from './pages/configuration/configuration';
-import { LoginPage } from './pages/login/login';
+import { authGuard } from './services/auth.guard';
 
 export const routes: Routes = [
   { path: '', redirectTo: 'overview', pathMatch: 'full' },
-  { path: 'overview', component: Overview },
+  {
+    path: 'login',
+    loadComponent: () => import('./pages/login/login').then((m) => m.LoginPage),
+  },
+  {
+    path: 'overview',
+    loadComponent: () => import('./pages/overview/overview').then((m) => m.Overview),
+    canActivate: [authGuard],
+  },
   {
     path: 'configuration',
-    component: ConfigurationPage,
-  },
-  { path: 'login', component: LoginPage },
-  {
-    path: 'stations', component: FeaturePage,
-    data: { title: 'Stations', description: 'Manage and monitor your production stations.' },
+    loadComponent: () => import('./pages/configuration/configuration').then((m) => m.ConfigurationPage),
+    canActivate: [authGuard],
   },
   {
-    path: 'events', component: FeaturePage,
+    path: 'stations',
+    loadComponent: () => import('./pages/stations/stations').then((m) => m.StationsPage),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'events',
+    loadComponent: () => import('./pages/feature-page/feature-page').then((m) => m.FeaturePage),
+    canActivate: [authGuard],
     data: { title: 'Production Events', description: 'Review production results and historical events.' },
   },
   {
-    path: 'users', component: FeaturePage,
-    data: { title: 'User Management', description: 'Manage users, roles and production-line permissions.' },
+    path: 'users',
+    loadComponent: () => import('./pages/user-management/user-management').then((m) => m.UserManagementPage),
+    canActivate: [authGuard],
   },
   {
-    path: 'settings', component: FeaturePage,
+    path: 'change-password',
+    loadComponent: () => import('./pages/change-password/change-password').then((m) => m.ChangePasswordPage),
+    canActivate: [authGuard],
+  },
+  {
+    path: 'settings',
+    loadComponent: () => import('./pages/feature-page/feature-page').then((m) => m.FeaturePage),
+    canActivate: [authGuard],
     data: { title: 'Settings', description: 'Manage platform configuration and system preferences.' },
   },
   { path: '**', redirectTo: 'overview' },

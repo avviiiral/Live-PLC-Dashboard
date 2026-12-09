@@ -101,6 +101,7 @@
     </div>
   }
 
+  @if (s.scope.level === 'station' || s.scope.level === 'all') {
   <div class="content" [class.switching]="switching()">
     @if (s.scope.level !== 'station') {
       <dl class="inventory" aria-label="Configured assets in view">
@@ -111,17 +112,6 @@
       </dl>
     }
 
-    <section class="push-controls" aria-label="Browser push notification settings">
-      <div><strong>Station push notifications</strong><small>Receive an alert when a station remains IDLE for more than 2 minutes, then every 2 minutes until it is LIVE.</small></div>
-      @if (notifications.enabled()) {
-        <button type="button" (click)="notifications.disable()" [disabled]="notifications.busy()">Disable push notifications</button>
-      } @else {
-        <button type="button" (click)="notifications.enable()" [disabled]="notifications.busy() || !notifications.supported">
-          {{ notifications.busy() ? 'Enabling…' : 'Enable push notifications' }}
-        </button>
-      }
-      @if (notifications.error()) { <p role="alert">{{ notifications.error() }}</p> }
-    </section>
     <app-production-inactivity-status [statuses]="stationStatus()?.statuses ?? []" [scopeLevel]="s.scope.level" />
 
     <section class="readout" aria-label="Production figures">
@@ -166,6 +156,22 @@
           <span class="sub">Target calculated from the PLC Configuration cycle time</span>
         </div>
       }
+      @if (s.scope.level === 'station') {
+        <div class="figure">
+          <span class="label">Daily Production Ideal Time</span>
+          <span class="value">{{ s.ideal.daily_production_ideal_time_seconds !== null && s.ideal.daily_production_ideal_time_seconds !== undefined ? duration(s.ideal.daily_production_ideal_time_seconds) : 'No shift configured' }}</span>
+          <span class="sub">
+            @if (s.ideal.daily_production_ideal_time_seconds === null || s.ideal.daily_production_ideal_time_seconds === undefined) {
+              Configure a production shift to calculate this value
+            } @else if ((s.ideal.maintenance_excluded_seconds ?? 0) > 0) {
+              {{ duration(s.ideal.maintenance_excluded_seconds ?? 0) }} excluded for maintenance
+            } @else {
+              Scheduled shift time less breaks and maintenance
+            }
+            · {{ day(s.period.date_from) }}
+          </span>
+        </div>
+      }
       <div class="figure">
         <span class="label">Top Not OK Reason</span>
         @if (topNotOkReason(); as reason) {
@@ -178,7 +184,7 @@
       </div>
     </section>
 
-    @if (machine(); as m) {
+    @if (s.scope.level !== 'station' && machine(); as m) {
       <section class="readout machine-readout" aria-label="Physical machine state figures">
         <div class="figure">
           <span class="label">Physical machine running time</span>
@@ -216,7 +222,7 @@
         <app-distribution-chart [production]="currentHourProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
       </section>
 
-      @if (machine(); as m) {
+      @if (s.scope.level !== 'station' && machine(); as m) {
         <section class="panel span-12">
           <header><h2>Physical machine state</h2><p>Requires a configured PLC machine-state signal · Running, idle and unknown machine time per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
           <app-machine-state-chart [hours]="m.hourly" [configured]="m.status === 'available'" [machines]="m.configuration.machines || 1" />
@@ -317,7 +323,7 @@
         </section>
       }
 
-      @if (s.scope.level === 'station' && live(); as liveData) {
+      @if (s.scope.level !== 'station' && live(); as liveData) {
         <section class="panel span-12">
           <header><h2>PLC devices</h2><p>Latest values read from each PLC; updated with every collector poll</p></header>
           @if (!liveData.plcs.length) {
@@ -363,6 +369,7 @@
         }
       </section>
 
+      @if (s.scope.level !== 'station') {
       <section class="panel span-12">
         <header><h2>Recent production</h2><p>Latest completed cycles in this view{{ isHistorical() ? ' on ' + day(s.period.date_from) : ' today' }}</p></header>
         @if (!events().length) {
@@ -372,8 +379,7 @@
             <table class="viz-table">
               <thead><tr>
                 <th scope="col">Time</th><th scope="col">Result</th><th scope="col" class="num">Cycle time</th><th scope="col">PLC</th>
-                @if (s.scope.level !== 'station') { <th scope="col">Station</th> }
-                @if (s.scope.level === 'station') { <th scope="col"><span class="sr-only">Tag values</span></th> }
+                <th scope="col">Station</th>
               </tr></thead>
               <tbody>
                 @for (event of events(); track event.event_uuid) {
@@ -382,11 +388,7 @@
                     <td><span class="result" [attr.data-result]="event.result">{{ event.result }}</span></td>
                     <td class="num">{{ seconds(event.cycle_time_seconds) }}</td>
                     <td>{{ event.plc.name }}</td>
-                    @if (s.scope.level !== 'station') { <td>{{ event.station.name }}</td> }
-                    @if (s.scope.level === 'station') {
-                      <td><button type="button" class="link" (click)="toggleEvent(event.event_uuid)" [attr.aria-expanded]="expandedEvent() === event.event_uuid">
-                        {{ expandedEvent() === event.event_uuid ? 'Hide values' : 'Show values' }}</button></td>
-                    }
+                    <td>{{ event.station.name }}</td>
                   </tr>
                   @if (expandedEvent() === event.event_uuid) {
                     <tr class="values-row"><td colspan="5">
@@ -401,6 +403,8 @@
           </div>
         }
       </section>
+      }
+      @if (s.scope.level !== 'station') {
       <section class="panel span-12">
         <header class="monthly-heading">
           <div><h2>Monthly production</h2><p>Daily production, PASS and FAIL totals for the selected scope</p></div>
@@ -413,8 +417,54 @@
           <div class="viz-empty compact"><strong>Monthly data is loading</strong><span>Daily totals will appear when the request completes.</span></div>
         }
       </section>
+      }
     </div>
   </div>
+  } @else if (s.scope.level === 'line') {
+    <div class="content" [class.switching]="switching()">
+      <section class="panel span-12">
+        <header>
+          <h2>Station comparison</h2>
+          <p>Compare production output, PASS rate and average cycle time across stations in {{ selectedLine()?.name }}. Select a station row to open its detailed dashboard.</p>
+        </header>
+        @if (!comparisonRows().length) {
+          <div class="viz-empty compact">
+            <strong>No stations available for comparison</strong>
+            <span>Stations configured under this production line will appear here.</span>
+          </div>
+        } @else {
+          <app-comparison-chart [rows]="comparisonRows()" itemLabel="Station"
+            [showIdeal]="true" (rowSelected)="openStation($event)" />
+          @if (s.ideal.stations_missing_ideal) {
+            <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no inputted cycle time configured.</p>
+          }
+        }
+      </section>
+    </div>
+  } @else if (s.scope.level === 'plant') {
+    <div class="content" [class.switching]="switching()">
+      <section class="panel span-12">
+        <header>
+          <h2>Production line comparison</h2>
+          <p>Compare total output, PASS rate and average cycle time across all production lines in {{ selectedPlant()?.name }}. Select a line to view its station comparison.</p>
+        </header>
+        @if (!lineComparisonRows().length) {
+          <div class="viz-empty compact">
+            <strong>No production lines available for comparison</strong>
+            <span>Configured lines and their production results will appear here.</span>
+          </div>
+        } @else {
+          <app-comparison-chart [rows]="lineComparisonRows()" itemLabel="Production line"
+            [showIdeal]="false" (rowSelected)="openLine($event)" />
+        }
+      </section>
+    </div>
+  } @else {
+    <section class="notice station-selection" aria-live="polite">
+      <strong>Select a station to view production analytics</strong>
+      <p>Choose a plant, then a production line, and finally a station. Plant selection shows a comparison of its production lines; selecting a line shows its station comparison. Detailed production figures, charts, machine status, PLC readings and production history appear after a station is selected.</p>
+    </section>
+  }
 } @else {
   <section class="loading" role="status">Loading production data…</section>
 }
