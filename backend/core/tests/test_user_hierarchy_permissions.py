@@ -128,15 +128,17 @@ class UserHierarchyAndPermissionTests(TestCase):
         self.client.force_authenticate(plant_head)
         plant_head_list = self.client.get(api("users/"))
         self.assertEqual(plant_head_list.status_code, 200)
-        self.assertEqual([item["code"] for item in plant_head_list.data["role_options"]], ["PRODUCTION_HEAD"])
+        self.assertEqual(
+            [item["code"] for item in plant_head_list.data["role_options"]],
+            [
+                "PLANT_HEAD",
+                "PRODUCTION_HEAD",
+                "HOD_MANAGER",
+                "LINE_HEAD",
+                "MAINTENANCE",
+            ],
+        )
         self.assertEqual([item["id"] for item in plant_head_list.data["plants"]], [self.plant_one.pk])
-
-        invalid_child = self.client.post(api("users/"), {
-            "name": "Wrong", "surname": "Level", "email": "wrong.level@example.com",
-            "whatsapp_number": "+910000000002", "role": "HOD_MANAGER",
-            "line_ids": [self.line_a.pk],
-        }, format="json")
-        self.assertEqual(invalid_child.status_code, 403)
 
         out_of_scope_plant = self.client.post(api("users/"), {
             "name": "Out", "surname": "Of Scope", "email": "out.scope@example.com",
@@ -154,10 +156,28 @@ class UserHierarchyAndPermissionTests(TestCase):
         production_head = get_user_model().objects.get(email="production.head@example.com")
 
         self.client.force_authenticate(production_head)
+        production_head_list = self.client.get(api("users/"))
+        self.assertEqual(production_head_list.status_code, 200)
+
         self.assertEqual(
-            [item["code"] for item in self.client.get(api("users/")).data["role_options"]],
-            ["HOD_MANAGER"],
+            [item["code"] for item in production_head_list.data["role_options"]],
+            [
+                "PRODUCTION_HEAD",
+                "HOD_MANAGER",
+                "LINE_HEAD",
+                "MAINTENANCE",
+            ],
         )
+
+        forbidden_plant_head = self.client.post(api("users/"), {
+            "name": "Forbidden",
+            "surname": "Plant Head",
+            "email": "forbidden.plant.head@example.com",
+            "whatsapp_number": "+910000000009",
+            "role": "PLANT_HEAD",
+            "plant_ids": [self.plant_one.pk],
+        }, format="json")
+        self.assertEqual(forbidden_plant_head.status_code, 403)
         manager_response = self.client.post(api("users/"), {
             "name": "Department", "surname": "Manager", "email": "hod.manager@example.com",
             "whatsapp_number": "+910000000005", "role": "HOD_MANAGER",
