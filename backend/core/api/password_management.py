@@ -82,6 +82,9 @@ class ResetManagedUserPasswordView(APIView):
             if not is_descendant:
                 return Response({"detail": "You can reset passwords only for users below your position in the hierarchy."}, status=403)
 
+        if target_user.check_password(new_password):
+            return Response({"detail": "Choose a password different from the account's current password."}, status=400)
+
         try:
             validate_password(new_password, user=target_user)
         except ValidationError as exc:
