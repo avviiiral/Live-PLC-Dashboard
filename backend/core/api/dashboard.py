@@ -10,7 +10,7 @@ from rest_framework.views import APIView
 
 from core.api.access import (
     allowed_line_queryset, allowed_plant_queryset, can_access_station,
-    can_edit_maintenance, resolve_dashboard_scope, role_code_for,
+    can_edit_maintenance, profile_for, resolve_dashboard_scope, role_code_for,
 )
 from core.services import analytics
 from core.services import machine_state
@@ -40,6 +40,8 @@ class DashboardHierarchyView(DashboardAPIView):
     def get(self, request):
         if request.user.is_superuser:
             return Response(analytics.hierarchy())
+        if not profile_for(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
 
         from core.models import Station
         stations = Station.objects.filter(
@@ -161,6 +163,9 @@ class StationMaintenanceView(DashboardAPIView):
     DURATION_OPTIONS = (15, 30, 45, 60)
 
     def get(self, request):
+        if not request.user.is_superuser and not profile_for(request.user):
+            return Response({"detail": "Your account has no assigned access scope."}, status=403)
+
         from core.models import Station, StationMaintenanceInterval
         from core.services.time_buckets import reporting_timezone
 
