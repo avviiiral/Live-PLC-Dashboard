@@ -137,7 +137,7 @@ def _current_shift_idle_metrics(station, evaluation, now):
     from datetime import timedelta
 
     from core.services.production_schedule import (
-        _occurrences, active_seconds, eligible_intervals, schedule_state,
+        _occurrences, active_seconds, schedule_state,
     )
 
     config = evaluation.config
