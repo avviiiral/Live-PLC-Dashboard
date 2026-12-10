@@ -18,7 +18,7 @@ from django.utils import timezone
 from core.models import PLCDevice, ProductionEvent, Station, StationStatusNotification, UserProfile, WebPushSubscription
 from core.services.production_schedule import (
     IDLE_GRACE_SECONDS, IDLE_MULTIPLIER, REPEAT_NOTIFICATION_SECONDS,
-    evaluate_station, notifications_reached, schedule_prefetch, schedule_state, active_seconds,
+    evaluate_station, notifications_reached, schedule_prefetch,
 )
 
 logger = logging.getLogger(__name__)
@@ -110,11 +110,11 @@ def _status_item(station, evaluation, now):
 
 
 def _current_shift_idle_metrics(station, evaluation, now):
-    """Return cumulative production-idle time in the shift currently in progress.
+    """Return cumulative production-idle time in the active shift.
 
-    A production gap contributes only after its eligible scheduled duration
-    reaches the existing idle threshold. The calculation is bounded to the
-    current shift and combines PASS/FAIL results from all station PLCs.
+    Each gap between PASS/FAIL results contributes only its eligible duration
+    beyond the configured idle threshold. Only completed production gaps and
+    the current open gap inside the current shift are counted.
     """
     from datetime import timedelta
 
@@ -134,31 +134,33 @@ def _current_shift_idle_metrics(station, evaluation, now):
         return empty
 
     local_day = now.astimezone(config.timezone).date()
-    occurrence = None
+    shift_start = shift_end = None
     for candidate_day in (local_day - timedelta(days=1), local_day):
         for candidate_shift, start, end, _ in _occurrences(config.shifts, config.timezone, candidate_day):
             if candidate_shift == shift and start <= now < end:
-                occurrence = (start, min(end, now))
+                shift_start, shift_end = start, min(end, now)
                 break
-        if occurrence is not None:
+        if shift_start is not None:
             break
-    if occurrence is None:
+    if shift_start is None:
         return empty
 
-    shift_start, shift_end = occurrence
-    events = list(
+    results = list(
         ProductionEvent.objects.filter(
-            station=station, result__in=RESULTS,
-            occurred_at__gte=shift_start, occurred_at__lt=shift_end,
+            station=station,
+            result__in=RESULTS,
+            occurred_at__gte=shift_start,
+            occurred_at__lt=shift_end,
         ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
     )
     exclusions = evaluation.exclusions
     scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
-    idle_total = 0.0
 
-    # Include a leading no-result gap only when the shift began without a result.
+    # A gap starts at the shift opening when there is no earlier result in
+    # this shift; subsequent gaps begin at the preceding PASS/FAIL result.
     cursor = shift_start
-    for gap_end in [*events, shift_end]:
+    idle_total = 0.0
+    for gap_end in [*results, shift_end]:
         if gap_end <= cursor:
             continue
         crossing = moment_after(config.shifts, config.timezone, cursor, threshold, gap_end, exclusions)
