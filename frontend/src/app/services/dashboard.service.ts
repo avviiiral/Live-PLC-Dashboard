@@ -344,6 +344,10 @@ export interface StationStatus {
   /** Same value as active_idle_seconds: scheduled time without a PASS/FAIL result. */
   elapsed_seconds: number | null;
   active_idle_seconds: number | null;
+  /** Cumulative time beyond the idle threshold, bounded to the current shift. */
+  current_shift_idle_seconds: number | null;
+  current_shift_scheduled_seconds: number | null;
+  current_shift_idle_percent: number | null;
   status: StationActivity;
   maintenance_until?: string | null;
   connection_status: 'connected' | 'stale' | 'error' | 'disconnected' | 'unknown' | 'no_plcs';
