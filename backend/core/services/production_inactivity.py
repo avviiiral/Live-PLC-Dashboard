@@ -109,11 +109,11 @@ def _status_item(station, evaluation, now):
 
 
 def _current_shift_idle_metrics(station, evaluation, now):
-    """Return cumulative production-idle time in the active shift.
+    """Return cumulative production downtime for the shift in progress.
 
-    Each gap between PASS/FAIL results contributes only its eligible duration
-    beyond the configured idle threshold. Only completed production gaps and
-    the current open gap inside the current shift are counted.
+    A gap contributes after the standard idle threshold (2 x ideal cycle
+    time + 30 seconds). The gap is bounded by PASS/FAIL results from any PLC,
+    the current shift, breaks and maintenance exclusions.
     """
     from datetime import timedelta
 
@@ -144,25 +144,21 @@ def _current_shift_idle_metrics(station, evaluation, now):
     if shift_start is None:
         return empty
 
-    results = list(
+    events = list(
         ProductionEvent.objects.filter(
-            station=station,
-            result__in=RESULTS,
-            occurred_at__gte=shift_start,
-            occurred_at__lt=shift_end,
+            station=station, result__in=RESULTS,
+            occurred_at__gte=shift_start, occurred_at__lt=shift_end,
         ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
     )
-    exclusions = evaluation.exclusions
-    scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
-
-    # A production result before this shift carries forward its idle episode;
-    # without one, the first shift interval is unknown rather than idle.
     previous_result = ProductionEvent.objects.filter(
         station=station, result__in=RESULTS, occurred_at__lt=shift_start,
     ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
-    cursor = previous_result if previous_result is not None else None
+
+    exclusions = evaluation.exclusions
+    scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
+    cursor = previous_result
     idle_total = 0.0
-    for gap_end in [*results, shift_end]:
+    for gap_end in [*events, shift_end]:
         if cursor is not None and gap_end > cursor:
             crossing = moment_after(config.shifts, config.timezone, cursor, threshold, gap_end, exclusions)
             if crossing is not None:
