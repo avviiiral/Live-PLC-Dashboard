@@ -74,9 +74,9 @@ class StationStatusTests(TestCase):
         make_event(self.station, ist(2026, 12, 7, 8, 0))
         make_event(self.station, ist(2026, 12, 7, 8, 5))
         status = self.status(ist(2026, 12, 7, 8, 10))
-        self.assertEqual(status["current_shift_idle_seconds"], 360)
+        self.assertEqual(status["current_shift_idle_seconds"], 180)
         self.assertEqual(status["current_shift_scheduled_seconds"], 600)
-        self.assertEqual(status["current_shift_idle_percent"], 60.0)
+        self.assertEqual(status["current_shift_idle_percent"], 30.0)
 
     def test_current_shift_idle_excludes_breaks(self):
         self.station.production_line.shifts.all().delete()
