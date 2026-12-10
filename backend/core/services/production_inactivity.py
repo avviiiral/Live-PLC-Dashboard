@@ -192,6 +192,8 @@ def _current_shift_idle_metrics(station, evaluation, now):
             config.shifts, config.timezone, cursor, shift_end, threshold, exclusions,
         )
 
+    # While the station is still inside its active shift, the latest event
+    # gap is live and is counted using the same threshold as completed gaps.
     idle_total = round(idle_total, 3)
     scheduled = round(scheduled, 3)
     return {
