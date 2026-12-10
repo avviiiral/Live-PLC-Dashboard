@@ -109,11 +109,11 @@ def _status_item(station, evaluation, now):
 
 
 def _current_shift_idle_metrics(station, evaluation, now):
-    """Return cumulative production downtime for the current shift.
+    """Return cumulative production downtime for the shift currently in progress.
 
-    A production gap contributes only its eligible duration beyond the idle
-    threshold. PASS/FAIL results from any station PLC reset the gap. Shift,
-    break and maintenance exclusions are applied by the shared schedule logic.
+    A production gap contributes only its eligible duration beyond the
+    configured idle threshold. PASS/FAIL results from any station PLC reset
+    the gap. Shift, break and maintenance exclusions use shared schedule logic.
     """
     from datetime import timedelta
 
@@ -139,7 +139,7 @@ def _current_shift_idle_metrics(station, evaluation, now):
             if candidate_shift == shift and start <= now < end:
                 bounds = (start, min(end, now))
                 break
-        if bounds:
+        if bounds is not None:
             break
     if bounds is None:
         return empty
@@ -168,9 +168,9 @@ def _current_shift_idle_metrics(station, evaluation, now):
                 span = (interval_end - interval_start).total_seconds()
                 if span <= remaining_threshold:
                     remaining_threshold -= span
-                    continue
-                idle_total += span - remaining_threshold
-                remaining_threshold = 0.0
+                else:
+                    idle_total += span - remaining_threshold
+                    remaining_threshold = 0.0
         cursor = gap_end
 
     idle_total = round(idle_total, 3)
