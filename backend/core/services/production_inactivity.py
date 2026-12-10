@@ -113,77 +113,66 @@ def _current_shift_idle_metrics(station, evaluation, now):
     """Return cumulative production-idle time in the shift currently in progress.
 
     A production gap contributes only after its eligible scheduled duration
-    reaches the existing idle threshold. The calculation is shift-bounded,
-    aggregates PASS/FAIL events from every PLC at the station, and excludes
-    breaks and maintenance using the same schedule primitives as the idle clock.
+    reaches the existing idle threshold. The calculation is bounded to the
+    current shift and combines PASS/FAIL results from all station PLCs.
     """
+    from datetime import timedelta
+
+    from core.services.production_schedule import (
+        _occurrences, active_seconds, moment_after, schedule_state,
+    )
+
     config = evaluation.config
     shift, _ = schedule_state(config.shifts, config.timezone, now)
     threshold = config.threshold_seconds
-    if shift is None or threshold is None:
-        return {
-            "current_shift_idle_seconds": None,
-            "current_shift_scheduled_seconds": None,
-            "current_shift_idle_percent": None,
-        }
-
-    from datetime import timedelta
-    from core.services.production_schedule import _occurrences
+    empty = {
+        "current_shift_idle_seconds": None,
+        "current_shift_scheduled_seconds": None,
+        "current_shift_idle_percent": None,
+    }
+    if shift is None or threshold is None or evaluation.status in {"maintenance", "not_configured", "no_data"}:
+        return empty
 
     local_day = now.astimezone(config.timezone).date()
     occurrence = None
     for candidate_day in (local_day - timedelta(days=1), local_day):
-        for candidate in _occurrences(config.shifts, config.timezone, candidate_day):
-            candidate_shift, start, end, _ = candidate
-            if candidate_shift.name == shift.name and start <= now < end:
-                occurrence = (start, end)
+        for candidate_shift, start, end, _ in _occurrences(config.shifts, config.timezone, candidate_day):
+            if candidate_shift == shift and start <= now < end:
+                occurrence = (start, min(end, now))
                 break
-        if occurrence:
+        if occurrence is not None:
             break
     if occurrence is None:
-        return {
-            "current_shift_idle_seconds": None,
-            "current_shift_scheduled_seconds": None,
-            "current_shift_idle_percent": None,
-        }
+        return empty
 
     shift_start, shift_end = occurrence
-    window_end = min(now, shift_end)
-    from core.models import ProductionEvent
     events = list(
         ProductionEvent.objects.filter(
             station=station, result__in=RESULTS,
-            occurred_at__gte=shift_start, occurred_at__lt=window_end,
+            occurred_at__gte=shift_start, occurred_at__lt=shift_end,
         ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
     )
-    cuts = evaluation.exclusions
-    total_idle = 0.0
-    boundaries = [shift_start, *events, window_end]
-    for gap_start, gap_end in zip(boundaries, boundaries[1:]):
-        if gap_end <= gap_start:
-            continue
-        eligible = active_seconds(config.shifts, config.timezone, gap_start, gap_end, cuts)
-        if eligible <= threshold:
-            continue
-        idle_start = evaluation.due_at(threshold) if gap_start == evaluation.last_result_at else None
-        # Each gap is independently reset by a PASS/FAIL result. Find its
-        # threshold crossing from that event, within the current shift.
-        from core.services.production_schedule import moment_after
-        crossing = moment_after(config.shifts, config.timezone, gap_start, threshold, gap_end, cuts)
-        if crossing is not None:
-            total_idle += active_seconds(config.shifts, config.timezone, crossing, gap_end, cuts)
+    exclusions = evaluation.exclusions
+    scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
+    idle_total = 0.0
 
-    scheduled = active_seconds(config.shifts, config.timezone, shift_start, window_end)
-    # Include all elapsed maintenance windows in the net scheduled denominator.
-    scheduled = active_seconds(config.shifts, config.timezone, shift_start, window_end, cuts)
-    idle = round(total_idle, 3)
+    # Include a leading no-result gap only when the shift began without a result.
+    cursor = shift_start
+    for gap_end in [*events, shift_end]:
+        if gap_end <= cursor:
+            continue
+        crossing = moment_after(config.shifts, config.timezone, cursor, threshold, gap_end, exclusions)
+        if crossing is not None:
+            idle_total += active_seconds(config.shifts, config.timezone, crossing, gap_end, exclusions)
+        cursor = gap_end
+
+    idle_total = round(idle_total, 3)
     scheduled = round(scheduled, 3)
     return {
-        "current_shift_idle_seconds": idle,
+        "current_shift_idle_seconds": idle_total,
         "current_shift_scheduled_seconds": scheduled,
-        "current_shift_idle_percent": round(idle / scheduled * 100, 2) if scheduled > 0 else 0.0,
+        "current_shift_idle_percent": round(idle_total / scheduled * 100, 2) if scheduled > 0 else 0.0,
     }
-
 
 def production_inactivity_data(scope, now=None):
     """Return the status of every active station in ``scope``, aggregating all of its PLCs."""
