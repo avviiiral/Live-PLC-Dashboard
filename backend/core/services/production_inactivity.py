@@ -187,10 +187,13 @@ def production_inactivity_data(scope, now=None):
     elif scope.plant is not None:
         stations = stations.filter(production_line__plant=scope.plant)
 
-    statuses = [
-        _status_item(station, evaluate_station(station, station.last_result_at, now), now)
-        for station in stations
-    ]
+    statuses = []
+    for station in stations:
+        evaluation = evaluate_station(station, station.last_result_at, now)
+        statuses.append({
+            **_status_item(station, evaluation, now),
+            **_current_shift_idle_metrics(station, evaluation, now),
+        })
     return {
         "statuses": statuses,
         "alerts": [item for item in statuses if item["status"] == "idle"],
