@@ -87,6 +87,11 @@ class StationStatusTests(TestCase):
         self.assertEqual(status["current_shift_idle_seconds"], 360)
         self.assertEqual(status["current_shift_scheduled_seconds"], 480)
 
+    def test_shift_kpi_does_not_count_idle_before_first_shift_result(self):
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        self.assertEqual(status["current_shift_idle_seconds"], 0)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 600)
+
     def test_current_shift_idle_resets_at_new_shift_boundary(self):
         self.station.production_line.shifts.all().delete()
         add_shift(self.station.production_line, "06:00", "14:00", name="Morning")
