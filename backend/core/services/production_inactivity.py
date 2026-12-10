@@ -118,7 +118,7 @@ def _current_shift_idle_metrics(station, evaluation, now):
     from datetime import timedelta
 
     from core.services.production_schedule import (
-        _occurrences, active_seconds, moment_after, schedule_state,
+        _occurrences, active_seconds, schedule_state,
     )
 
     config = evaluation.config
@@ -160,9 +160,19 @@ def _current_shift_idle_metrics(station, evaluation, now):
     idle_total = 0.0
     for gap_end in [*events, shift_end]:
         if cursor is not None and gap_end > cursor:
-            crossing = moment_after(config.shifts, config.timezone, cursor, threshold, gap_end, exclusions)
-            if crossing is not None:
-                idle_total += active_seconds(config.shifts, config.timezone, crossing, gap_end, exclusions)
+            from .production_schedule import eligible_intervals
+            elapsed = active_seconds(config.shifts, config.timezone, cursor, gap_end, exclusions)
+            if elapsed > threshold:
+                for interval_start, interval_end in eligible_intervals(
+                    config.shifts, config.timezone, cursor, gap_end, exclusions,
+                ):
+                    span = (interval_end - interval_start).total_seconds()
+                    if span <= threshold:
+                        threshold -= span
+                        continue
+                    idle_total += max(0.0, span - threshold)
+                    threshold = 0
+                threshold = config.threshold_seconds
         cursor = gap_end
 
     idle_total = round(idle_total, 3)
