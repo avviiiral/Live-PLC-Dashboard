@@ -108,31 +108,12 @@ def _status_item(station, evaluation, now):
 
 
 
-def _gap_idle_seconds(shifts, tz, start, end, threshold, exclusions):
-    """Return eligible seconds after the idle threshold for one result gap."""
-    from core.services.production_schedule import eligible_intervals
-
-    remaining = threshold
-    idle = 0.0
-    for interval_start, interval_end in eligible_intervals(shifts, tz, start, end, exclusions):
-        span = (interval_end - interval_start).total_seconds()
-        if remaining > 0:
-            if span <= remaining:
-                remaining -= span
-                continue
-            idle += span - remaining
-            remaining = 0.0
-        else:
-            idle += span
-    return idle
-
-
 def _current_shift_idle_metrics(station, evaluation, now):
-    """Return cumulative production downtime for the shift currently in progress.
+    """Return the cumulative portion of the current shift spent beyond idle threshold.
 
-    A production gap contributes only its eligible duration beyond the
-    configured idle threshold. PASS/FAIL results from any station PLC reset
-    the gap. Shift, break and maintenance exclusions use shared schedule logic.
+    For each PASS/FAIL-to-PASS/FAIL (or latest open) interval, only eligible
+    shift seconds after the configured threshold count as downtime. The latest
+    PASS/FAIL before shift start is used as the first interval's anchor.
     """
     from datetime import timedelta
 
@@ -164,36 +145,28 @@ def _current_shift_idle_metrics(station, evaluation, now):
         return empty
 
     shift_start, shift_end = bounds
+    previous_result = ProductionEvent.objects.filter(
+        station=station, result__in=RESULTS, occurred_at__lt=shift_start,
+    ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
     results = list(
         ProductionEvent.objects.filter(
             station=station, result__in=RESULTS,
-            occurred_at__lt=shift_end,
+            occurred_at__gte=shift_start, occurred_at__lt=shift_end,
         ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
     )
 
     exclusions = evaluation.exclusions
     scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
-    cursor = None
+    cursor = previous_result
     idle_total = 0.0
-    for result_at in results:
-        if result_at < shift_start:
-            cursor = result_at
-            continue
-        if result_at >= shift_end:
-            break
+    for result_at in [*results, shift_end]:
         if cursor is not None and result_at > cursor:
-            idle_total += _gap_idle_seconds(
-                config.shifts, config.timezone, cursor, result_at, threshold, exclusions,
+            idle_total += max(
+                0.0,
+                active_seconds(config.shifts, config.timezone, cursor, result_at, exclusions) - threshold,
             )
         cursor = result_at
 
-    if cursor is not None and shift_end > cursor:
-        idle_total += _gap_idle_seconds(
-            config.shifts, config.timezone, cursor, shift_end, threshold, exclusions,
-        )
-
-    # While the station is still inside its active shift, the latest event
-    # gap is live and is counted using the same threshold as completed gaps.
     idle_total = round(idle_total, 3)
     scheduled = round(scheduled, 3)
     return {
