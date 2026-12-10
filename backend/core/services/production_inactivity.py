@@ -157,10 +157,9 @@ def _current_shift_idle_metrics(station, evaluation, now):
 
     # A production result before this shift carries forward its idle episode;
     # without one, the first shift interval is unknown rather than idle.
-    from django.db.models import Max
     previous_result = ProductionEvent.objects.filter(
         station=station, result__in=RESULTS, occurred_at__lt=shift_start,
-    ).aggregate(value=Max("occurred_at"))["value"]
+    ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
     cursor = previous_result if previous_result is not None else None
     idle_total = 0.0
     for gap_end in [*results, shift_end]:
