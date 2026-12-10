@@ -109,11 +109,11 @@ def _status_item(station, evaluation, now):
 
 
 def _current_shift_idle_metrics(station, evaluation, now):
-    """Return the cumulative portion of the current shift spent beyond idle threshold.
+    """Return cumulative downtime accrued during the shift currently in progress.
 
-    For each PASS/FAIL-to-PASS/FAIL (or latest open) interval, only eligible
-    shift seconds after the configured threshold count as downtime. The latest
-    PASS/FAIL before shift start is used as the first interval's anchor.
+    Each production gap contributes only eligible operating time beyond the
+    configured idle threshold. PASS/FAIL events from every PLC assigned to the
+    station reset the gap. Breaks and maintenance are excluded.
     """
     from datetime import timedelta
 
@@ -146,12 +146,16 @@ def _current_shift_idle_metrics(station, evaluation, now):
 
     shift_start, shift_end = bounds
     previous_result = ProductionEvent.objects.filter(
-        station=station, result__in=RESULTS, occurred_at__lt=shift_start,
+        station=station,
+        result__in=RESULTS,
+        occurred_at__lt=shift_start,
     ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
     results = list(
         ProductionEvent.objects.filter(
-            station=station, result__in=RESULTS,
-            occurred_at__gte=shift_start, occurred_at__lt=shift_end,
+            station=station,
+            result__in=RESULTS,
+            occurred_at__gte=shift_start,
+            occurred_at__lt=shift_end,
         ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
     )
 
