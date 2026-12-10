@@ -145,25 +145,27 @@ def _current_shift_idle_metrics(station, evaluation, now):
         return empty
 
     shift_start, shift_end = bounds
-    previous_result = ProductionEvent.objects.filter(
-        station=station, result__in=RESULTS, occurred_at__lt=shift_start,
-    ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
     results = list(
         ProductionEvent.objects.filter(
             station=station, result__in=RESULTS,
-            occurred_at__gte=shift_start, occurred_at__lt=shift_end,
+            occurred_at__lt=shift_end,
         ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
     )
 
     exclusions = evaluation.exclusions
     scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
-    cursor = previous_result
+    cursor = None
     idle_total = 0.0
-    for gap_end in [*results, shift_end]:
-        if cursor is not None and gap_end > cursor:
+    for result_at in results:
+        if result_at < shift_start:
+            cursor = result_at
+            continue
+        if result_at >= shift_end:
+            break
+        if cursor is not None and result_at > cursor:
             remaining_threshold = threshold
             for interval_start, interval_end in eligible_intervals(
-                config.shifts, config.timezone, cursor, gap_end, exclusions,
+                config.shifts, config.timezone, cursor, result_at, exclusions,
             ):
                 span = (interval_end - interval_start).total_seconds()
                 if span <= remaining_threshold:
@@ -171,7 +173,19 @@ def _current_shift_idle_metrics(station, evaluation, now):
                 else:
                     idle_total += span - remaining_threshold
                     remaining_threshold = 0.0
-        cursor = gap_end
+        cursor = result_at
+
+    if cursor is not None and shift_end > cursor:
+        remaining_threshold = threshold
+        for interval_start, interval_end in eligible_intervals(
+            config.shifts, config.timezone, cursor, shift_end, exclusions,
+        ):
+            span = (interval_end - interval_start).total_seconds()
+            if span <= remaining_threshold:
+                remaining_threshold -= span
+            else:
+                idle_total += span - remaining_threshold
+                remaining_threshold = 0.0
 
     idle_total = round(idle_total, 3)
     scheduled = round(scheduled, 3)
