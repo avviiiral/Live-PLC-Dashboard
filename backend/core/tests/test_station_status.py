@@ -72,11 +72,10 @@ class StationStatusTests(TestCase):
 
     def test_current_shift_idle_counts_only_time_beyond_threshold(self):
         make_event(self.station, ist(2026, 12, 7, 8, 0))
-        make_event(self.station, ist(2026, 12, 7, 8, 5))
         status = self.status(ist(2026, 12, 7, 8, 10))
-        self.assertEqual(status["current_shift_idle_seconds"], 180)
+        self.assertEqual(status["current_shift_idle_seconds"], 480)
         self.assertEqual(status["current_shift_scheduled_seconds"], 600)
-        self.assertEqual(status["current_shift_idle_percent"], 30.0)
+        self.assertEqual(status["current_shift_idle_percent"], 80.0)
 
     def test_idle_threshold_crossing_uses_each_gap_not_total_shift_gap(self):
         make_event(self.station, ist(2026, 12, 7, 8, 0))
@@ -91,9 +90,8 @@ class StationStatusTests(TestCase):
         configure(self.station, breaks=[("08:03", "08:05")])
         make_event(self.station, ist(2026, 12, 7, 8, 0))
         status = self.status(ist(2026, 12, 7, 8, 10))
-        # Eligible time is 8 minutes. The event-to-now gap is 8 minutes:
-        # 2 minutes count as normal cycle allowance, 6 minutes as downtime.
-        self.assertEqual(status["current_shift_idle_seconds"], 240)
+        # Eligible time is 8 minutes. The 2-minute threshold is excluded.
+        self.assertEqual(status["current_shift_idle_seconds"], 360)
         self.assertEqual(status["current_shift_scheduled_seconds"], 480)
 
     def test_shift_kpi_threshold_can_span_across_a_break(self):
