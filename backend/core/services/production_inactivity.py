@@ -109,16 +109,16 @@ def _status_item(station, evaluation, now):
 
 
 def _current_shift_idle_metrics(station, evaluation, now):
-    """Return cumulative production downtime for the shift in progress.
+    """Return cumulative production downtime for the current shift.
 
-    A gap contributes after the standard idle threshold (2 x ideal cycle
-    time + 30 seconds). The gap is bounded by PASS/FAIL results from any PLC,
-    the current shift, breaks and maintenance exclusions.
+    A production gap contributes only its eligible duration beyond the idle
+    threshold. PASS/FAIL results from any station PLC reset the gap. Shift,
+    break and maintenance exclusions are applied by the shared schedule logic.
     """
     from datetime import timedelta
 
     from core.services.production_schedule import (
-        _occurrences, active_seconds, schedule_state,
+        _occurrences, active_seconds, eligible_intervals, schedule_state,
     )
 
     config = evaluation.config
@@ -133,46 +133,44 @@ def _current_shift_idle_metrics(station, evaluation, now):
         return empty
 
     local_day = now.astimezone(config.timezone).date()
-    shift_start = shift_end = None
+    bounds = None
     for candidate_day in (local_day - timedelta(days=1), local_day):
         for candidate_shift, start, end, _ in _occurrences(config.shifts, config.timezone, candidate_day):
             if candidate_shift == shift and start <= now < end:
-                shift_start, shift_end = start, min(end, now)
+                bounds = (start, min(end, now))
                 break
-        if shift_start is not None:
+        if bounds:
             break
-    if shift_start is None:
+    if bounds is None:
         return empty
 
-    events = list(
+    shift_start, shift_end = bounds
+    previous_result = ProductionEvent.objects.filter(
+        station=station, result__in=RESULTS, occurred_at__lt=shift_start,
+    ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
+    results = list(
         ProductionEvent.objects.filter(
             station=station, result__in=RESULTS,
             occurred_at__gte=shift_start, occurred_at__lt=shift_end,
         ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
     )
-    previous_result = ProductionEvent.objects.filter(
-        station=station, result__in=RESULTS, occurred_at__lt=shift_start,
-    ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
 
     exclusions = evaluation.exclusions
     scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
     cursor = previous_result
     idle_total = 0.0
-    for gap_end in [*events, shift_end]:
+    for gap_end in [*results, shift_end]:
         if cursor is not None and gap_end > cursor:
-            from .production_schedule import eligible_intervals
-            elapsed = active_seconds(config.shifts, config.timezone, cursor, gap_end, exclusions)
-            if elapsed > threshold:
-                for interval_start, interval_end in eligible_intervals(
-                    config.shifts, config.timezone, cursor, gap_end, exclusions,
-                ):
-                    span = (interval_end - interval_start).total_seconds()
-                    if span <= threshold:
-                        threshold -= span
-                        continue
-                    idle_total += max(0.0, span - threshold)
-                    threshold = 0
-                threshold = config.threshold_seconds
+            remaining_threshold = threshold
+            for interval_start, interval_end in eligible_intervals(
+                config.shifts, config.timezone, cursor, gap_end, exclusions,
+            ):
+                span = (interval_end - interval_start).total_seconds()
+                if span <= remaining_threshold:
+                    remaining_threshold -= span
+                    continue
+                idle_total += span - remaining_threshold
+                remaining_threshold = 0.0
         cursor = gap_end
 
     idle_total = round(idle_total, 3)
