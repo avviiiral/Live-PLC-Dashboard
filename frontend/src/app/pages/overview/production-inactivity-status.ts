@@ -86,7 +86,7 @@ export class ProductionInactivityStatusComponent {
     return `Scheduled idle time${item.current_shift ? ` · ${item.current_shift.name}` : ''}`;
   }
   format(value: number): string { return formatDuration(value); }
-  formatPercent(value: number): string { return formatPercent(value); }
+  formatPercent(value: number): string { return formatPercent(value, 2); }
   clock(value: string | null): string { return value ? formatClock(value, 'Asia/Kolkata') : '—'; }
   connectionLabel(value: string): string { return ({ connected: 'Connected', stale: 'Stale', error: 'Connection error', disconnected: 'Disconnected', unknown: 'Unknown', no_plcs: 'No PLCs configured' } as Record<string,string>)[value] ?? value; }
 }
