@@ -78,7 +78,6 @@ def _status_item(station, evaluation, now):
         "elapsed_seconds": active,
         "active_idle_seconds": active,
         "status": evaluation.status,
-        **_current_shift_idle_metrics(station, evaluation, now),
         "connection_status": _connection_status(station, now),
         "next_notification_at": _iso(evaluation.next_notification_at()),
         "effective_cycle_time_seconds": (
@@ -190,10 +189,9 @@ def production_inactivity_data(scope, now=None):
     statuses = []
     for station in stations:
         evaluation = evaluate_station(station, station.last_result_at, now)
-        statuses.append({
-            **_status_item(station, evaluation, now),
-            **_current_shift_idle_metrics(station, evaluation, now),
-        })
+        item = _status_item(station, evaluation, now)
+        item.update(_current_shift_idle_metrics(station, evaluation, now))
+        statuses.append(item)
     return {
         "statuses": statuses,
         "alerts": [item for item in statuses if item["status"] == "idle"],
