@@ -70,6 +70,32 @@ class StationStatusTests(TestCase):
         self.assertEqual(alert["active_idle_seconds"], 120)
         self.assertEqual(alert["elapsed_seconds"], 120)
 
+    def test_current_shift_idle_counts_only_time_beyond_threshold(self):
+        make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 5))
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        self.assertEqual(status["current_shift_idle_seconds"], 360)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 600)
+        self.assertEqual(status["current_shift_idle_percent"], 60.0)
+
+    def test_current_shift_idle_excludes_breaks(self):
+        self.station.production_line.shifts.all().delete()
+        configure(self.station, breaks=[("08:03", "08:05")])
+        make_event(self.station, ist(2026, 12, 7, 8, 0))
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        # Eligible time from 08:00 to 08:10 is 8 minutes. Threshold is 2 min.
+        self.assertEqual(status["current_shift_idle_seconds"], 360)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 480)
+
+    def test_current_shift_idle_resets_at_new_shift_boundary(self):
+        self.station.production_line.shifts.all().delete()
+        add_shift(self.station.production_line, "06:00", "14:00", name="Morning")
+        add_shift(self.station.production_line, "14:00", "22:00", name="Evening")
+        make_event(self.station, ist(2026, 12, 7, 13, 55))
+        status = self.status(ist(2026, 12, 7, 14, 5))
+        self.assertEqual(status["current_shift_idle_seconds"], 0)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 300)
+
     def test_threshold_follows_the_effective_cycle_time(self):
         self.station.cycle_time_mode, self.station.ideal_cycle_time_seconds = "CUSTOM", 90
         self.station.save(update_fields=["cycle_time_mode", "ideal_cycle_time_seconds"])
