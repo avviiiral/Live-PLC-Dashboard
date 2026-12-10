@@ -70,12 +70,13 @@ class StationStatusTests(TestCase):
         self.assertEqual(alert["active_idle_seconds"], 120)
         self.assertEqual(alert["elapsed_seconds"], 120)
 
-    def test_current_shift_idle_counts_only_time_beyond_threshold(self):
+    def test_current_shift_idle_counts_completed_gaps_only(self):
         make_event(self.station, ist(2026, 12, 7, 8, 0))
-        status = self.status(ist(2026, 12, 7, 8, 10))
+        make_event(self.station, ist(2026, 12, 7, 8, 10), plc_code="PLC_02")
+        status = self.status(ist(2026, 12, 7, 8, 11))
         self.assertEqual(status["current_shift_idle_seconds"], 480)
-        self.assertEqual(status["current_shift_scheduled_seconds"], 600)
-        self.assertEqual(status["current_shift_idle_percent"], 80.0)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 660)
+        self.assertEqual(status["current_shift_idle_percent"], 72.73)
 
     def test_idle_threshold_crossing_uses_each_gap_not_total_shift_gap(self):
         make_event(self.station, ist(2026, 12, 7, 8, 0))
@@ -89,18 +90,19 @@ class StationStatusTests(TestCase):
         self.station.production_line.shifts.all().delete()
         configure(self.station, breaks=[("08:03", "08:05")])
         make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 9), plc_code="PLC_02")
         status = self.status(ist(2026, 12, 7, 8, 10))
-        # Eligible time is 8 minutes. The 2-minute threshold is excluded.
-        self.assertEqual(status["current_shift_idle_seconds"], 360)
+        # 7 eligible minutes between results minus the 2-minute threshold.
+        self.assertEqual(status["current_shift_idle_seconds"], 300)
         self.assertEqual(status["current_shift_scheduled_seconds"], 480)
 
     def test_shift_kpi_threshold_can_span_across_a_break(self):
         self.station.production_line.shifts.all().delete()
-        configure(self.station, breaks=[("08:01", "08:05")])
+        configure(self.station, breaks=[("08:01", "08:04")])
         make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 9), plc_code="PLC_02")
         status = self.status(ist(2026, 12, 7, 8, 10))
-        # The threshold crosses after 1 minute before and 1 minute after break;
-        # the remaining 4 eligible minutes count as production downtime.
+        # 6 eligible minutes span the break; subtract the 2-minute threshold.
         self.assertEqual(status["current_shift_idle_seconds"], 240)
 
     def test_shift_kpi_does_not_count_idle_before_first_shift_result(self):
