@@ -108,18 +108,16 @@ def _status_item(station, evaluation, now):
 
 
 
-def _current_shift_idle_metrics(station, evaluation, now):
-    """Return cumulative downtime accrued during the shift currently in progress.
+def _current_shift_idle_metrics(station, evaluation, now, result_times):
+    """Return completed idle gaps accumulated during the active shift.
 
-    Each production gap contributes only eligible operating time beyond the
-    configured idle threshold. PASS/FAIL events from every PLC assigned to the
-    station reset the gap. Breaks and maintenance are excluded.
+    The live gap after the latest result remains represented by the existing
+    active idle timer. This KPI sums only completed result-to-result gaps,
+    applying the idle threshold independently to each gap.
     """
     from datetime import timedelta
 
-    from core.services.production_schedule import (
-        _occurrences, active_seconds, schedule_state,
-    )
+    from core.services.production_schedule import _occurrences, active_seconds, schedule_state
 
     config = evaluation.config
     shift, _ = schedule_state(config.shifts, config.timezone, now)
@@ -145,31 +143,13 @@ def _current_shift_idle_metrics(station, evaluation, now):
         return empty
 
     shift_start, shift_end = bounds
-    previous_result = ProductionEvent.objects.filter(
-        station=station,
-        result__in=RESULTS,
-        occurred_at__lt=shift_start,
-    ).order_by("-occurred_at", "-pk").values_list("occurred_at", flat=True).first()
-    results = list(
-        ProductionEvent.objects.filter(
-            station=station,
-            result__in=RESULTS,
-            occurred_at__gte=shift_start,
-            occurred_at__lt=shift_end,
-        ).order_by("occurred_at", "pk").values_list("occurred_at", flat=True)
-    )
-
     exclusions = evaluation.exclusions
     scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
-    cursor = previous_result
+    completed_results = [stamp for stamp in result_times if shift_start <= stamp < shift_end]
     idle_total = 0.0
-    for result_at in [*results, shift_end]:
-        if cursor is not None and result_at > cursor:
-            idle_total += max(
-                0.0,
-                active_seconds(config.shifts, config.timezone, cursor, result_at, exclusions) - threshold,
-            )
-        cursor = result_at
+    for previous, current in zip(completed_results, completed_results[1:]):
+        eligible_gap = active_seconds(config.shifts, config.timezone, previous, current, exclusions)
+        idle_total += max(0.0, eligible_gap - threshold)
 
     idle_total = round(idle_total, 3)
     scheduled = round(scheduled, 3)
@@ -190,11 +170,45 @@ def production_inactivity_data(scope, now=None):
     elif scope.plant is not None:
         stations = stations.filter(production_line__plant=scope.plant)
 
+    station_list = list(stations)
+    evaluations = [
+        (station, evaluate_station(station, station.last_result_at, now))
+        for station in station_list
+    ]
+    # One bulk event query keeps this KPI from adding per-station queries.
+    result_times_by_station = defaultdict(list)
+    active_configs = [
+        evaluation.config for _, evaluation in evaluations
+        if evaluation.current_shift is not None and evaluation.config.threshold_seconds is not None
+    ]
+    if active_configs:
+        shift_starts = []
+        from datetime import timedelta
+        from core.services.production_schedule import _occurrences
+        for config in active_configs:
+            local_day = now.astimezone(config.timezone).date()
+            for candidate_day in (local_day - timedelta(days=1), local_day):
+                for candidate_shift, start, end, _ in _occurrences(config.shifts, config.timezone, candidate_day):
+                    if candidate_shift == evaluation.current_shift and start <= now < end:
+                        shift_starts.append(start)
+                        break
+                if shift_starts:
+                    break
+        if shift_starts:
+            for station_id, occurred_at in ProductionEvent.objects.filter(
+                station_id__in=[station.pk for station, _ in evaluations],
+                result__in=RESULTS,
+                occurred_at__gte=min(shift_starts),
+                occurred_at__lt=now,
+            ).order_by("station_id", "occurred_at", "pk").values_list("station_id", "occurred_at"):
+                result_times_by_station[station_id].append(occurred_at)
+
     statuses = []
-    for station in stations:
-        evaluation = evaluate_station(station, station.last_result_at, now)
+    for station, evaluation in evaluations:
         item = _status_item(station, evaluation, now)
-        item.update(_current_shift_idle_metrics(station, evaluation, now))
+        item.update(_current_shift_idle_metrics(
+            station, evaluation, now, result_times_by_station.get(station.pk, []),
+        ))
         statuses.append(item)
     return {
         "statuses": statuses,
