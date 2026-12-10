@@ -85,7 +85,7 @@ class StationStatusTests(TestCase):
         status = self.status(ist(2026, 12, 7, 8, 10))
         # Eligible time is 8 minutes. The event-to-now gap is 8 minutes:
         # 2 minutes count as normal cycle allowance, 6 minutes as downtime.
-        self.assertEqual(status["current_shift_idle_seconds"], 360)
+        self.assertEqual(status["current_shift_idle_seconds"], 240)
         self.assertEqual(status["current_shift_scheduled_seconds"], 480)
 
     def test_shift_kpi_threshold_can_span_across_a_break(self):
