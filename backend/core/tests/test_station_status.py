@@ -78,6 +78,14 @@ class StationStatusTests(TestCase):
         self.assertEqual(status["current_shift_scheduled_seconds"], 600)
         self.assertEqual(status["current_shift_idle_percent"], 30.0)
 
+    def test_idle_threshold_crossing_uses_each_gap_not_total_shift_gap(self):
+        make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 2, 30))
+        make_event(self.station, ist(2026, 12, 7, 8, 5))
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        # Two separate 2m30s gaps each contribute 30 seconds over the threshold.
+        self.assertEqual(status["current_shift_idle_seconds"], 60)
+
     def test_current_shift_idle_excludes_breaks(self):
         self.station.production_line.shifts.all().delete()
         configure(self.station, breaks=[("08:03", "08:05")])
