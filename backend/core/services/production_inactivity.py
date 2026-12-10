@@ -129,7 +129,7 @@ def _current_shift_idle_metrics(station, evaluation, now):
         "current_shift_scheduled_seconds": None,
         "current_shift_idle_percent": None,
     }
-    if shift is None or threshold is None or evaluation.status in {"maintenance", "not_configured", "no_data"}:
+    if shift is None or threshold is None or evaluation.status in {"maintenance", "not_configured"}:
         return empty
 
     local_day = now.astimezone(config.timezone).date()
@@ -155,16 +155,19 @@ def _current_shift_idle_metrics(station, evaluation, now):
     exclusions = evaluation.exclusions
     scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
 
-    # A gap starts at the shift opening when there is no earlier result in
-    # this shift; subsequent gaps begin at the preceding PASS/FAIL result.
-    cursor = shift_start
+    # A production result before this shift carries forward its idle episode;
+    # without one, the first shift interval is unknown rather than idle.
+    from django.db.models import Max
+    previous_result = ProductionEvent.objects.filter(
+        station=station, result__in=RESULTS, occurred_at__lt=shift_start,
+    ).aggregate(value=Max("occurred_at"))["value"]
+    cursor = previous_result if previous_result is not None else None
     idle_total = 0.0
     for gap_end in [*results, shift_end]:
-        if gap_end <= cursor:
-            continue
-        crossing = moment_after(config.shifts, config.timezone, cursor, threshold, gap_end, exclusions)
-        if crossing is not None:
-            idle_total += active_seconds(config.shifts, config.timezone, crossing, gap_end, exclusions)
+        if cursor is not None and gap_end > cursor:
+            crossing = moment_after(config.shifts, config.timezone, cursor, threshold, gap_end, exclusions)
+            if crossing is not None:
+                idle_total += active_seconds(config.shifts, config.timezone, crossing, gap_end, exclusions)
         cursor = gap_end
 
     idle_total = round(idle_total, 3)
