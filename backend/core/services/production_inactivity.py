@@ -168,11 +168,11 @@ def _current_shift_idle_metrics(station, evaluation, now):
                 config.shifts, config.timezone, cursor, result_at, exclusions,
             ):
                 span = (interval_end - interval_start).total_seconds()
-                if span <= remaining_threshold:
-                    remaining_threshold -= span
-                else:
+                if span >= remaining_threshold:
                     idle_total += span - remaining_threshold
                     remaining_threshold = 0.0
+                else:
+                    remaining_threshold -= span
         cursor = result_at
 
     if cursor is not None and shift_end > cursor:
