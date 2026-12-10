@@ -185,15 +185,21 @@ def production_inactivity_data(scope, now=None):
         shift_starts = []
         from datetime import timedelta
         from core.services.production_schedule import _occurrences
-        for config in active_configs:
+        for _, evaluation in evaluations:
+            config = evaluation.config
+            if evaluation.current_shift is None or config.threshold_seconds is None:
+                continue
             local_day = now.astimezone(config.timezone).date()
+            found_start = None
             for candidate_day in (local_day - timedelta(days=1), local_day):
                 for candidate_shift, start, end, _ in _occurrences(config.shifts, config.timezone, candidate_day):
                     if candidate_shift == evaluation.current_shift and start <= now < end:
-                        shift_starts.append(start)
+                        found_start = start
                         break
-                if shift_starts:
+                if found_start is not None:
                     break
+            if found_start is not None:
+                shift_starts.append(found_start)
         if shift_starts:
             for station_id, occurred_at in ProductionEvent.objects.filter(
                 station_id__in=[station.pk for station, _ in evaluations],
