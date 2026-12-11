@@ -1,9 +1,9 @@
 from datetime import timedelta
-from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
 
 from core.models import (
     PLCConnectionEmailLog, PLCConnectionEpisode, PLCLiveSnapshot,
@@ -148,3 +148,72 @@ class PLCDisconnectionEmailTests(TestCase):
         self.snapshot(self.plc1, "CONNECTED", NOW, NOW)
         dispatch_plc_connection_emails(now=NOW + timedelta(seconds=5))
         self.assertEqual(PLCConnectionEpisode.objects.get(plc_device=self.plc1).status, "RECOVERED")
+
+
+class EmailNotificationHistoryAPITests(TestCase):
+    def setUp(self):
+        self.station = make_station(plcs=("PLC_01",))
+        self.plc = self.station.plcs.get(plc_id="PLC_01")
+        self.line_user = account(
+            "history-line-user", "line-history@example.test",
+            "LINE_HEAD", [self.station.production_line],
+        )
+        self.superuser = account(
+            "history-superuser", "root-history@example.test", superuser=True,
+        )
+        self.idle_episode = StationIdleEpisode.objects.create(
+            station=self.station,
+            idle_started_at=NOW - timedelta(minutes=20),
+        )
+        self.idle_log = StationIdleEmailLog.objects.create(
+            episode=self.idle_episode,
+            escalation_level=1,
+            recipient="line-history@example.test",
+            delivery_status="SENT",
+            sent_at=NOW,
+        )
+        self.plc_episode = PLCConnectionEpisode.objects.create(
+            plc_device=self.plc,
+            disconnected_at=NOW - timedelta(minutes=30),
+            eligible_disconnect_seconds=1800,
+            eligible_checkpoint_at=NOW,
+        )
+        self.plc_log = PLCConnectionEmailLog.objects.create(
+            connection_episode=self.plc_episode,
+            recipient="root-history@example.test",
+            delivery_status="FAILED",
+            error_message="SMTP connection failed",
+        )
+
+    def test_line_head_only_sees_records_for_assigned_line_and_not_addresses(self):
+        client = APIClient()
+        client.force_authenticate(user=self.line_user)
+        response = client.get("/api/v1/notifications/email/history/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 2)
+        self.assertFalse(response.data["recipient_addresses_visible"])
+        self.assertTrue(all(item["recipient"] is None for item in response.data["results"]))
+        self.assertEqual(
+            {item["type"] for item in response.data["results"]},
+            {"station_idle", "plc_disconnection"},
+        )
+
+    def test_superuser_can_see_delivery_recipient_and_error_details(self):
+        client = APIClient()
+        client.force_authenticate(user=self.superuser)
+        response = client.get("/api/v1/notifications/email/history/")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data["recipient_addresses_visible"])
+        recipients = {item["recipient"] for item in response.data["results"]}
+        self.assertEqual(recipients, {
+            "line-history@example.test", "root-history@example.test",
+        })
+        failed = next(item for item in response.data["results"] if item["delivery_status"] == "FAILED")
+        self.assertEqual(failed["error_message"], "SMTP connection failed")
+
+    def test_user_without_profile_cannot_read_notification_history(self):
+        user = User.objects.create_user("no-profile", password="pw")
+        client = APIClient()
+        client.force_authenticate(user=user)
+        response = client.get("/api/v1/notifications/email/history/")
+        self.assertEqual(response.status_code, 403)
