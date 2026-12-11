@@ -20,7 +20,10 @@ from core.services.production_schedule import (
 logger = logging.getLogger(__name__)
 RESULTS = (ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL)
 STATION_LEVELS = (
-    (1, 900), (2, 1800), (3, 2700), (4, 3600),
+    (1, settings.STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS),
+    (2, settings.STATION_IDLE_EMAIL_THRESHOLD_2_SECONDS),
+    (3, settings.STATION_IDLE_EMAIL_THRESHOLD_3_SECONDS),
+    (4, settings.STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS),
 )
 
 
