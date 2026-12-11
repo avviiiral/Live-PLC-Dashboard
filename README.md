@@ -725,6 +725,8 @@ Copy `.env.example` to the repository-root `.env`, then set the SMTP fields. For
 
 Keep `STATION_IDLE_EMAIL_ENABLED=false` and `PLC_DISCONNECTION_EMAIL_ENABLED=false` until the SMTP server and user recipient email addresses have been verified. Enable them only after confirming the recipient mapping.
 
+The default station escalation intervals are configured separately as `STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS=900`, `..._2_SECONDS=1800`, `..._3_SECONDS=2700`, and `..._4_SECONDS=3600`. Values must be strictly increasing. The PLC alert threshold is `PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS=1800`. Monitor polling intervals are configurable independently and default to 30 seconds.
+
 ### Station idle escalation
 
 A continuous confirmed station IDLE episode escalates once per level: 15 minutes to the assigned Line Head and relevant Maintenance users; 30 minutes to the relevant HOD / Manager; 45 minutes to the relevant Production Head; 60 minutes to the relevant Plant Head. The service uses the station status schedule (configured shifts, breaks and maintenance) and does not classify `NO_DATA`, `NOT_CONFIGURED`, outside-shift or break states as idle. A new PASS/FAIL result closes the current episode. Maintenance pauses and ends the current email episode; after maintenance ends a fresh idle episode begins.
@@ -756,6 +758,10 @@ python manage.py run_email_monitor --once
 ```
 
 Stop the continuous monitor with `Ctrl+C`. Do not start multiple monitor processes against the same database.
+
+### Notification history UI
+
+After signing in, open **Email Notifications** from the left navigation. The page shows the latest 100 recipient delivery records and their Sent / Failed / Pending status. Super Users can inspect recipient addresses and full delivery errors. Other users only see records for their assigned operational scope; recipient email addresses remain hidden.
 
 ### Local verification
 
