@@ -245,24 +245,45 @@ def _advance_plc_eligible_time(episode, plc, now):
 
 
 def _plc_payload(episode, now):
+    from django.template.loader import render_to_string
+    from core.services.production_schedule import schedule_state
+
     plc = episode.plc_device
     station = plc.station
     line = station.production_line
-    return (
-        f"[IIoT 4.0] PLC Disconnection Alert - {plc.name}",
-        (
-            f"{line.plant.name} / {line.name} / {station.name}\n"
-            f"PLC: {plc.name} ({plc.plc_id})\n"
-            f"Connection: {plc.connection_status}\n"
-            f"Last successful communication: {plc.last_seen_at}\n"
-            f"Disconnection started: {episode.disconnected_at}\n"
-            f"Eligible disconnection duration: {episode.eligible_disconnect_seconds // 60} minutes\n"
-            f"Threshold: {episode.alert_threshold_seconds // 60} minutes\n"
-            "Action: Inspect PLC power, Ethernet link, network path and collector communication logs."
-        ),
-        None,
+    config = resolve_config(station)
+    current_shift, current_break = schedule_state(config.shifts, config.timezone, now)
+    shift_label = current_shift.name if current_shift else "Outside configured shift"
+    if current_break:
+        shift_label += f" (break: {current_break.name})"
+    context = {
+        "plant_name": line.plant.name,
+        "line_name": line.name,
+        "station_name": station.name,
+        "station_id": station.station_id,
+        "plc_name": plc.name,
+        "plc_id": plc.plc_id,
+        "connection_status": plc.connection_status,
+        "last_success_at": plc.last_seen_at,
+        "disconnected_at": episode.disconnected_at,
+        "eligible_minutes": episode.eligible_disconnect_seconds // 60,
+        "threshold_minutes": episode.alert_threshold_seconds // 60,
+        "current_shift": shift_label,
+    }
+    subject = f"[IIoT 4.0] PLC Disconnection Alert - {plc.name}"
+    body = (
+        f"{context['plant_name']} / {context['line_name']} / {context['station_name']}\n"
+        f"PLC: {context['plc_name']} ({context['plc_id']})\n"
+        f"Connection: {context['connection_status']}\n"
+        f"Last successful communication: {context['last_success_at']}\n"
+        f"Disconnection detected: {context['disconnected_at']}\n"
+        f"Eligible shift time: {context['eligible_minutes']} minutes\n"
+        f"Threshold: {context['threshold_minutes']} minutes\n"
+        f"Current shift: {context['current_shift']}\n"
+        "Action: Inspect PLC power, Ethernet link, network path and collector communication logs."
     )
-
+    html = render_to_string("emails/plc_disconnection_alert.html", context)
+    return subject, body, html
 
 def _dispatch_plc_episode(episode, now):
     subject, body, html = _plc_payload(episode, now)
@@ -350,13 +371,11 @@ def dispatch_plc_connection_emails(now=None):
                 eligible_checkpoint_at=disconnected_at,
                 alert_threshold_seconds=threshold,
             )
-        _advance_plc_eligible_time(episode, plc, now)
         checked += 1
-        if (
-            episode.status == PLCConnectionEpisode.State.DISCONNECTED
-            and episode.eligible_disconnect_seconds >= episode.alert_threshold_seconds
-        ):
-            deliveries += _dispatch_plc_episode(episode, now)
+        if episode.status == PLCConnectionEpisode.State.DISCONNECTED:
+            _advance_plc_eligible_time(episode, plc, now)
+            if episode.eligible_disconnect_seconds >= episode.alert_threshold_seconds:
+                deliveries += _dispatch_plc_episode(episode, now)
 
     return {"episodes_checked": checked, "deliveries": deliveries}
 
