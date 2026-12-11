@@ -1,6 +1,5 @@
 """Email monitoring for station idle escalation and independent PLC outages."""
 import logging
-from datetime import timedelta
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -15,7 +14,7 @@ from core.services.email_delivery import (
     deliver_log, station_idle_recipients, superuser_recipients,
 )
 from core.services.production_schedule import (
-    maintenance_windows, active_seconds, eligible_intervals, evaluate_station, moment_after, resolve_config, schedule_prefetch,
+    maintenance_windows, active_seconds, evaluate_station, moment_after, resolve_config, schedule_prefetch,
 )
 
 logger = logging.getLogger(__name__)
