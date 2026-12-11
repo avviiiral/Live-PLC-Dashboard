@@ -77,8 +77,14 @@ def _latest_maintenance_end_after_result(station, now):
         if item.ended_at is not None
         and last_result_at < item.ended_at <= now
     ]
-    if station.maintenance_until and last_result_at < station.maintenance_until <= now:
-        ends.append(station.maintenance_until)
+    legacy_start = station.maintenance_started_at
+    legacy_end = station.maintenance_until
+    if (
+        legacy_start is not None and legacy_end is not None
+        and last_result_at < legacy_end <= now
+        and legacy_start < legacy_end
+    ):
+        ends.append(legacy_end)
     return max(ends) if ends else None
 
 
