@@ -418,7 +418,9 @@ def dispatch_plc_connection_emails(now=None):
         station__production_line__is_active=True,
         station__production_line__plant__is_active=True,
     ).select_related("station__production_line__plant").prefetch_related(
-        *schedule_prefetch(),
+        "station__shifts__breaks",
+        "station__production_line__shifts__breaks",
+        "station__maintenance_intervals",
     )
     snapshots = {
         item.plc_id: item
