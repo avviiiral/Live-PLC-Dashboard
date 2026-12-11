@@ -179,7 +179,7 @@ def _dispatch_station_episode(episode, now):
     )
     sent = 0
     for level, due_seconds in STATION_LEVELS:
-        if elapsed < due_seconds or episode.last_escalation_level >= level:
+        if elapsed < due_seconds:
             continue
         recipients = station_idle_recipients(station, level)
         subject, body, html = _email_payload(episode, level, now, station)
@@ -205,13 +205,18 @@ def _dispatch_station_episode(episode, now):
             episode.last_escalation_level = level
             episode.save(update_fields=["last_escalation_level", "updated_at"])
         elif not recipients:
-            logger.error(
-                "No valid email recipients for station %s escalation level %s",
-                station.pk, level,
-            )
-            break
+            if episode.last_escalation_level < level:
+                logger.error(
+                    "No valid email recipients for station %s escalation level %s",
+                    station.pk, level,
+                )
+                episode.last_escalation_level = level
+                episode.save(update_fields=["last_escalation_level", "updated_at"])
+            continue
         else:
-            break
+            # A failed lower-level delivery must not block the next escalation.
+            # Its recipient log remains retryable with its own backoff.
+            continue
     return sent
 
 
