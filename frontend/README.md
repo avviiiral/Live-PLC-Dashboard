@@ -1,6 +1,6 @@
 # Live PLC Dashboard — Angular frontend
 
-This directory contains the Angular frontend for the IIoT 4.0 Live PLC Dashboard. It provides the authenticated production Overview and PLC Configuration interfaces and communicates with the Django REST API.
+This directory contains the Angular frontend for the IIoT 4.0 Live PLC Dashboard. It provides the authenticated production Overview, PLC Configuration, user-management, station-management and email-notification-history interfaces and communicates with the Django REST API.
 
 For the full system architecture, backend setup, environment variables, PLC configuration, collector operation, analytics API, and hardware validation guidance, see the [repository README](../README.md).
 
@@ -67,3 +67,9 @@ For VAPID generation, backend migration, dispatcher startup, and browser trouble
 ## Backend dependency
 
 The frontend does not collect PLC data directly. PLC communication, event detection, persistence, and analytics are handled by the Django backend and collector. Start and configure those services by following the root [README](../README.md).
+
+## Email notification history
+
+Users with the appropriate authenticated access can open the Email Notification History page to inspect email-monitor delivery records. The backend endpoint is `GET /api/v1/notifications/email/history/`. The server applies role/line visibility rules: Super Users can view recipient addresses and delivery errors, while scoped users see only records within their assigned line scope and recipient addresses are hidden.
+
+The Angular page is a history/visibility interface; it does not run the email monitor in the browser. The Django `run_email_monitor` process must be running separately for new station-idle and PLC-disconnection alerts to be evaluated and delivered. See the root [README — Automated email notifications](../README.md#automated-email-notifications) for SMTP setup, threshold configuration, recipient requirements, and operations.
