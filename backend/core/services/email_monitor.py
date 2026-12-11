@@ -54,13 +54,10 @@ def _station_is_confirmed_idle(station, now):
 def _email_payload(episode, level, now):
     station = episode.station
     line = station.production_line
+    config = resolve_config(station)
     idle_seconds = active_seconds(
-        # Resolve from the same configured schedule used by Station Status.
-        # Maintenance is not counted: new post-maintenance episodes are anchored
-        # at the maintenance-end time.
-        __import__("core.services.production_schedule", fromlist=["resolve_config"]).resolve_config(station).shifts,
-        __import__("core.services.time_buckets", fromlist=["reporting_timezone"]).reporting_timezone(),
-        episode.idle_started_at, now,
+        config.shifts, config.timezone, episode.idle_started_at, now,
+        exclusions=maintenance_windows(station, open_end=now),
     )
     context = {
         "plant_name": line.plant.name,
@@ -129,6 +126,7 @@ def _dispatch_station_episode(episode, now):
         evaluation.config.timezone,
         episode.idle_started_at,
         now,
+        exclusions=evaluation.exclusions,
     )
     sent = 0
     for level, due_seconds in STATION_LEVELS:
