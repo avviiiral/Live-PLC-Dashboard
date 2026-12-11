@@ -4,7 +4,7 @@ A configurable Industrial IoT platform for monitoring PLC-connected production s
 
 The repository currently contains a Django REST backend, an Angular dashboard, and a database-backed PLC collector runtime. The application is designed for local/on-premises operation: the database can remain on the factory or development machine, and PLC connection details are kept in private local configuration rather than committed to Git.
 
-> **Implementation status:** The current implementation includes plant/line/station hierarchy and PLC configuration, session authentication, scoped role-based user management, PLC Excel import, Siemens S7 and mock adapters, production-event detection and persistence, one physical production table per station, live PLC snapshots, measured and ideal cycle times, hourly/monthly analytics, line/station production schedules, shift breaks, station maintenance intervals, machine-state utilization, schedule-aware Station Status, and browser push notifications. User Management stores WhatsApp contact numbers, but this branch does not implement outbound WhatsApp message delivery. Automated tests use mock PLCs and fake Snap7 clients; they do not prove communication with physical PLCs. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
+> **Implementation status:** The current branch includes plant/line/station hierarchy, session authentication and scoped role-based user management; Siemens S7 and mock PLC adapters; Excel-based PLC/tag configuration; per-station production tables; live PLC snapshots; PASS/FAIL event persistence; hourly/monthly analytics; cycle-time and machine-state utilization; shift/break scheduling and maintenance intervals; schedule-aware Station Status and browser push notifications; automated station-idle and PLC-disconnection email monitoring with a delivery-history API; and per-PLC-tag failure-state mappings captured in each new production event. The app stores WhatsApp contact numbers but does not send WhatsApp messages. Automated tests use mock PLCs and fake Snap7 clients; they do not prove communication with physical PLCs. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
 
 ## Contents
 
@@ -26,6 +26,8 @@ The repository currently contains a Django REST backend, an Angular dashboard, a
 - [Machine idle time and utilization](#machine-idle-time-and-utilization)
 - [Production dashboard](#production-dashboard)
 - [Station status and browser push notifications](#station-status-and-browser-push-notifications)
+- [Automated email notifications](#automated-email-notifications)
+- [Per-PLC failure-state mappings](#per-plc-failure-state-mappings)
 - [Analytics API](#analytics-api)
 - [Upgrading an existing installation](#upgrading-an-existing-installation)
 - [Authentication and access](#authentication-and-access)
@@ -108,6 +110,7 @@ Live-PLC-Dashboard/
 │   └── plc_config.json        # Create locally; intentionally git-ignored
 ├── docs/
 │   └── PLC_CONFIGURATION_UPLOAD.md
+├── commands.md
 ├── .env.example
 ├── .gitignore
 └── README.md
@@ -129,14 +132,15 @@ Live-PLC-Dashboard/
 ```powershell
 git clone https://github.com/avviiiral/Live-PLC-Dashboard.git
 cd Live-PLC-Dashboard
-git switch main
+git switch feature/automated-email-notifications
 ```
 
-If you already have the repository cloned, update the branch:
+If you already have the repository cloned, update this feature branch:
 
 ```powershell
-git switch main
-git pull origin main
+git fetch origin
+git switch feature/automated-email-notifications
+git pull --ff-only origin feature/automated-email-notifications
 ```
 
 ### 2. Create the root environment file
@@ -352,6 +356,8 @@ Django-managed tables:
 | `StationDataColumn` | Registry: (PLC, tag, data type) → physical column, with `is_active`. |
 | `PLCLiveSnapshot` | One row per PLC with the latest values and connection state. |
 | `Role`, `UserProfile` | Role hierarchy, manager relationship, stored WhatsApp contact number and assigned plant/line scope anchors used by server-side authorization. This branch does not send WhatsApp messages. |
+| `StationIdleEpisode`, `StationIdleEmailLog` | Persistent station-idle email episodes and per-level/per-recipient delivery, retry and status history. |
+| `PLCConnectionEpisode`, `PLCConnectionEmailLog` | Persistent per-PLC disconnection episodes and Super User email delivery/retry history. |
 
 Physical, service-managed tables: one `production_station_*` table per station (next section).
 
@@ -522,6 +528,87 @@ The dispatcher checks every 5 seconds by default. It persists each station idle 
 6. If subscription fails, confirm the root `.env` has non-empty VAPID values and that the private PEM path exists; restart Django after changing `.env`; allow notifications for the exact frontend origin; and confirm `/sw.js` is served successfully. In DevTools → Network, inspect `GET /api/v1/notifications/push/public-key/` and `POST /api/v1/notifications/push/subscription/`. The public-key endpoint returns 503 when the VAPID public key is missing; both endpoints require login. A 403 on the POST can indicate a session/CSRF problem; a 400 means the subscription payload failed validation.
 
 **Important:** This status is a production-activity inference, not a confirmed physical machine state. If the collector/PLC is disconnected, the station may become IDLE because no result arrives; the separate PLC communication column helps distinguish that situation. Push delivery is dependent on browser permission, valid VAPID keys, internet access to the browser push service, and the dispatcher process remaining active.
+
+
+## Automated email notifications
+
+Email monitoring runs in a dedicated Django management-command process. It is independent of the Angular browser and should be kept running separately from Django and the PLC collector.
+
+### Station idle escalation
+
+The monitor evaluates station production inactivity using the station/line shift schedule. Time outside configured shifts and scheduled breaks does not accrue. Maintenance intervals pause and close the current idle episode; after maintenance ends, a new eligible idle episode is considered. Escalation defaults are:
+
+| Eligible idle time | Recipients |
+|---:|---|
+| 15 minutes | Assigned Line Head and Maintenance users |
+| 30 minutes | Assigned HOD / Manager |
+| 45 minutes | Assigned Production Head |
+| 60 minutes | Assigned Plant Head |
+
+Recipients are resolved from active user accounts, role assignments, and the relevant plant/line scope. Each recipient/level delivery is recorded so successful emails are not repeatedly sent on each monitor poll. Failed deliveries are retained for retry with backoff. Missing recipients are reported in the monitor log; configure the required user email addresses and assignments before relying on the escalation chain.
+
+### PLC disconnection
+
+Each active PLC is monitored independently using its live communication snapshot. The default alert threshold is 30 eligible shift minutes. The timer accrues only during configured shift time, excluding scheduled breaks, and does not depend on station ideal cycle time. PLC disconnection notifications are sent to active Django Super Users with valid email addresses. If no eligible Super User email address exists, the monitor logs the missing recipient and cannot deliver the alert.
+
+### Configure SMTP and monitor flags
+
+Copy the repository-root `.env.example` to `.env` and configure the email section. Gmail SMTP uses an App Password when the account and organization permit it; do not use the normal account password. For Google Workspace accounts, administrator policy may restrict App Passwords or require an approved SMTP relay.
+
+Example Gmail STARTTLS configuration:
+
+```dotenv
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=true
+EMAIL_USE_SSL=false
+EMAIL_HOST_USER=your-account@example.com
+EMAIL_HOST_PASSWORD=your-16-character-app-password
+DEFAULT_FROM_EMAIL=IIoT Alerts <your-account@example.com>
+EMAIL_TIMEOUT=20
+
+STATION_IDLE_EMAIL_ENABLED=false
+STATION_IDLE_EMAIL_MONITOR_INTERVAL_SECONDS=30
+STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS=900
+STATION_IDLE_EMAIL_THRESHOLD_2_SECONDS=1800
+STATION_IDLE_EMAIL_THRESHOLD_3_SECONDS=2700
+STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS=3600
+
+PLC_DISCONNECTION_EMAIL_ENABLED=false
+PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS=1800
+PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS=30
+```
+
+Keep the feature flags disabled until SMTP delivery and recipient resolution have been tested. The four station thresholds must be positive and strictly increasing. To test in a local development environment, temporarily reduce the threshold variables (for example, 30/60/90/120 seconds), then restore production values. These are email escalation thresholds; they do not change ideal cycle time or the separate browser push cadence.
+
+When the flags and recipients are configured, run migrations and start the monitor from the `backend` directory:
+
+```powershell
+python manage.py migrate
+python manage.py run_email_monitor --once
+python manage.py run_email_monitor
+```
+
+Use `--once` for one diagnostic pass; without it, the command runs continuously (30 seconds by default). Use `--interval 10` to override the loop interval. Run only one monitor process against a given local database. The monitor remains active when the dashboard browser is closed.
+
+### Email notification history
+
+Authenticated users can inspect notifications at `GET /api/v1/notifications/email/history/`. The endpoint returns recent records, with a maximum requested page size of 200. Super Users can see recipient addresses and delivery errors; other users receive records filtered to their assigned line scope and do not see recipient addresses.
+
+### SMTP troubleshooting
+
+- `SMTPServerDisconnected` during login means the server connection is closing before message delivery; it does not prove that the password is accepted. Confirm the loaded password, use a provider-approved App Password or relay, and check Workspace restrictions.
+- A successful TCP test to port 587/465 proves only that the port is reachable, not that SMTP authentication succeeds.
+- Gmail STARTTLS uses port 587 with `EMAIL_USE_TLS=true` and `EMAIL_USE_SSL=false`. Implicit SSL is an alternative on port 465 with `EMAIL_USE_TLS=false` and `EMAIL_USE_SSL=true`; do not enable both modes together.
+- Never commit `.env`, SMTP credentials, App Passwords, or private keys.
+
+
+## Per-PLC failure-state mappings
+
+Failure analysis mappings are configured per PLC tag rather than relying on one station-wide mapping. The PLC Excel import template includes an optional `State_Mapping_JSON` column. Enter a JSON object mapping raw PLC values to semantic states/failure reasons, for example `{"0":"PASS","1":"Open Circuit","2":"Short Circuit"}`. The tag must be enabled for failure analysis to contribute to the failure-reason breakdown. The import preview validates the JSON before confirmation.
+
+When a failed production event is persisted, the collector snapshots the active eligible tag configuration and its mapping into `ProductionEvent.failure_tag_config_snapshot`. Analytics use that immutable event-time snapshot so later changes to tag configuration do not silently reclassify historical failures. Events created before this feature have no reliable per-tag historical snapshot and are not reconstructed using current mappings; older records may therefore remain unclassified. Use the `diagnose_unclassified_failures` command to inspect recent failures that remain unclassified.
 
 ## Analytics API
 
