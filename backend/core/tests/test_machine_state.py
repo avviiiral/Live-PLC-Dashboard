@@ -1,11 +1,11 @@
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.test import TestCase, override_settings
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
-from core.models import MachineStateInterval, Station
+from core.models import MachineStateInterval, Station, Role, UserProfile
 from core.services.analytics import Scope, resolve_period
 from core.services.machine_state import machine_utilization
 from core.services.plc_excel import PLCWorkbookError, parse_plc_workbook
@@ -207,13 +207,33 @@ class IdleAlertTests(TestCase):
 
 
 @patch("core.services.machine_state.timezone.now", lambda: AFTER_DAY)
-class MachineUtilizationAPITests(TestCase):
+class MachineUtilizationAPITests(APITestCase):
     url = "/api/v1/dashboard/machine-utilization/"
 
     def setUp(self):
         self.station = tracked_station()
         self.client = APIClient()
-        self.client.force_authenticate(get_user_model().objects.create_user("operator", password="pw"))
+
+        user = User.objects.create_user(
+            "operator",
+            password="pw",
+        )
+
+        role, _ = Role.objects.get_or_create(
+            code="PLANT_HEAD",
+            defaults={"name": "Plant Head"},
+        )
+
+        profile = UserProfile.objects.create(
+            user=user,
+            role=role,
+        )
+
+        profile.assigned_lines.set([
+            self.station.production_line,
+        ])
+
+        self.client.force_authenticate(user)
 
     def test_requires_authentication(self):
         self.assertEqual(APIClient().get(self.url).status_code, 403)
@@ -233,11 +253,11 @@ class MachineUtilizationAPITests(TestCase):
         self.assertEqual(self.client.get(self.url, {"station_id": 99999}).status_code, 404)
 
 
-class MachineStateConfigurationTests(TestCase):
+class MachineStateConfigurationTests(APITestCase):
     def setUp(self):
         self.station = make_station(tags=TAGS, ideal=12)
         self.client = APIClient()
-        self.client.force_authenticate(get_user_model().objects.create_superuser("root", "root@example.com", "pw"))
+        self.client.force_authenticate(User.objects.create_superuser("root", "root@example.com", "pw"))
         self.url = f"/api/v1/config/stations/{self.station.pk}/"
 
     @patch("core.api.views.collector_runtime.reload_if_running", return_value="reloaded")

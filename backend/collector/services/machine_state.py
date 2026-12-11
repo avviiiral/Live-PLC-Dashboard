@@ -85,7 +85,7 @@ class MachineStateRecorder:
             open_row is not None
             and (sample.observed_at - open_row.last_observed_at).total_seconds() <= self.max_gap_seconds
         )
-        if continuous and open_row.state == sample.state:
+        if continuous and open_row is not None and open_row.state == sample.state:
             if run.last_at > open_row.last_observed_at:
                 MachineStateInterval.objects.filter(pk=open_row.pk).update(
                     last_observed_at=run.last_at, updated_at=timezone.now(),
@@ -93,7 +93,7 @@ class MachineStateRecorder:
                 open_row.last_observed_at = run.last_at
             return
 
-        if not continuous or sample.state == UNKNOWN:
+        if not continuous or open_row is None or sample.state == UNKNOWN:
             # Close at the last reliable observation; nothing after it is assumed.
             boundary = open_row.last_observed_at if open_row else sample.observed_at
         else:
@@ -109,7 +109,7 @@ class MachineStateRecorder:
                 )
             row = MachineStateInterval.objects.create(
                 station_id=station_pk, plc_id=plc_pk, state=sample.state,
-                previous_state=open_row.state if continuous else "",
+                previous_state=open_row.state if continuous and open_row is not None else "",
                 started_at=started_at, last_observed_at=max(run.last_at, started_at),
                 source_tag=sample.source_tag, raw_value=sample.raw_value,
                 connection_status=sample.connection_status, detail=sample.detail[:2000],

@@ -2,12 +2,19 @@ import re
 import unicodedata
 import uuid
 from decimal import Decimal
+from typing import TYPE_CHECKING
 
 from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Lower
 from django.utils import timezone
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+    from django_stubs_ext.db.models.manager import RelatedManager
 
 
 def slug_id(value: str) -> str:
@@ -27,10 +34,13 @@ class Plant(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    if TYPE_CHECKING:
+        lines: RelatedManager["ProductionLine"]
+
     class Meta:
         ordering = ["name"]
         constraints = [
-            models.UniqueConstraint(models.functions.Lower("name"), name="unique_plant_name_ci")
+            models.UniqueConstraint(Lower("name"), name="unique_plant_name_ci")
         ]
 
     def save(self, *args, **kwargs):
@@ -55,11 +65,16 @@ class ProductionLine(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    if TYPE_CHECKING:
+        plant_id: int
+        stations: RelatedManager["Station"]
+        shifts: RelatedManager["ProductionShift"]
+
     class Meta:
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(fields=["plant", "line_id"], name="unique_line_per_plant"),
-            models.UniqueConstraint("plant", models.functions.Lower("name"), name="unique_line_name_ci_per_plant"),
+            models.UniqueConstraint("plant", Lower("name"), name="unique_line_name_ci_per_plant"),
             models.CheckConstraint(
                 condition=Q(default_ideal_cycle_time_seconds__isnull=True)
                 | Q(default_ideal_cycle_time_seconds__gt=0),
@@ -123,11 +138,20 @@ class Station(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    if TYPE_CHECKING:
+        production_line_id: int
+        plcs: RelatedManager["PLCDevice"]
+        production_events: RelatedManager["ProductionEvent"]
+        data_table: "StationDataTable"
+        # Present only on stations loaded by the querysets that add them:
+        active_plc_count: int  # analytics: .annotate(active_plc_count=Count("plcs", ...))
+        last_result_at: datetime | None  # monitored_stations(): latest PASS/FAIL subquery
+
     class Meta:
         ordering = ["name"]
         constraints = [
             models.UniqueConstraint(fields=["production_line", "station_id"], name="unique_station_per_line"),
-            models.UniqueConstraint("production_line", models.functions.Lower("name"), name="unique_station_name_ci_per_line"),
+            models.UniqueConstraint("production_line", Lower("name"), name="unique_station_name_ci_per_line"),
             models.CheckConstraint(
                 condition=Q(ideal_cycle_time_seconds__isnull=True) | Q(ideal_cycle_time_seconds__gt=0),
                 name="station_ideal_cycle_time_positive",
@@ -238,6 +262,11 @@ class PLCDevice(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    if TYPE_CHECKING:
+        tags: RelatedManager["PLCTag"]
+        # Present only on PLCs loaded with Prefetch("tags", to_attr="active_tags") (analytics.station_live).
+        active_tags: list["PLCTag"]
+
     class Meta:
         ordering = ["name"]
         constraints = [
@@ -266,6 +295,9 @@ class PLCTag(models.Model):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    if TYPE_CHECKING:
+        plc_id: int
 
     class Meta:
         ordering = ["id"]
@@ -300,6 +332,10 @@ class ProductionEvent(models.Model):
     production_date = models.DateField(null=True, blank=True)
     hour_bucket_start = models.DateTimeField(null=True, blank=True)
     hour_bucket_end = models.DateTimeField(null=True, blank=True)
+
+    if TYPE_CHECKING:
+        station_id: int
+        plc_id: int
 
     class Meta:
         ordering = ["-occurred_at"]
@@ -371,6 +407,9 @@ class MachineStateInterval(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    if TYPE_CHECKING:
+        station_id: int
+
     class Meta:
         ordering = ["-started_at"]
         indexes = [
@@ -435,6 +474,9 @@ class StationDataTable(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    if TYPE_CHECKING:
+        columns: RelatedManager["StationDataColumn"]
+
     class Meta:
         ordering = ["table_name"]
 
@@ -457,6 +499,9 @@ class StationDataColumn(models.Model):
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    if TYPE_CHECKING:
+        plc_id: int
 
     class Meta:
         ordering = ["id"]
@@ -516,6 +561,12 @@ class UserProfile(models.Model):
     manager = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="managed_profiles")
     whatsapp_number = models.CharField(max_length=20, blank=True)
 
+    if TYPE_CHECKING:
+        objects: models.Manager["UserProfile"]
+        user_id: int
+        manager_id: int | None
+        managed_profiles: RelatedManager["UserProfile"]
+
     def __str__(self):
         return f"{self.user.username} / {self.role.name}"
 
@@ -553,6 +604,9 @@ class StationStatusNotification(models.Model):
     last_sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    if TYPE_CHECKING:
+        station_id: int
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["station", "last_result_at"], name="unique_station_idle_episode")]

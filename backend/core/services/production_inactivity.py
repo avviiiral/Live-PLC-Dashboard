@@ -107,6 +107,58 @@ def _status_item(station, evaluation, now):
     return item
 
 
+
+def _current_shift_idle_metrics(station, evaluation, now, result_times):
+    """Return completed idle gaps accumulated during the active shift.
+
+    The live gap after the latest result remains represented by the existing
+    active idle timer. This KPI sums only completed result-to-result gaps,
+    applying the idle threshold independently to each gap.
+    """
+    from datetime import timedelta
+
+    from core.services.production_schedule import _occurrences, active_seconds, schedule_state
+
+    config = evaluation.config
+    shift, _ = schedule_state(config.shifts, config.timezone, now)
+    threshold = config.threshold_seconds
+    empty = {
+        "current_shift_idle_seconds": None,
+        "current_shift_scheduled_seconds": None,
+        "current_shift_idle_percent": None,
+    }
+    if shift is None or threshold is None or evaluation.status in {"maintenance", "not_configured"}:
+        return empty
+
+    local_day = now.astimezone(config.timezone).date()
+    bounds = None
+    for candidate_day in (local_day - timedelta(days=1), local_day):
+        for candidate_shift, start, end, _ in _occurrences(config.shifts, config.timezone, candidate_day):
+            if candidate_shift == shift and start <= now < end:
+                bounds = (start, min(end, now))
+                break
+        if bounds is not None:
+            break
+    if bounds is None:
+        return empty
+
+    shift_start, shift_end = bounds
+    exclusions = evaluation.exclusions
+    scheduled = active_seconds(config.shifts, config.timezone, shift_start, shift_end, exclusions)
+    completed_results = [stamp for stamp in result_times if shift_start <= stamp < shift_end]
+    idle_total = 0.0
+    for previous, current in zip(completed_results, completed_results[1:]):
+        eligible_gap = active_seconds(config.shifts, config.timezone, previous, current, exclusions)
+        idle_total += max(0.0, eligible_gap - threshold)
+
+    idle_total = round(idle_total, 3)
+    scheduled = round(scheduled, 3)
+    return {
+        "current_shift_idle_seconds": idle_total,
+        "current_shift_scheduled_seconds": scheduled,
+        "current_shift_idle_percent": round(idle_total / scheduled * 100, 2) if scheduled > 0 else 0.0,
+    }
+
 def production_inactivity_data(scope, now=None):
     """Return the status of every active station in ``scope``, aggregating all of its PLCs."""
     now = now or timezone.now()
@@ -118,10 +170,52 @@ def production_inactivity_data(scope, now=None):
     elif scope.plant is not None:
         stations = stations.filter(production_line__plant=scope.plant)
 
-    statuses = [
-        _status_item(station, evaluate_station(station, station.last_result_at, now), now)
-        for station in stations
+    station_list = list(stations)
+    evaluations = [
+        (station, evaluate_station(station, station.last_result_at, now))
+        for station in station_list
     ]
+    # One bulk event query keeps this KPI from adding per-station queries.
+    result_times_by_station = defaultdict(list)
+    active_configs = [
+        evaluation.config for _, evaluation in evaluations
+        if evaluation.current_shift is not None and evaluation.config.threshold_seconds is not None
+    ]
+    if active_configs:
+        shift_starts = []
+        from datetime import timedelta
+        from core.services.production_schedule import _occurrences
+        for _, evaluation in evaluations:
+            config = evaluation.config
+            if evaluation.current_shift is None or config.threshold_seconds is None:
+                continue
+            local_day = now.astimezone(config.timezone).date()
+            found_start = None
+            for candidate_day in (local_day - timedelta(days=1), local_day):
+                for candidate_shift, start, end, _ in _occurrences(config.shifts, config.timezone, candidate_day):
+                    if candidate_shift == evaluation.current_shift and start <= now < end:
+                        found_start = start
+                        break
+                if found_start is not None:
+                    break
+            if found_start is not None:
+                shift_starts.append(found_start)
+        if shift_starts:
+            for station_id, occurred_at in ProductionEvent.objects.filter(
+                station_id__in=[station.pk for station, _ in evaluations],
+                result__in=RESULTS,
+                occurred_at__gte=min(shift_starts),
+                occurred_at__lt=now,
+            ).order_by("station_id", "occurred_at", "pk").values_list("station_id", "occurred_at"):
+                result_times_by_station[station_id].append(occurred_at)
+
+    statuses = []
+    for station, evaluation in evaluations:
+        item = _status_item(station, evaluation, now)
+        item.update(_current_shift_idle_metrics(
+            station, evaluation, now, result_times_by_station.get(station.pk, []),
+        ))
+        statuses.append(item)
     return {
         "statuses": statuses,
         "alerts": [item for item in statuses if item["status"] == "idle"],
@@ -187,13 +281,14 @@ def dispatch_due_station_status_notifications(now=None, limit=200):
             else:
                 current = checkpoint
         sent = current.notification_number if current else 0
-        if current and evaluation.monitoring_enabled:
-            due = evaluation.due_at(evaluation.config.threshold_seconds + sent * REPEAT_NOTIFICATION_SECONDS)
+        threshold = evaluation.config.threshold_seconds  # never None while monitoring is enabled
+        if current and evaluation.monitoring_enabled and threshold is not None:
+            due = evaluation.due_at(threshold + sent * REPEAT_NOTIFICATION_SECONDS)
             if due != current.next_due_at:
                 current.next_due_at = due
                 current.save(update_fields=["next_due_at", "updated_at"])
         if evaluation.status == "idle" and notifications_reached(
-            evaluation.active_idle_seconds, evaluation.config.threshold_seconds,
+            evaluation.active_idle_seconds, threshold,
         ) > sent:
             due_station_ids.append(station.pk)
     # Checkpoints of stations, lines or plants that are no longer active.
@@ -225,9 +320,10 @@ def _claim_notification(station_id, now):
             return None
         # Re-evaluate under the lock: a concurrent pass or a new result may have changed the episode.
         evaluation = evaluate_station(station, station.last_result_at, now)
-        if evaluation.status != "idle":
-            return None
         threshold = evaluation.config.threshold_seconds
+        # An idle status always has a configured threshold and a running idle clock.
+        if evaluation.status != "idle" or threshold is None or evaluation.active_idle_seconds is None:
+            return None
         checkpoint, _ = StationStatusNotification.objects.select_for_update().get_or_create(
             station_id=station_id, last_result_at=station.last_result_at,
         )
@@ -265,10 +361,21 @@ def _subscription_can_access_station(subscription, station_scope):
         return False
 
     role_code = profile.role.code
-    if role_code in {"PLANT_HEAD", "PRODUCTION_HEAD", "HOD_MANAGER"}:
-        return profile.assigned_lines.filter(plant_id=station_scope["plant_id"]).exists()
+
+    # Plant Head and Production Head can receive notifications
+    # for any line inside their assigned plant scope.
+    if role_code in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
+        return profile.assigned_lines.filter(
+            plant_id=station_scope["plant_id"]
+        ).exists()
+
+    # HOD / Manager, Line Head and Maintenance must match
+    # the exact assigned production line.
     if role_code in {"HOD_MANAGER", "LINE_HEAD", "MAINTENANCE"}:
-        return profile.assigned_lines.filter(pk=station_scope["line_id"]).exists()
+        return profile.assigned_lines.filter(
+            pk=station_scope["line_id"]
+        ).exists()
+
     return False
 
 

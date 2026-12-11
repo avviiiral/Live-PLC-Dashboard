@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from typing import Literal, overload
 
 from django.conf import settings
 from django.db.models import Avg, Count, Max, Min, Prefetch, Q
@@ -157,15 +158,20 @@ def _parse_date(params, name):
         raise AnalyticsRequestError(f"{name} must be a date in YYYY-MM-DD format.") from exc
 
 
+@overload
+def resolve_period(params, require_dates: Literal[True]) -> Period: ...
+@overload
+def resolve_period(params, require_dates: bool = False) -> Period | None: ...
 def resolve_period(params, require_dates: bool = False) -> Period | None:
     date_from = _parse_date(params, "date_from")
     date_to = _parse_date(params, "date_to")
-    if date_from is None and date_to is None:
+    # A single given date is used for both ends of the range.
+    date_from = date_from or date_to
+    date_to = date_to or date_from
+    if date_from is None or date_to is None:
         if not require_dates:
             return None
         date_from = date_to = local_today()
-    date_from = date_from or date_to
-    date_to = date_to or date_from
     if date_from > date_to:
         raise AnalyticsRequestError("date_from must be on or before date_to.")
     span = (date_to - date_from).days + 1
@@ -527,18 +533,19 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
 def _breakdown(scope: Scope, period: Period) -> dict:
     """Production of the next hierarchy level below the scope."""
     events = _events(scope, period)
-    if scope.level == "all":
-        level, key, items = "plant", "plant", list(Plant.objects.all().order_by("name"))
-        code = "plant_id"
-    elif scope.level == "plant":
-        level, key, items = "line", "production_line", list(scope.plant.lines.all().order_by("name"))
-        code = "line_id"
-    elif scope.level == "line":
-        level, key, items = "station", "station", list(scope.line.stations.all().order_by("name"))
-        code = "station_id"
-    else:
+    # Same precedence as Scope.level: station, line, plant, all.
+    if scope.station is not None:
         level, key, items = "plc", "plc", list(scope.station.plcs.all().order_by("name"))
         code = "plc_id"
+    elif scope.line is not None:
+        level, key, items = "station", "station", list(scope.line.stations.all().order_by("name"))
+        code = "station_id"
+    elif scope.plant is not None:
+        level, key, items = "line", "production_line", list(scope.plant.lines.all().order_by("name"))
+        code = "line_id"
+    else:
+        level, key, items = "plant", "plant", list(Plant.objects.all().order_by("name"))
+        code = "plant_id"
     rows = {row[key]: row for row in events.values(key).annotate(**PRODUCTION_AGGREGATES)}
     entries = []
     for item in items:

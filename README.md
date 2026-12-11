@@ -4,7 +4,7 @@ A configurable Industrial IoT platform for monitoring PLC-connected production s
 
 The repository currently contains a Django REST backend, an Angular dashboard, and a database-backed PLC collector runtime. The application is designed for local/on-premises operation: the database can remain on the factory or development machine, and PLC connection details are kept in private local configuration rather than committed to Git.
 
-> **Implementation status:** The current implementation includes hierarchy configuration, session-based authentication, PLC Excel configuration import, Siemens S7 and mock adapters, production-event detection/persistence, one physical database table per station, live PLC snapshots, measured cycle times, per-station ideal cycle times, hourly production analytics and an API-backed production dashboard with near-live refresh. The automated test suites use the mock adapter and fake Snap7 clients; they do not prove communication with physical PLCs. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
+> **Implementation status:** The current implementation includes plant/line/station hierarchy and PLC configuration, session authentication, scoped role-based user management, PLC Excel import, Siemens S7 and mock adapters, production-event detection and persistence, one physical production table per station, live PLC snapshots, measured and ideal cycle times, hourly/monthly analytics, line/station production schedules, shift breaks, station maintenance intervals, machine-state utilization, schedule-aware Station Status, and browser push notifications. User Management stores WhatsApp contact numbers, but this branch does not implement outbound WhatsApp message delivery. Automated tests use mock PLCs and fake Snap7 clients; they do not prove communication with physical PLCs. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
 
 ## Contents
 
@@ -30,6 +30,7 @@ The repository currently contains a Django REST backend, an Angular dashboard, a
 - [Upgrading an existing installation](#upgrading-an-existing-installation)
 - [Authentication and access](#authentication-and-access)
 - [Tests and build checks](#tests-and-build-checks)
+- [Commands reference](commands.md)
 - [Troubleshooting](#troubleshooting)
 - [Security notes](#security-notes)
 
@@ -82,12 +83,13 @@ Live-PLC-Dashboard/
 ├── backend/
 │   ├── collector/
 │   │   ├── adapters/          # Mock and Siemens S7 adapters
+│   │   ├── management/commands/ # monitor_cycle_signals
 │   │   ├── services/          # Polling, event detection + cycle timing, persistence,
 │   │   │                      # live snapshots, runtime
 │   │   └── tests/
 │   ├── core/
 │   │   ├── api/               # Authentication, configuration and dashboard endpoints
-│   │   ├── management/        # runserver, sync_plc_config and sync_station_tables commands
+│   │   ├── management/commands/ # runserver, sync, diagnostics and push dispatcher commands
 │   │   ├── migrations/
 │   │   ├── services/          # PLC config, Excel import, station tables, time buckets,
 │   │   │                      # production analytics
@@ -97,7 +99,7 @@ Live-PLC-Dashboard/
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/app/
-│   │   ├── pages/             # Login, overview (dashboard + SVG charts), configuration
+│   │   ├── pages/             # Login, overview/charts, configuration, stations and user management
 │   │   └── services/          # Auth, configuration and dashboard API clients
 │   ├── src/testing/           # Shared test fixtures
 │   ├── package.json
@@ -227,7 +229,7 @@ The backend loads the root-level `.env` file. The committed `.env.example` docum
 | `DB_ENGINE` | Database backend | `sqlite` |
 | `SQLITE_PATH` | SQLite file path, relative to repo root unless absolute | `backend/db.sqlite3` |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT` | PostgreSQL connection settings | Local PostgreSQL values |
-| `COLLECTION_ENABLED` | Start collector threads with custom runserver | `false` by default |
+| `COLLECTION_ENABLED` | Start collector threads with custom runserver | `false` when omitted; the committed example sets `true`, so set it to `false` during initial setup |
 | `PLC_MODE` | Adapter mode: `mock` or `siemens` | `mock` |
 | `PRODUCTION_REPORTING_TIMEZONE` | IANA timezone for production dates and hour buckets | `Asia/Kolkata` |
 | `LIVE_SNAPSHOT_STALE_SECONDS` | Minimum age (seconds) after which a PLC reading counts as stale; the effective threshold is the larger of this and 3 × the station polling interval | `15` |
@@ -264,7 +266,7 @@ The JSON schema is validated by `backend/core/services/plc_config.py`. At a high
 - PLCs with `plc_id`, `name`, `ip_address`, `protocol`, `rack`, `slot`, and `tags[]`
 - Tags with `name`, `address`, `data_type`, and `role`
 
-Supported configuration values currently include Siemens S7 (`siemens_s7`), signed 16-bit integer tags (`int16`), and `measurement` / `result` tag roles. Each PLC must include the station's configured trigger tag.
+Supported configuration values currently include Siemens S7 (`siemens_s7`), signed 16-bit integer tags (`int16`), and `measurement`, `result`, or `machine_state` tag roles. Each PLC must include the station's configured trigger tag.
 
 After creating the private JSON file, run the bootstrap command from `backend`:
 
@@ -299,7 +301,7 @@ Required `PLC_Tags` columns:
 | `Tag_Name` | Tag name |
 | `Address` | Siemens marker WORD address, e.g. `MW3008` |
 | `Data_Type` | Currently `int16` |
-| `Role` | `measurement` or `result` |
+| `Role` | `measurement`, `result`, or `machine_state` |
 
 Use one row per tag and repeat the PLC metadata on every row for that PLC. Each PLC must have exactly one result tag, and its name must match the selected station's `event_detection_config.trigger_tag`.
 
@@ -349,7 +351,7 @@ Django-managed tables:
 | `StationDataTable` | Registry: station → physical table name (never changes once created). |
 | `StationDataColumn` | Registry: (PLC, tag, data type) → physical column, with `is_active`. |
 | `PLCLiveSnapshot` | One row per PLC with the latest values and connection state. |
-| `Role`, `UserProfile` | Role hierarchy, manager relationship, WhatsApp contact and assigned-line scope anchors used by server-side authorization. |
+| `Role`, `UserProfile` | Role hierarchy, manager relationship, stored WhatsApp contact number and assigned plant/line scope anchors used by server-side authorization. This branch does not send WhatsApp messages. |
 
 Physical, service-managed tables: one `production_station_*` table per station (next section).
 
@@ -460,17 +462,25 @@ The page polls every 4 seconds while visible. A new refresh never starts while t
 
 ## Station Status and browser push notifications
 
-The overview replaces the former Production Inactivity panel with **Station Status**. Status is derived from the station's most recent PASS/FAIL production result across **all active PLCs assigned to that station**; it does not require a physical machine-state tag.
+Station Status is based on the latest PASS/FAIL production result across **all active PLCs assigned to a station**. It is a production-activity indicator, not a direct physical machine-state signal. PLC connectivity is reported separately.
 
-| State | Rule |
+The idle clock uses **eligible scheduled production time**, not raw wall-clock time. A station's effective idle threshold is:
+
+`2 × effective ideal cycle time + 30 seconds`
+
+The effective ideal cycle time and schedule can each be inherited from the production line or overridden at station level. Only time inside an enabled shift counts. Configured shift breaks and active maintenance intervals are excluded, so the idle clock pauses during breaks, outside shifts, and maintenance.
+
+| Status | Meaning |
 |---|---|
-| LIVE | Latest PASS/FAIL result is no more than 60 seconds old |
-| IDLE | Latest PASS/FAIL result is more than 60 seconds old |
-| NO DATA | No PASS/FAIL result has ever been recorded for the station |
+| LIVE | A PASS/FAIL result exists and eligible idle time has not reached the effective threshold. |
+| IDLE | Eligible idle time since the latest PASS/FAIL result has reached the effective threshold. |
+| OUTSIDE SHIFT | The current time is outside an enabled production shift; the idle clock is paused. |
+| ON BREAK | The current time is within an enabled shift break; the idle clock is paused. |
+| MAINTENANCE | An active station maintenance interval is in progress; idle monitoring is paused. |
+| NO DATA | The station has no recorded PASS/FAIL result yet; it does not generate an idle notification. |
+| NOT CONFIGURED | A usable ideal cycle time or enabled shift schedule is missing; idle monitoring and notifications are disabled. |
 
-Idle duration is always measured from the actual timestamp of the latest PASS/FAIL result, including the first 60 seconds. PLC communication health is shown separately, so a stale/disconnected PLC is not silently represented as a physical machine stop.
-
-After 2 minutes without a result, the backend sends the first browser push notification. While the same idle episode continues, notifications repeat every 2 minutes. A newer PASS/FAIL event changes the episode identity and stops the old notification schedule. Stations with no production history remain NO DATA and are not alerted.
+The first browser push is sent when the station reaches its effective idle threshold. Further notifications repeat every **120 eligible seconds** while the same idle episode continues. A new PASS/FAIL result resets the episode. Maintenance and station deactivation also end the current episode. The dashboard status endpoint and the dispatcher use the same schedule calculation in `core/services/production_schedule.py`.
 
 ### Enable browser push
 
@@ -526,6 +536,8 @@ All endpoints are `GET`, require an authenticated session (or HTTP Basic, as for
 | `/api/v1/dashboard/station-live/` | Active PLCs in scope with effective status (including `STALE`), last read times, last error and latest tag values |
 | `/api/v1/dashboard/recent-events/` | Latest events in scope and period; `limit` 1–100 (default 20); tag values at station scope |
 | `/api/v1/dashboard/machine-utilization/` | `status` (`available` / `not_configured`), configured stations and machines, running / idle / unknown / monitored / elapsed seconds with utilization and idle percentages for the period and for every hour (plus hourly production and average cycle time), and current idle alerts in scope |
+| `/api/v1/dashboard/production-inactivity/` | Schedule-aware Station Status for each active station in scope, latest PASS/FAIL result, eligible idle duration, effective idle threshold, schedule state and next notification time |
+| `/api/v1/dashboard/station-maintenance/` | Reads station maintenance state and accepts maintenance start/end updates for stations in the caller's authorized scope |
 
 Ideal cycle time: `GET`/`PATCH /api/v1/config/stations/<id>/` (superuser, CSRF token required for session requests). `GET /api/v1/config/stations/?line_id=` and `POST /api/v1/config/stations/` also return and accept `ideal_cycle_time_seconds`.
 
@@ -542,6 +554,12 @@ python manage.py sync_station_tables --backfill
 - `0007_machine_state`: machine-state tag role, station `machine_state_config`, and `MachineStateInterval`.
 - `0008_station_inactivity_threshold`: per-station production-result inactivity threshold configuration.
 - `0009_station_status_push`: browser push subscriptions and persisted station idle-notification checkpoints.
+- `0010_station_maintenance`: station maintenance start/end fields.
+- `0011_production_schedule`: line-level ideal cycle time, inherited/custom station modes, production shifts and shift breaks.
+- `0012_station_cycle_time_mode_backfill`: backfills existing station cycle-time configuration into the new mode model.
+- `0013_station_cycle_time_mode_constraint`: enforces consistency between station cycle-time overrides and configuration modes.
+- `0014_station_maintenance_intervals`: records maintenance episodes as intervals with database integrity constraints.
+- `0015_user_management_hierarchy`: manager relationships, WhatsApp contact numbers and role hierarchy updates.
 
 Earlier migrations also add production analytics fields and hour-bucket backfill. Existing station production tables are not dropped by these migrations. After migrating, run `python manage.py sync_station_tables --backfill` if an older installation needs its per-station physical tables created or populated; the command skips rows already copied and can be re-run.
 
@@ -610,7 +628,9 @@ npm test -- --watch=false
 npm run build
 ```
 
-The backend suite covers API behavior, PLC Excel validation/replacement, collector event detection, cycle timing, dual persistence and duplicate prevention, station table creation/extension, live snapshots, hour buckets including midnight and hour boundaries, plant/line/station aggregation, date filtering, station LIVE/IDLE/NO DATA boundaries, VAPID subscription API behavior, and push-dispatch scheduling/reset behavior. The frontend suite covers hierarchy loading, cascading filters, API integration, chart rendering, polling, empty states and error handling. A passing automated test suite does not replace hardware-in-the-loop testing or production security review.
+See [commands.md](commands.md) for the command reference, including environment/version checks, backend management commands, PLC diagnostics, push dispatch, and frontend scripts.
+
+The backend suite covers API behavior, PLC Excel validation/replacement, collector event detection, cycle timing, dual persistence and duplicate prevention, station table creation/extension, live snapshots, hour buckets including midnight and hour boundaries, plant/line/station aggregation, date filtering, schedule-aware status transitions and notification timing, VAPID subscription API behavior, maintenance intervals, production schedules, and role/scope permissions. The frontend suite covers hierarchy loading, cascading filters, API integration, chart rendering, polling, empty states, maintenance/schedule workflows, user management and error handling. A passing automated test suite does not replace hardware-in-the-loop testing or production security review.
 
 ### Mock PLC testing
 

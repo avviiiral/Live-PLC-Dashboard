@@ -6,6 +6,7 @@ const status = (overrides: Partial<StationStatus>): StationStatus => ({
   id: 'station:1', station: { id: 1, code: 'S1', name: 'Station 1' },
   line: { id: 1, code: 'L', name: 'Line' }, plant: { id: 1, code: 'P', name: 'Plant' },
   last_result: 'PASS', last_result_at: '2026-12-07T06:30:00+00:00', elapsed_seconds: 30, active_idle_seconds: 30,
+  current_shift_idle_seconds: 0, current_shift_scheduled_seconds: 3600, current_shift_idle_percent: 0,
   status: 'live', connection_status: 'connected', next_notification_at: null,
   effective_cycle_time_seconds: 45, idle_multiplier: 2, idle_grace_seconds: 30, idle_threshold_seconds: 120,
   cycle_time_mode: 'INHERIT', schedule_mode: 'INHERIT', effective_schedule_source: 'line',
@@ -35,6 +36,22 @@ describe('Station status panel', () => {
     const notes = (fixture.nativeElement as HTMLElement).querySelectorAll('.alert-note');
     expect(notes.length).toBe(1);
     expect(notes[0].textContent).toContain('Idle for 2m');
+  });
+
+  it('shows cumulative idle time and percentage for the current shift', () => {
+    const fixture = TestBed.createComponent(ProductionInactivityStatusComponent);
+    fixture.componentRef.setInput('statuses', [
+      status({
+        current_shift_idle_seconds: 4500,
+        current_shift_scheduled_seconds: 30600,
+        current_shift_idle_percent: 14.71,
+      }),
+    ]);
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Idle this shift');
+    expect(text).toContain('1h 15m');
+    expect(text).toContain('14.71% of scheduled shift time');
   });
 
   it('distinguishes every schedule-aware state', () => {

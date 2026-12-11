@@ -1,9 +1,9 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
-from rest_framework.test import APIClient
+from django.contrib.auth.models import User
+from django.test import override_settings
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import PLCLiveSnapshot, Role, Station, UserProfile
 from core.services.station_tables import clear_schema_cache
@@ -19,12 +19,11 @@ def url(name):
 
 @patch("core.services.time_buckets.timezone.now", lambda: TODAY)
 @patch("core.services.analytics.timezone.now", lambda: TODAY)
-class DashboardAPITests(TestCase):
+class DashboardAPITests(APITestCase):
     @classmethod
     def setUpTestData(cls):
-        users = get_user_model()
-        cls.admin = users.objects.create_superuser("root", "root@example.com", "pw")
-        cls.operator = users.objects.create_user("operator", password="pw")
+        cls.admin = User.objects.create_superuser("root", "root@example.com", "pw")
+        cls.operator = User.objects.create_user("operator", password="pw")
         cls.middle = make_station(plcs=("PLC_01", "PLC_02"), ideal=12)
         cls.final = make_station(station_name="Final Testing", plcs=("PLC_01",), ideal=9.5)
         cls.winding = make_station(line_name="32 Amp Auto", station_name="Coil Winding")
@@ -301,11 +300,10 @@ class DashboardAPITests(TestCase):
         self.assertEqual({plc["code"]: plc["status"] for plc in live["plcs"]}["PLC_02"], "CONNECTED")
 
 
-class IdealCycleTimeConfigurationTests(TestCase):
+class IdealCycleTimeConfigurationTests(APITestCase):
     def setUp(self):
-        users = get_user_model()
-        self.admin = users.objects.create_superuser("root", "root@example.com", "pw")
-        self.operator = users.objects.create_user("operator", password="pw")
+        self.admin = User.objects.create_superuser("root", "root@example.com", "pw")
+        self.operator = User.objects.create_user("operator", password="pw")
         self.station = make_station()
         self.client = APIClient()
         self.client.force_authenticate(self.admin)

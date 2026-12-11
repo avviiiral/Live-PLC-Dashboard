@@ -390,9 +390,9 @@ class IdleEvaluation:
 
     def next_notification_at(self):
         """Return when the next push notification of this idle episode becomes due."""
-        if not self.monitoring_enabled:
-            return None
         threshold = self.config.threshold_seconds
+        if not self.monitoring_enabled or threshold is None:
+            return None
         reached = notifications_reached(self.active_idle_seconds, threshold)
         return self.due_at(threshold + reached * REPEAT_NOTIFICATION_SECONDS)
 
@@ -424,7 +424,8 @@ def evaluate_station(station, last_result_at, now, config=None):
 
     if maintenance_is_active(station, now):
         return result("maintenance")
-    if config.issues:
+    threshold = config.threshold_seconds
+    if config.issues or threshold is None:  # a missing threshold is always one of the issues
         return result("not_configured")
     if last_result_at is None:
         return result("no_data")
@@ -435,7 +436,7 @@ def evaluate_station(station, last_result_at, now, config=None):
     elif current_break is not None:
         status = "on_break"
     else:
-        status = "idle" if active >= config.threshold_seconds else "live"
+        status = "idle" if active >= threshold else "live"
     return result(status, active, shift, current_break)
 
 
@@ -562,7 +563,7 @@ def parse_shifts(raw):
             days = None
         enabled = _flag(item, label, errors)
         breaks = _breaks(item.get("breaks"), label, start, end, errors)
-        if None in (name, start, end, days):
+        if name is None or start is None or end is None or days is None:
             continue
         if enabled:
             length = _after(end, start) or DAY_SECONDS

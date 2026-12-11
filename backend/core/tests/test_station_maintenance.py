@@ -2,10 +2,10 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.test import TestCase
 from django.utils import timezone
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import StationMaintenanceInterval
 from core.services.production_schedule import daily_production_ideal_time
@@ -15,9 +15,9 @@ IST = ZoneInfo("Asia/Kolkata")
 MAINTENANCE_URL = "/api/v1/dashboard/station-maintenance/"
 
 
-class StationMaintenanceApiTests(TestCase):
+class StationMaintenanceApiTests(APITestCase):
     def setUp(self):
-        self.user = get_user_model().objects.create_superuser("maintenance-admin", "maintenance@example.com", "pw")
+        self.user = User.objects.create_superuser("maintenance-admin", "maintenance@example.com", "pw")
         self.station = make_station()
         self.client = APIClient()
         self.client.force_authenticate(self.user)
@@ -55,7 +55,7 @@ class StationMaintenanceApiTests(TestCase):
         )
         self.assertEqual(stopped.status_code, 200, stopped.data)
         interval.refresh_from_db()
-        self.assertIsNotNone(interval.ended_at)
+        assert interval.ended_at is not None
         self.assertGreater(interval.ended_at, interval.started_at)
 
     def test_future_maintenance_start_is_rejected(self):
@@ -101,7 +101,7 @@ class DailyProductionIdealTimeTests(TestCase):
         StationMaintenanceInterval.objects.create(
             station=station, started_at=started, ended_at=started + timedelta(hours=1),
         )
-        user = get_user_model().objects.create_superuser("summary-admin", "summary@example.com", "pw")
+        user = User.objects.create_superuser("summary-admin", "summary@example.com", "pw")
         client = APIClient()
         client.force_authenticate(user)
 

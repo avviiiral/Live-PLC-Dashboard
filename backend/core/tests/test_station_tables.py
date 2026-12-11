@@ -1,12 +1,13 @@
 import uuid
+from functools import partial
 from io import StringIO
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.core.management import call_command
 from django.db import connection, models
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import PLCTag, ProductionEvent, Station, StationDataColumn, StationDataTable
 from core.services.station_tables import (
@@ -201,10 +202,10 @@ class StationTableTests(TestCase):
     def test_duplicate_event_uuid_is_ignored(self):
         schema = ensure_station_table(self.station)
         event_uuid = uuid.uuid4()
-        row = dict(event_uuid=event_uuid, occurred_at=timezone.now(), plc_code="PLC_01", result="PASS",
-                   tag_values={"Result_MW3112": 1})
-        insert_station_rows(schema, [build_station_row(schema, **row)])
-        insert_station_rows(schema, [build_station_row(schema, **row)])
+        row = partial(build_station_row, schema, event_uuid=event_uuid, occurred_at=timezone.now(), plc_code="PLC_01",
+                      result="PASS", tag_values={"Result_MW3112": 1})
+        insert_station_rows(schema, [row()])
+        insert_station_rows(schema, [row()])
         self.assertEqual(len(rows(schema)), 1)
 
     def test_out_of_range_tag_values_stay_in_json_only(self):
@@ -277,10 +278,10 @@ class StationTableTests(TestCase):
         self.assertIn("backfilled from 1 ledger event", output.getvalue())
 
 
-class StationTableAutomationTests(TestCase):
+class StationTableAutomationTests(APITestCase):
     def setUp(self):
         clear_schema_cache()
-        self.admin = get_user_model().objects.create_superuser("root", "root@example.com", "pw")
+        self.admin = User.objects.create_superuser("root", "root@example.com", "pw")
         self.client = APIClient()
         self.client.force_authenticate(self.admin)
 

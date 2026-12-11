@@ -1,16 +1,16 @@
 from io import BytesIO
 
-from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from openpyxl import Workbook
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag, ProductionEvent
 
 
 def make_workbook(plc_rows, include_failure_column=False):
     workbook = Workbook()
-    sheet = workbook.active
+    sheet = workbook.worksheets[0]  # the default (active) sheet of a new workbook
     sheet.title = "PLC_Tags"
     headers = ["PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
                "Tag_Name", "Address", "Data_Type", "Role"]
@@ -21,17 +21,16 @@ def make_workbook(plc_rows, include_failure_column=False):
         sheet.append(row)
     output = BytesIO()
     workbook.save(output)
-    output.seek(0)
-    output.name = "plc_configuration.xlsx"
-    output.size = len(output.getvalue())
-    return output
+    return SimpleUploadedFile(
+        "plc_configuration.xlsx", output.getvalue(),
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
-class PLCImportAPITests(TestCase):
+class PLCImportAPITests(APITestCase):
     def setUp(self):
-        user_model = get_user_model()
-        self.admin = user_model.objects.create_superuser("root", "root@example.com", "test-password")
-        self.user = user_model.objects.create_user("operator", password="test-password")
+        self.admin = User.objects.create_superuser("root", "root@example.com", "test-password")
+        self.user = User.objects.create_user("operator", password="test-password")
         plant = Plant.objects.create(plant_id="P1", name="Plant 1")
         line = ProductionLine.objects.create(plant=plant, line_id="L1", name="Line 1")
         self.station = Station.objects.create(

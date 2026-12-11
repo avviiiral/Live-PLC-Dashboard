@@ -1,12 +1,12 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils.dateparse import parse_datetime
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import PLCLiveSnapshot, Role, StationStatusNotification, UserProfile, WebPushSubscription
 from core.services.analytics import Scope
@@ -69,6 +69,55 @@ class StationStatusTests(TestCase):
         alert = self.data(NOW + timedelta(seconds=1))["alerts"][0]
         self.assertEqual(alert["active_idle_seconds"], 120)
         self.assertEqual(alert["elapsed_seconds"], 120)
+
+    def test_current_shift_idle_counts_completed_gaps_only(self):
+        make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 10), plc_code="PLC_02")
+        status = self.status(ist(2026, 12, 7, 8, 11))
+        self.assertEqual(status["current_shift_idle_seconds"], 480)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 660)
+        self.assertEqual(status["current_shift_idle_percent"], 72.73)
+
+    def test_idle_threshold_crossing_uses_each_gap_not_total_shift_gap(self):
+        make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 2, 30))
+        make_event(self.station, ist(2026, 12, 7, 8, 5))
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        # Two separate 2m30s gaps each contribute 30 seconds over the threshold.
+        self.assertEqual(status["current_shift_idle_seconds"], 60)
+
+    def test_current_shift_idle_excludes_breaks(self):
+        self.station.production_line.shifts.all().delete()
+        configure(self.station, breaks=[("08:03", "08:05")])
+        make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 9), plc_code="PLC_02")
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        # 7 eligible minutes between results minus the 2-minute threshold.
+        self.assertEqual(status["current_shift_idle_seconds"], 300)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 480)
+
+    def test_shift_kpi_threshold_can_span_across_a_break(self):
+        self.station.production_line.shifts.all().delete()
+        configure(self.station, breaks=[("08:01", "08:04")])
+        make_event(self.station, ist(2026, 12, 7, 8, 0))
+        make_event(self.station, ist(2026, 12, 7, 8, 9), plc_code="PLC_02")
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        # 6 eligible minutes span the break; subtract the 2-minute threshold.
+        self.assertEqual(status["current_shift_idle_seconds"], 240)
+
+    def test_shift_kpi_does_not_count_idle_before_first_shift_result(self):
+        status = self.status(ist(2026, 12, 7, 8, 10))
+        self.assertEqual(status["current_shift_idle_seconds"], 0)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 600)
+
+    def test_current_shift_idle_resets_at_new_shift_boundary(self):
+        self.station.production_line.shifts.all().delete()
+        add_shift(self.station.production_line, "06:00", "14:00", name="Morning")
+        add_shift(self.station.production_line, "14:00", "22:00", name="Evening")
+        make_event(self.station, ist(2026, 12, 7, 13, 55))
+        status = self.status(ist(2026, 12, 7, 14, 5))
+        self.assertEqual(status["current_shift_idle_seconds"], 0)
+        self.assertEqual(status["current_shift_scheduled_seconds"], 300)
 
     def test_threshold_follows_the_effective_cycle_time(self):
         self.station.cycle_time_mode, self.station.ideal_cycle_time_seconds = "CUSTOM", 90
@@ -193,7 +242,7 @@ class StationPushDispatcherTests(TestCase):
     def setUp(self):
         self.station = make_station(plcs=("PLC_01", "PLC_02"))
         self.shift = configure(self.station)
-        self.user = get_user_model().objects.create_user("push-user", password="pw")
+        self.user = User.objects.create_user("push-user", password="pw")
         role, _ = Role.objects.get_or_create(code="HOD_MANAGER", defaults={"name": "HOD / Manager"})
         profile = UserProfile.objects.create(user=self.user, role=role)
         profile.assigned_lines.set([self.station.production_line])
@@ -219,7 +268,7 @@ class StationPushDispatcherTests(TestCase):
         make_event(self.station, NOW - timedelta(seconds=150))
         make_event(other_station, NOW - timedelta(seconds=150))
 
-        other_user = get_user_model().objects.create_user("other-line-reader", password="pw")
+        other_user = User.objects.create_user("other-line-reader", password="pw")
         role, _ = Role.objects.get_or_create(code="LINE_HEAD", defaults={"name": "Line Head"})
         other_profile = UserProfile.objects.create(user=other_user, role=role)
         other_profile.assigned_lines.set([other_station.production_line])
@@ -228,7 +277,7 @@ class StationPushDispatcherTests(TestCase):
             p256dh="p256dh", auth="auth",
         )
 
-        unassigned_user = get_user_model().objects.create_user("unassigned-reader", password="pw")
+        unassigned_user = User.objects.create_user("unassigned-reader", password="pw")
         WebPushSubscription.objects.create(
             user=unassigned_user, endpoint="https://push.example.test/unassigned",
             p256dh="p256dh", auth="auth",
@@ -373,10 +422,10 @@ class StationPushDispatcherTests(TestCase):
         self.assertEqual(send.call_args.args[1]["station_id"], self.station.pk)
 
 
-class StationMaintenanceApiTests(TestCase):
+class StationMaintenanceApiTests(APITestCase):
     def setUp(self):
         self.station = make_station()
-        self.user = get_user_model().objects.create_user("maintenance-user", password="pw")
+        self.user = User.objects.create_user("maintenance-user", password="pw")
         role, _ = Role.objects.get_or_create(code="MAINTENANCE", defaults={"name": "Maintenance"})
         profile = UserProfile.objects.create(user=self.user, role=role)
         profile.assigned_lines.set([self.station.production_line])

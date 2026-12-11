@@ -1,11 +1,11 @@
 """Line default and station override endpoints of the production schedule."""
 from decimal import Decimal
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
-from rest_framework.test import APIClient
+from django.test import TransactionTestCase
+from rest_framework.test import APIClient, APITestCase
 
 from core.models import ProductionShift, ShiftBreak
 from core.tests.factories import make_station
@@ -22,11 +22,10 @@ NIGHT_SHIFT = {"name": "Night", "start_time": "22:00", "end_time": "06:00", "wor
                "breaks": [{"name": "Meal", "start_time": "02:00", "end_time": "02:30"}]}
 
 
-class ScheduleApiTestCase(TestCase):
+class ScheduleApiTestCase(APITestCase):
     def setUp(self):
-        users = get_user_model()
-        self.admin = users.objects.create_superuser("root", "root@example.com", "pw")
-        self.operator = users.objects.create_user("operator", password="pw")
+        self.admin = User.objects.create_superuser("root", "root@example.com", "pw")
+        self.operator = User.objects.create_user("operator", password="pw")
         self.station = make_station()
         self.line = self.station.production_line
         self.client = APIClient()
@@ -34,7 +33,7 @@ class ScheduleApiTestCase(TestCase):
         self.line_url = f"/api/v1/config/lines/{self.line.pk}/production-schedule/"
         self.station_url = f"/api/v1/config/stations/{self.station.pk}/production-schedule/"
 
-    def put_line(self, cycle_time=45, shifts=(DAY_SHIFT,)):
+    def put_line(self, cycle_time: object = 45, shifts=(DAY_SHIFT,)):  # any JSON value, invalid ones included
         return self.client.put(
             self.line_url, {"default_ideal_cycle_time_seconds": cycle_time, "shifts": list(shifts)}, format="json",
         )
