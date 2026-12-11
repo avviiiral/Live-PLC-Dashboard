@@ -50,7 +50,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddConstraint(
             model_name="stationidleemaillog",
-            constraint=models.UniqueConstraint(fields=("episode", "escalation_level", "recipient"), name="unique_idle_email_recipient_level"),
+            constraint=models.UniqueConstraint(fields=("episode", "escalation_level", "recipient"), name="unique_idle_email_rcpt_level"),
         ),
         migrations.AddIndex(
             model_name="stationidleemaillog",
@@ -79,7 +79,7 @@ class Migration(migrations.Migration):
         ),
         migrations.AddIndex(
             model_name="plcconnectionepisode",
-            index=models.Index(fields=["status", "eligible_checkpoint_at"], name="plc_email_status_checkpoint_idx"),
+            index=models.Index(fields=["status", "eligible_checkpoint_at"], name="plc_email_status_ckpt_idx"),
         ),
         migrations.CreateModel(
             name="PLCConnectionEmailLog",
