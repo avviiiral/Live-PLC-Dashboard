@@ -137,3 +137,32 @@ Run backend checks from `backend`, then frontend checks from `frontend`:
 | `npm test -- --watch=false` | Runs frontend automated tests once. |
 | `npm run build` | Confirms the frontend compiles for production. |
 
+
+
+## Automated email notification monitor
+
+Before enabling notifications, configure SMTP credentials and recipient email addresses in the repository-root `.env`. Keep both email feature flags false until the local SMTP setup and role recipients have been verified.
+
+Run from the `backend` directory in a dedicated PowerShell terminal:
+
+| Command | What it does |
+|---|---|
+| `python manage.py run_email_monitor` | Starts continuous station-idle and PLC-disconnection email monitoring. Polls every 30 seconds by default. |
+| `python manage.py run_email_monitor --interval 15` | Checks both monitors every 15 seconds. The interval must be at least one second. |
+| `python manage.py run_email_monitor --once` | Executes one monitoring pass and exits; useful for local diagnosis. |
+| `Ctrl+C` | Stops the foreground monitor cleanly and releases its local process lock. |
+
+The monitor acquires a local process lock to prevent a second copy from running for the same checkout on the same computer. Keep it in a separate terminal from Django and Angular. It continues while the dashboard browser is closed. Do not run multiple monitor processes against a shared database from different machines.
+
+### Email notification checks
+
+Run from the `backend` directory:
+
+| Command | What it does |
+|---|---|
+| `python manage.py test core.tests.test_email_notifications` | Runs the station email escalation, PLC disconnection and email-history API tests using Django's in-memory email backend. |
+| `python manage.py check` | Runs Django system checks. |
+| `python manage.py makemigrations --check --dry-run` | Checks that model definitions and committed migrations match. |
+| `python manage.py migrate` | Applies the new email notification persistence migration and any other pending migrations. |
+
+The read-only email notification history endpoint is `GET /api/v1/notifications/email/history/`. It returns up to 100 newest records by default; use `?limit=200` for the maximum. Super Users can see recipient addresses and delivery errors. Other authenticated users only receive records inside their assigned line scope, and recipient addresses are hidden.
