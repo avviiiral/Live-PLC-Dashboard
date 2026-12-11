@@ -1,0 +1,150 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
+from django.core import mail
+from django.test import TestCase, override_settings
+
+from core.models import (
+    PLCConnectionEmailLog, PLCConnectionEpisode, PLCLiveSnapshot,
+    Role, StationIdleEmailLog, StationIdleEpisode, UserProfile,
+)
+from core.services.email_monitor import (
+    dispatch_plc_connection_emails, dispatch_station_idle_emails,
+)
+from core.tests.factories import add_shift, ist, make_event, make_station, set_line_cycle_time
+
+
+NOW = ist(2026, 12, 7, 12, 0)
+
+
+def account(username, email, role_code=None, lines=(), superuser=False):
+    user = User.objects.create_user(
+        username=username, email=email, password="test-password", is_superuser=superuser,
+    )
+    if role_code:
+        role, _ = Role.objects.get_or_create(code=role_code, defaults={"name": role_code})
+        profile = UserProfile.objects.create(user=user, role=role)
+        profile.assigned_lines.set(lines)
+    return user
+
+
+@override_settings(
+    STATION_IDLE_EMAIL_ENABLED=True,
+    PLC_DISCONNECTION_EMAIL_ENABLED=True,
+    PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS=1800,
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    DEFAULT_FROM_EMAIL="IIoT 4.0 <alerts@example.test>",
+)
+class StationIdleEmailTests(TestCase):
+    def setUp(self):
+        self.station = make_station(plcs=("PLC_01", "PLC_02"))
+        set_line_cycle_time(self.station, 30)  # 15-minute mail ladder is independent of UI idle threshold
+        add_shift(self.station.production_line, "08:00", "17:00", days=range(1, 8))
+        self.line_head = account("line", "line@example.test", "LINE_HEAD", [self.station.production_line])
+        self.maintenance = account("maint", "maint@example.test", "MAINTENANCE", [self.station.production_line])
+        self.manager = account("hod", "hod@example.test", "HOD_MANAGER", [self.station.production_line])
+        self.production = account("prod", "prod@example.test", "PRODUCTION_HEAD", [self.station.production_line])
+        self.plant = account("plant", "plant@example.test", "PLANT_HEAD", [self.station.production_line])
+
+    def set_time(self, minutes):
+        make_event(self.station, NOW - timedelta(minutes=minutes))
+
+    def test_no_email_before_first_15_minute_escalation(self):
+        self.set_time(14)
+        self.assertEqual(dispatch_station_idle_emails(now=NOW)["deliveries"], 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_15_30_45_60_minute_escalations_resolve_scope_recipients(self):
+        self.set_time(65)
+        result = dispatch_station_idle_emails(now=NOW)
+        self.assertEqual(result["deliveries"], 5)
+        self.assertEqual(
+            {item.to[0] for item in mail.outbox},
+            {
+                "line@example.test", "maint@example.test",
+                "hod@example.test", "prod@example.test", "plant@example.test",
+            },
+        )
+        episode = StationIdleEpisode.objects.get(station=self.station, status="ACTIVE")
+        self.assertEqual(episode.last_escalation_level, 4)
+        self.assertEqual(StationIdleEmailLog.objects.filter(episode=episode, delivery_status="SENT").count(), 5)
+        dispatch_station_idle_emails(now=NOW + timedelta(seconds=30))
+        self.assertEqual(len(mail.outbox), 5)
+
+    def test_maintenance_closes_current_email_episode(self):
+        self.set_time(40)
+        self.station.maintenance_started_at = NOW - timedelta(minutes=10)
+        self.station.maintenance_until = NOW + timedelta(minutes=10)
+        self.station.save(update_fields=["maintenance_started_at", "maintenance_until"])
+        dispatch_station_idle_emails(now=NOW)
+        self.assertFalse(StationIdleEpisode.objects.filter(status="ACTIVE").exists())
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_recovery_closes_episode(self):
+        self.set_time(20)
+        dispatch_station_idle_emails(now=NOW)
+        make_event(self.station, NOW - timedelta(seconds=10), result="PASS", plc_code="PLC_02")
+        dispatch_station_idle_emails(now=NOW + timedelta(seconds=5))
+        self.assertFalse(StationIdleEpisode.objects.filter(status="ACTIVE").exists())
+
+    def test_maintenance_time_is_not_counted_against_escalation(self):
+        self.set_time(40)
+        self.station.maintenance_started_at = NOW - timedelta(minutes=20)
+        self.station.maintenance_until = NOW - timedelta(minutes=10)
+        self.station.save(update_fields=["maintenance_started_at", "maintenance_until"])
+        result = dispatch_station_idle_emails(now=NOW)
+        # 20 minutes before maintenance plus 10 minutes after it is below 15-minute threshold? 
+        # Idle episode starts from the new eligible crossing only, so no retroactive alert.
+        self.assertEqual(result["deliveries"], 0)
+
+
+@override_settings(
+    PLC_DISCONNECTION_EMAIL_ENABLED=True,
+    PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS=1800,
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    DEFAULT_FROM_EMAIL="IIoT 4.0 <alerts@example.test>",
+)
+class PLCDisconnectionEmailTests(TestCase):
+    def setUp(self):
+        self.station = make_station(plcs=("PLC_01", "PLC_02"))
+        add_shift(self.station.production_line, "08:00", "17:00", days=range(1, 8))
+        self.plc1, self.plc2 = list(self.station.plcs.order_by("plc_id"))
+        self.superuser = account("root", "root@example.test", superuser=True)
+
+    def snapshot(self, plc, status, success, attempt):
+        return PLCLiveSnapshot.objects.update_or_create(
+            plc=plc,
+            defaults={
+                "connection_status": status,
+                "last_success_at": success,
+                "last_attempt_at": attempt,
+                "last_error": "timeout" if status == "DISCONNECTED" else "",
+            },
+        )[0]
+
+    def test_no_alert_before_30_eligible_minutes_and_alert_at_threshold(self):
+        self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(minutes=29), NOW - timedelta(minutes=29))
+        dispatch_plc_connection_emails(now=NOW)
+        self.assertEqual(len(mail.outbox), 0)
+
+        episode = PLCConnectionEpisode.objects.get(plc_device=self.plc1)
+        episode.eligible_disconnect_seconds = 1800
+        episode.save(update_fields=["eligible_disconnect_seconds"])
+        dispatch_plc_connection_emails(now=NOW)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["root@example.test"])
+
+    def test_two_plcs_have_independent_episodes(self):
+        self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(minutes=40), NOW - timedelta(minutes=40))
+        self.snapshot(self.plc2, "CONNECTED", NOW, NOW)
+        dispatch_plc_connection_emails(now=NOW)
+        self.assertTrue(PLCConnectionEpisode.objects.filter(plc_device=self.plc1).exists())
+        self.assertFalse(PLCConnectionEpisode.objects.filter(plc_device=self.plc2).exists())
+
+    def test_reconnection_closes_episode(self):
+        self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(minutes=5), NOW - timedelta(minutes=5))
+        dispatch_plc_connection_emails(now=NOW)
+        self.snapshot(self.plc1, "CONNECTED", NOW, NOW)
+        dispatch_plc_connection_emails(now=NOW + timedelta(seconds=5))
+        self.assertEqual(PLCConnectionEpisode.objects.get(plc_device=self.plc1).status, "RECOVERED")
