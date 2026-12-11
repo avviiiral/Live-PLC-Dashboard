@@ -4,7 +4,6 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
-from rest_framework.test import APIClient
 
 from core.models import (
     PLCConnectionEmailLog, PLCConnectionEpisode, PLCLiveSnapshot,
@@ -199,6 +198,26 @@ class PLCDisconnectionEmailTests(TestCase):
         dispatch_plc_connection_emails(now=NOW)
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["root@example.test"])
+
+
+    def test_disconnection_timer_pauses_outside_shift_and_resumes_next_shift(self):
+        disconnected = ist(2026, 12, 7, 17, 30)
+        self.snapshot(self.plc1, "DISCONNECTED", disconnected, disconnected)
+        dispatch_plc_connection_emails(now=ist(2026, 12, 7, 18, 0))
+        episode = PLCConnectionEpisode.objects.get(plc_device=self.plc1)
+        self.assertEqual(episode.eligible_disconnect_seconds, 0)
+        self.assertEqual(len(mail.outbox), 0)
+
+        dispatch_plc_connection_emails(now=ist(2026, 12, 8, 8, 15))
+        episode.refresh_from_db()
+        self.assertEqual(episode.eligible_disconnect_seconds, 900)
+        self.assertEqual(len(mail.outbox), 0)
+
+        dispatch_plc_connection_emails(now=ist(2026, 12, 8, 8, 30))
+        episode.refresh_from_db()
+        self.assertEqual(episode.eligible_disconnect_seconds, 1800)
+        self.assertEqual(episode.status, "ALERT_SENT")
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_two_plcs_have_independent_episodes(self):
         self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(minutes=40), NOW - timedelta(minutes=40))
