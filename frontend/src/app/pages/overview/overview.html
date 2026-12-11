@@ -230,9 +230,9 @@
       }
 
       <section class="panel span-4 failure-panel">
-        <header><h2>Failure reason split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} classified test failure(s)</p></header>
+        <header><h2>Failure reason split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} failed test occurrence(s) including unclassified</p></header>
         @if (!failureReasonTotal()) {
-          <div class="viz-empty compact"><strong>No classified failure reasons this hour</strong><span>Failure reasons appear here when an NG result with configured test tags is recorded.</span></div>
+          <div class="viz-empty compact"><strong>No failed test occurrences this hour</strong><span>Classified reasons and failed tests without a mapped reason are included here.</span></div>
         } @else {
           <div class="failure-pie-layout">
             <div class="failure-pie" role="img"

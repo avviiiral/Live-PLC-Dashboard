@@ -157,7 +157,10 @@ export class Overview {
     total: 0, pass: 0, fail: 0, pass_rate: null, avg_cycle_time_seconds: null, cycle_time_samples: 0,
   }));
   readonly failureReasons = computed<FailureReason[]>(() => {
-    const reasons = this.currentHourBucket()?.failure_reasons ?? [];
+    const bucket = this.currentHourBucket();
+    const reasons = [...(bucket?.failure_reasons ?? [])];
+    const unclassified = bucket?.unclassified_failures ?? 0;
+    if (unclassified > 0) reasons.push({ code: '__unclassified__', name: 'Unclassified', count: unclassified });
     const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
     return reasons.filter((reason) => reason.count > 0).map((reason) => ({
       ...reason, percentage: total ? (reason.count * 100) / total : 0,
