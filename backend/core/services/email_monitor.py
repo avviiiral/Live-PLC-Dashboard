@@ -1,0 +1,364 @@
+"""Email monitoring for station idle escalation and independent PLC outages."""
+import logging
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+from django.db.models import OuterRef, Subquery
+from django.utils import timezone
+
+from core.models import (
+    PLCDevice, PLCLiveSnapshot, ProductionEvent, Station,
+    StationIdleEmailLog, StationIdleEpisode, PLCConnectionEmailLog, PLCConnectionEpisode,
+)
+from core.services.email_delivery import (
+    deliver_log, station_idle_recipients, superuser_recipients,
+)
+from core.services.production_schedule import (
+    active_seconds, eligible_intervals, evaluate_station, schedule_prefetch,
+)
+
+logger = logging.getLogger(__name__)
+RESULTS = (ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL)
+STATION_LEVELS = (
+    (1, 900), (2, 1800), (3, 2700), (4, 3600),
+)
+
+
+def _latest_result_subquery():
+    return ProductionEvent.objects.filter(
+        station_id=OuterRef("pk"), result__in=RESULTS,
+    ).order_by("-occurred_at", "-pk").values("occurred_at")[:1]
+
+
+def _active_stations():
+    return (
+        Station.objects.filter(
+            is_active=True, production_line__is_active=True, production_line__plant__is_active=True,
+        )
+        .select_related("production_line__plant")
+        .prefetch_related(*schedule_prefetch())
+        .annotate(last_result_at=Subquery(_latest_result_subquery()))
+    )
+
+
+def _station_is_confirmed_idle(station, now):
+    if not station.last_result_at:
+        return None
+    evaluation = evaluate_station(station, station.last_result_at, now)
+    if evaluation.status != "idle" or not evaluation.monitoring_enabled:
+        return None
+    return evaluation
+
+
+def _email_payload(episode, level, now):
+    station = episode.station
+    line = station.production_line
+    idle_seconds = active_seconds(
+        # Resolve from the same configured schedule used by Station Status.
+        # Maintenance is not counted: new post-maintenance episodes are anchored
+        # at the maintenance-end time.
+        __import__("core.services.production_schedule", fromlist=["resolve_config"]).resolve_config(station).shifts,
+        __import__("core.services.time_buckets", fromlist=["reporting_timezone"]).reporting_timezone(),
+        episode.idle_started_at, now,
+    )
+    context = {
+        "plant_name": line.plant.name,
+        "line_name": line.name,
+        "station_name": station.name,
+        "station_id": station.station_id,
+        "idle_started_at": episode.idle_started_at,
+        "idle_duration_minutes": int(idle_seconds // 60),
+        "idle_duration_seconds": int(idle_seconds),
+        "escalation_level": level,
+        "last_result_at": station.last_result_at,
+        "maintenance_status": "Not under maintenance",
+        "required_action": "Inspect the station, investigate the production interruption and record maintenance when applicable.",
+    }
+    from django.template.loader import render_to_string
+    subject = f"[IIoT 4.0] Station Idle Alert - {station.name} - {context['idle_duration_minutes']} min"
+    html = render_to_string("emails/station_idle_alert.html", context)
+    body = (
+        f"{context['plant_name']} / {context['line_name']} / {station.name}\n"
+        f"Station ID: {station.station_id}\n"
+        f"Idle since: {episode.idle_started_at.isoformat()}\n"
+        f"Duration: {context['idle_duration_minutes']} minutes\n"
+        f"Escalation: {level}\n"
+        f"Last production result: {context['last_result_at']}\n"
+        f"Action: {context['required_action']}"
+    )
+    return subject, body, html
+
+
+def _begin_station_episode(station, idle_started_at):
+    try:
+        with transaction.atomic():
+            return StationIdleEpisode.objects.create(
+                station=station,
+                idle_started_at=idle_started_at,
+                status=StationIdleEpisode.State.ACTIVE,
+            )
+    except IntegrityError:
+        return StationIdleEpisode.objects.filter(
+            station=station, status=StationIdleEpisode.State.ACTIVE,
+        ).first()
+
+
+def _end_station_episode(episode, now, maintenance=False):
+    if episode is None:
+        return
+    episode.status = (
+        StationIdleEpisode.State.MAINTENANCE if maintenance
+        else StationIdleEpisode.State.RECOVERED
+    )
+    episode.recovered_at = now
+    episode.maintenance_started_at = now if maintenance else episode.maintenance_started_at
+    episode.save(update_fields=[
+        "status", "recovered_at", "maintenance_started_at", "updated_at",
+    ])
+
+
+def _dispatch_station_episode(episode, now):
+    station = episode.station
+    evaluation = _station_is_confirmed_idle(station, now)
+    if evaluation is None:
+        return 0
+
+    elapsed = active_seconds(
+        evaluation.config.shifts,
+        evaluation.config.timezone,
+        episode.idle_started_at,
+        now,
+    )
+    sent = 0
+    for level, due_seconds in STATION_LEVELS:
+        if elapsed < due_seconds or episode.last_escalation_level >= level:
+            continue
+        recipients = station_idle_recipients(station, level)
+        subject, body, html = _email_payload(episode, level, now)
+        # Each recipient has its own durable idempotency record.
+        for address in recipients:
+            log, created = StationIdleEmailLog.objects.get_or_create(
+                episode=episode,
+                escalation_level=level,
+                recipient=address,
+                defaults={"next_retry_at": now},
+            )
+            if log.delivery_status == StationIdleEmailLog.Delivery.SENT:
+                continue
+            if not created and log.next_retry_at > now:
+                continue
+            if deliver_log(log, subject, body, html):
+                sent += 1
+        # Advance the escalation only if all current recipient logs are delivered.
+        level_logs = StationIdleEmailLog.objects.filter(episode=episode, escalation_level=level)
+        if recipients and level_logs.filter(
+            delivery_status=StationIdleEmailLog.Delivery.SENT,
+        ).count() == len(recipients):
+            episode.last_escalation_level = level
+            episode.save(update_fields=["last_escalation_level", "updated_at"])
+        elif not recipients:
+            logger.error(
+                "No valid email recipients for station %s escalation level %s",
+                station.pk, level,
+            )
+            break
+        else:
+            break
+    return sent
+
+
+def dispatch_station_idle_emails(now=None):
+    """Create/close episodes and deliver due 15/30/45/60-minute escalations."""
+    if not getattr(settings, "STATION_IDLE_EMAIL_ENABLED", False):
+        return {"episodes_checked": 0, "deliveries": 0}
+    now = now or timezone.now()
+    deliveries = checked = 0
+    for station in _active_stations():
+        evaluation = _station_is_confirmed_idle(station, now)
+        current = StationIdleEpisode.objects.filter(
+            station=station, status=StationIdleEpisode.State.ACTIVE,
+        ).first()
+        if evaluation is None:
+            _end_station_episode(
+                current, now,
+                maintenance=evaluate_station(station, station.last_result_at, now).status == "maintenance"
+                if station.last_result_at else False,
+            )
+            continue
+        if current is None:
+            # The schedule-aware clock's first eligible idle threshold crossing
+            # is the episode start, not the previous product timestamp.
+            threshold = evaluation.config.threshold_seconds or 0
+            from core.services.production_schedule import moment_after
+            idle_started_at = moment_after(
+                evaluation.config.shifts,
+                evaluation.config.timezone,
+                station.last_result_at,
+                threshold,
+                now,
+                evaluation.exclusions,
+            ) or now
+            current = _begin_station_episode(station, idle_started_at)
+        if current is None:
+            continue
+        current.station = station
+        checked += 1
+        deliveries += _dispatch_station_episode(current, now)
+    return {"episodes_checked": checked, "deliveries": deliveries}
+
+
+def _plc_schedules(plc):
+    from core.services.production_schedule import resolve_config
+    config = resolve_config(plc.station)
+    return config.shifts, config.timezone
+
+
+def _advance_plc_eligible_time(episode, plc, now):
+    shifts, tz = _plc_schedules(plc)
+    start = episode.eligible_checkpoint_at or episode.disconnected_at
+    if now <= start:
+        return
+    # Keep checkpointing at the wall-clock poll instant. The interval helper
+    # excludes configured shift gaps and breaks, so time accumulates only while
+    # the owning station's effective shift is operating.
+    elapsed = active_seconds(shifts, tz, start, now)
+    if elapsed:
+        episode.eligible_disconnect_seconds += int(elapsed)
+    episode.eligible_checkpoint_at = now
+    episode.save(update_fields=[
+        "eligible_disconnect_seconds", "eligible_checkpoint_at", "updated_at",
+    ])
+
+
+def _plc_payload(episode, now):
+    plc = episode.plc_device
+    station = plc.station
+    line = station.production_line
+    return (
+        f"[IIoT 4.0] PLC Disconnection Alert - {plc.name}",
+        (
+            f"{line.plant.name} / {line.name} / {station.name}\n"
+            f"PLC: {plc.name} ({plc.plc_id})\n"
+            f"Connection: {plc.connection_status}\n"
+            f"Last successful communication: {plc.last_seen_at}\n"
+            f"Disconnection started: {episode.disconnected_at}\n"
+            f"Eligible disconnection duration: {episode.eligible_disconnect_seconds // 60} minutes\n"
+            f"Threshold: {episode.alert_threshold_seconds // 60} minutes\n"
+            "Action: Inspect PLC power, Ethernet link, network path and collector communication logs."
+        ),
+        None,
+    )
+
+
+def _dispatch_plc_episode(episode, now):
+    subject, body, html = _plc_payload(episode, now)
+    delivered = 0
+    recipients = superuser_recipients()
+    if not recipients:
+        logger.error("No active Super User email recipients for PLC episode %s", episode.pk)
+        return 0
+    for address in recipients:
+        log, created = PLCConnectionEmailLog.objects.get_or_create(
+            connection_episode=episode,
+            recipient=address,
+            defaults={"next_retry_at": now},
+        )
+        if log.delivery_status == PLCConnectionEmailLog.Delivery.SENT:
+            continue
+        if not created and log.next_retry_at > now:
+            continue
+        if deliver_log(log, subject, body, html):
+            delivered += 1
+    if not PLCConnectionEmailLog.objects.filter(
+        connection_episode=episode,
+    ).exclude(delivery_status=PLCConnectionEmailLog.Delivery.SENT).exists():
+        episode.alert_sent_at = now
+        episode.status = PLCConnectionEpisode.State.ALERT_SENT
+        episode.save(update_fields=["alert_sent_at", "status", "updated_at"])
+    return delivered
+
+
+def dispatch_plc_connection_emails(now=None):
+    """Monitor each PLC independently and accumulate eligible shift seconds across restarts."""
+    if not getattr(settings, "PLC_DISCONNECTION_EMAIL_ENABLED", False):
+        return {"episodes_checked": 0, "deliveries": 0}
+    now = now or timezone.now()
+    threshold = int(settings.PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS)
+    deliveries = checked = 0
+
+    plcs = PLCDevice.objects.filter(
+        is_active=True, station__is_active=True,
+        station__production_line__is_active=True,
+        station__production_line__plant__is_active=True,
+    ).select_related("station__production_line__plant").prefetch_related(
+        *schedule_prefetch(),
+    )
+    snapshots = {
+        item.plc_id: item
+        for item in PLCLiveSnapshot.objects.filter(plc__in=plcs)
+    }
+
+    for plc in plcs:
+        snapshot = snapshots.get(plc.pk)
+        if snapshot is None or snapshot.connection_status in {
+            PLCDevice.ConnectionStatus.UNKNOWN,
+        }:
+            continue
+        connected = (
+            snapshot.connection_status == PLCDevice.ConnectionStatus.CONNECTED
+            and snapshot.last_success_at is not None
+            and (now - snapshot.last_success_at).total_seconds()
+                <= max(15, 3 * plc.station.polling_interval_ms / 1000)
+        )
+        episode = PLCConnectionEpisode.objects.filter(
+            plc_device=plc,
+            status__in=[
+                PLCConnectionEpisode.State.DISCONNECTED,
+                PLCConnectionEpisode.State.ALERT_SENT,
+            ],
+        ).first()
+        if connected:
+            if episode:
+                episode.status = PLCConnectionEpisode.State.RECOVERED
+                episode.recovered_at = now
+                episode.last_connected_at = snapshot.last_success_at
+                episode.save(update_fields=["status", "recovered_at", "last_connected_at", "updated_at"])
+            continue
+
+        if episode is None:
+            # For an initially stale/disconnected snapshot the last known good
+            # communication is the best available start bound.
+            disconnected_at = snapshot.last_success_at or snapshot.last_attempt_at or now
+            episode = PLCConnectionEpisode.objects.create(
+                plc_device=plc,
+                disconnected_at=disconnected_at,
+                last_connected_at=snapshot.last_success_at,
+                eligible_checkpoint_at=disconnected_at,
+                alert_threshold_seconds=threshold,
+            )
+        _advance_plc_eligible_time(episode, plc, now)
+        checked += 1
+        if (
+            episode.status == PLCConnectionEpisode.State.DISCONNECTED
+            and episode.eligible_disconnect_seconds >= episode.alert_threshold_seconds
+        ):
+            deliveries += _dispatch_plc_episode(episode, now)
+
+    return {"episodes_checked": checked, "deliveries": deliveries}
+
+
+def dispatch_all_email_notifications(now=None):
+    """Run the two monitors independently so one exception cannot starve the other."""
+    now = now or timezone.now()
+    result = {}
+    for name, function in (
+        ("station_idle", dispatch_station_idle_emails),
+        ("plc_connection", dispatch_plc_connection_emails),
+    ):
+        try:
+            result[name] = function(now=now)
+        except Exception:
+            logger.exception("Email notification monitor '%s' failed.", name)
+            result[name] = {"error": "See server logs for details."}
+    return result
