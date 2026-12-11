@@ -187,18 +187,16 @@ def dispatch_station_idle_emails(now=None):
             )
             continue
         if current is None:
-            # The schedule-aware clock's first eligible idle threshold crossing
-            # is the episode start, not the previous product timestamp.
-            threshold = evaluation.config.threshold_seconds or 0
-            from core.services.production_schedule import moment_after
-            idle_started_at = moment_after(
-                evaluation.config.shifts,
-                evaluation.config.timezone,
-                station.last_result_at,
-                threshold,
-                now,
-                evaluation.exclusions,
-            ) or now
+            # A completed maintenance interval starts a fresh email episode at
+            # maintenance end; previously accumulated idle is not re-escalated.
+            if station.maintenance_until and station.maintenance_until <= now:
+                idle_started_at = station.maintenance_until
+            else:
+                threshold = evaluation.config.threshold_seconds or 0
+                idle_started_at = moment_after(
+                    evaluation.config.shifts, evaluation.config.timezone,
+                    station.last_result_at, threshold, now, evaluation.exclusions,
+                ) or now
             current = _begin_station_episode(station, idle_started_at)
         if current is None:
             continue
