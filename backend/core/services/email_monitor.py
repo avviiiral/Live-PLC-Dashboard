@@ -50,6 +50,53 @@ def _station_is_confirmed_idle(station, now):
     return evaluation
 
 
+def _maintenance_started_after(station, anchor, now):
+    """Find a maintenance start that interrupted an email idle episode."""
+    history = getattr(station, "prefetched_maintenance_intervals", ())
+    starts = [
+        item.started_at for item in history
+        if anchor < item.started_at <= now
+    ]
+    legacy_start = station.maintenance_started_at
+    if legacy_start is not None and anchor < legacy_start <= now:
+        starts.append(legacy_start)
+    return min(starts) if starts else None
+
+
+def _latest_maintenance_end_after_result(station, now):
+    """Return the most recent completed maintenance end after the last product result."""
+    last_result_at = station.last_result_at
+    if last_result_at is None:
+        return None
+    history = getattr(station, "prefetched_maintenance_intervals", ())
+    ends = [
+        item.ended_at for item in history
+        if item.ended_at is not None
+        and last_result_at < item.ended_at <= now
+    ]
+    if station.maintenance_until and last_result_at < station.maintenance_until <= now:
+        ends.append(station.maintenance_until)
+    return max(ends) if ends else None
+
+
+def _new_idle_episode_start(station, evaluation, now):
+    """Compute the escalation clock start, resetting it to the end of maintenance."""
+    maintenance_end = _latest_maintenance_end_after_result(station, now)
+    if maintenance_end is not None and evaluation.active_idle_seconds is not None:
+        threshold = evaluation.config.threshold_seconds or 0
+        if evaluation.active_idle_seconds >= threshold:
+            return maintenance_end
+    threshold = evaluation.config.threshold_seconds or 0
+    return moment_after(
+        evaluation.config.shifts,
+        evaluation.config.timezone,
+        station.last_result_at,
+        threshold,
+        now,
+        evaluation.exclusions,
+    ) or now
+
+
 def _email_payload(episode, level, now):
     station = episode.station
     line = station.production_line
@@ -172,54 +219,70 @@ def dispatch_station_idle_emails(now=None):
     now = now or timezone.now()
     deliveries = checked = 0
     for station in _active_stations():
-        evaluation = _station_is_confirmed_idle(station, now)
+        evaluation = (
+            evaluate_station(station, station.last_result_at, now)
+            if station.last_result_at else None
+        )
         current = StationIdleEpisode.objects.filter(
             station=station, status=StationIdleEpisode.State.ACTIVE,
         ).first()
+
+        # A maintenance interval can begin and end between two monitor polls.
+        # Detect it from persisted history so the old episode is still closed.
+        if current is not None:
+            maintenance_started = _maintenance_started_after(
+                station, current.idle_started_at, now,
+            )
+            if maintenance_started is not None:
+                _end_station_episode(current, maintenance_started, maintenance=True)
+                current = None
+
         if evaluation is None:
+            _end_station_episode(current, now)
+            continue
+
+        if evaluation.status == "maintenance":
+            maintenance_started = _maintenance_started_after(
+                station, current.idle_started_at, now,
+            ) if current else None
             _end_station_episode(
-                current, now,
-                maintenance=evaluate_station(station, station.last_result_at, now).status == "maintenance"
-                if station.last_result_at else False,
+                current,
+                maintenance_started or now,
+                maintenance=True,
             )
             continue
-        if current is None:
-            # Start an email episode only after the station becomes IDLE.
-            # A new production result or completed maintenance window begins a
-            # fresh period and prevents historical time from being re-escalated.
-            threshold = evaluation.config.threshold_seconds or 0
-            maintenance_end = station.maintenance_until
-            history = getattr(station, "prefetched_maintenance_intervals", ())
-            completed_ends = [
-                item.ended_at for item in history
-                if item.ended_at is not None and item.ended_at <= now
-            ]
-            if completed_ends:
-                latest_maintenance_end = max(completed_ends)
-                if maintenance_end is None or latest_maintenance_end > maintenance_end:
-                    maintenance_end = latest_maintenance_end
 
-            if maintenance_end is not None and station.last_result_at < maintenance_end <= now:
-                # The requirement is explicit: after maintenance, restart the
-                # email escalation clock at the maintenance-end instant.
-                idle_started_at = maintenance_end
-            else:
-                idle_started_at = moment_after(
-                    evaluation.config.shifts,
-                    evaluation.config.timezone,
-                    station.last_result_at,
-                    threshold,
-                    now,
-                    evaluation.exclusions,
-                ) or now
-            current = _begin_station_episode(station, idle_started_at)
+        # Breaks and the gaps between shifts pause escalation time; they do not
+        # terminate an otherwise continuous idle episode.
+        if evaluation.status in {"on_break", "outside_shift"}:
+            threshold = evaluation.config.threshold_seconds
+            idle_elapsed = evaluation.active_idle_seconds
+            if (
+                current is None
+                and idle_elapsed is not None
+                and threshold is not None
+                and idle_elapsed >= threshold
+            ):
+                current = _begin_station_episode(
+                    station, _new_idle_episode_start(station, evaluation, now),
+                )
+            continue
+
+        if evaluation.status != "idle":
+            # LIVE means a new result or a changed threshold reset the condition.
+            # NO_DATA and NOT_CONFIGURED are not confirmed idle states either.
+            _end_station_episode(current, now)
+            continue
+
+        if current is None:
+            current = _begin_station_episode(
+                station, _new_idle_episode_start(station, evaluation, now),
+            )
         if current is None:
             continue
-        current.station = station
         checked += 1
         deliveries += _dispatch_station_episode(current, now)
     return {"episodes_checked": checked, "deliveries": deliveries}
-
 
 def _plc_schedules(plc):
     from core.services.production_schedule import resolve_config
