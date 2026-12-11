@@ -109,6 +109,39 @@ class EventPersistenceTests(EventFixture):
         self.assertTrue(created)
         self.assertEqual(saved.result, "FAIL")
 
+    def test_failure_tag_configuration_is_snapshotted_from_emitting_plc(self):
+        measurement = PLCTag.objects.create(
+            plc=self.plc,
+            name="Measurement_One",
+            address="MW3008",
+            role=PLCTag.TagRole.MEASUREMENT,
+            include_in_failure_analysis=True,
+            state_mapping={"4": "FAIL"},
+        )
+        excluded = PLCTag.objects.create(
+            plc=self.plc,
+            name="Diagnostic_Only",
+            address="MW3010",
+            role=PLCTag.TagRole.MEASUREMENT,
+            include_in_failure_analysis=False,
+            state_mapping={"1": "FAIL"},
+        )
+        saved, created = save_production_event(self.make_event(
+            result="FAIL",
+            tag_values={"Result_MW3112": 2, "Measurement_One": 4, "Diagnostic_Only": 1},
+        ))
+        self.assertTrue(created)
+        self.assertEqual(saved.failure_tag_config_snapshot, {
+            "Measurement_One": {"include": True, "state_mapping": {"4": "FAIL"}},
+        })
+        measurement.state_mapping = {"4": "PASS"}
+        measurement.save(update_fields=["state_mapping"])
+        saved.refresh_from_db()
+        self.assertEqual(
+            saved.failure_tag_config_snapshot["Measurement_One"]["state_mapping"]["4"],
+            "FAIL",
+        )
+
     def test_unknown_plc_is_rejected(self):
         event = self.make_event(plc_id="UNKNOWN-PLC")
 
