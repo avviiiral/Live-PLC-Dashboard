@@ -9,8 +9,8 @@ Run from the repository directory:
 | Command | What it does |
 |---|---|
 | `git clone https://github.com/avviiiral/Live-PLC-Dashboard.git` | Clones the repository. |
-| `git switch feat/Test-Resolve` | Switches to the documentation/code branch. |
-| `git pull --ff-only origin feat/Test-Resolve` | Updates the current branch without creating a merge commit. |
+| `git switch feature/automated-email-notifications` | Switches to the documentation/code branch. |
+| `git pull --ff-only origin feature/automated-email-notifications` | Updates the current branch without creating a merge commit. |
 | `git status --short --branch` | Shows the current branch and working-tree changes. |
 | `git branch --show-current` | Prints the current branch name. |
 | `git fetch origin` | Downloads remote branch and commit information without changing the working tree. |
@@ -71,6 +71,9 @@ First run `cd backend` from the repository directory. Run the remaining commands
 | `python manage.py test collector.tests.test_station_runner` | Runs the collector station-runner tests only. |
 | `python manage.py test core.tests.test_station_status` | Runs the station-status API/service tests only. |
 | `python manage.py test core.tests.test_user_hierarchy_permissions` | Runs the user hierarchy and access-control tests only. |
+| `python manage.py test core.tests.test_failure_analysis` | Runs per-PLC tag-mapping and failure analytics tests. |
+| `python manage.py test core.tests.test_plc_excel` | Runs PLC Excel import validation and state-mapping tests. |
+| `python manage.py test collector.tests.test_event_persistence` | Runs production-event persistence and configuration-snapshot tests. |
 | `python manage.py shell` | Opens the Django interactive Python shell with project settings loaded. |
 
 ## PLC configuration and station tables
@@ -86,7 +89,7 @@ Run from the `backend` directory:
 | `python manage.py sync_station_tables --include-inactive` | Also synchronizes tables for inactive stations. It does not delete tables. |
 | `python manage.py sync_station_tables --backfill` | Copies existing central production-event ledger rows into station tables; duplicate events are skipped. |
 | `python manage.py sync_station_tables --station-id 1 --backfill` | Synchronizes and backfills one station's table. |
-| `python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --limit 100` | Read-only diagnostic of recent failed events against that station's configured PLC state-to-failure mapping. The station ID is its configured identifier, not its database primary key. |
+| `python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --limit 100` | Read-only diagnostic of recent failed events against the configured per-PLC-tag state mappings. The station ID is its configured identifier, not its database primary key. |
 
 ## Station status browser-push dispatcher
 
@@ -168,3 +171,36 @@ Run from the `backend` directory:
 The read-only email notification history endpoint is `GET /api/v1/notifications/email/history/`. It returns up to 100 newest records by default; use `?limit=200` for the maximum. Super Users can see recipient addresses and delivery errors. Other authenticated users only receive records inside their assigned line scope, and recipient addresses are hidden.
 
 Station escalation defaults are 900 / 1800 / 2700 / 3600 seconds (15 / 30 / 45 / 60 minutes). They can be changed with `STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS` through `STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS` in the repository-root `.env`; values must be strictly increasing. PLC disconnection defaults to 1800 eligible shift seconds (30 minutes) via `PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS`. Monitor intervals default to 30 seconds.
+
+
+## Per-PLC tag failure mappings
+
+Configure a tag's raw-value-to-reason dictionary in the PLC Excel import workbook's optional `State_Mapping_JSON` column. The import parser validates that the cell contains a JSON object. Example value:
+
+```json
+{"0": "PASS", "1": "Open Circuit", "2": "Short Circuit"}
+```
+
+The mapping belongs to that specific PLC tag. New production events retain an event-time snapshot of eligible tag configuration and mappings. Historical events created before the snapshot field was introduced are not backfilled with assumed current mappings.
+
+Run from the `backend` directory:
+
+| Command | What it does |
+|---|---|
+| `python manage.py test core.tests.test_failure_analysis` | Tests per-PLC tag failure-reason analysis. |
+| `python manage.py test core.tests.test_plc_excel` | Tests workbook parsing and mapping validation. |
+| `python manage.py test collector.tests.test_event_persistence` | Tests event persistence and tag configuration snapshots. |
+| `python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --limit 100` | Inspects recent failures that could not be classified from their stored event-time snapshot. |
+
+## SMTP settings and email diagnosis
+
+Run these commands from `backend`:
+
+| Command | What it does |
+|---|---|
+| `python manage.py shell` | Opens Django shell for checking effective settings or running the Django mail test. |
+| `python -c "import socket; s=socket.create_connection(('smtp.gmail.com',587),timeout=15); print('CONNECTED'); s.close()"` | Tests TCP reachability to Gmail port 587 only; it does not test TLS, SMTP authentication or message delivery. |
+| `Test-NetConnection smtp.gmail.com -Port 587` | PowerShell TCP connectivity test for Gmail STARTTLS port. |
+| `Test-NetConnection smtp.gmail.com -Port 465` | PowerShell TCP connectivity test for Gmail implicit SSL port. |
+
+Use a provider-approved App Password or your organization's authorized SMTP relay. A TCP connectivity success does not establish that SMTP login or delivery works. Never paste credentials into issue reports or commit them to Git.
