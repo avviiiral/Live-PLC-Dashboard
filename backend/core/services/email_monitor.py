@@ -219,12 +219,12 @@ def _advance_plc_eligible_time(episode, plc, now):
     start = episode.eligible_checkpoint_at or episode.disconnected_at
     if now <= start:
         return
-    # Keep checkpointing at the wall-clock poll instant. The interval helper
-    # excludes configured shift gaps and breaks, so time accumulates only while
-    # the owning station's effective shift is operating.
+    # Add only scheduled working seconds. Whole-second truncation happens
+    # after accumulation so a 30-second poll interval cannot lose fractions.
+    from core.services.production_schedule import active_seconds
+    previous_fraction = episode.eligible_disconnect_seconds
     elapsed = active_seconds(shifts, tz, start, now)
-    if elapsed:
-        episode.eligible_disconnect_seconds += int(elapsed)
+    episode.eligible_disconnect_seconds = previous_fraction + max(0, int(elapsed))
     episode.eligible_checkpoint_at = now
     episode.save(update_fields=[
         "eligible_disconnect_seconds", "eligible_checkpoint_at", "updated_at",
