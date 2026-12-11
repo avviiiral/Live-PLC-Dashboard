@@ -4,10 +4,11 @@ from django.contrib.auth.models import User
 from django.core import mail
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
+from rest_framework.test import APIClient
 
 from core.models import (
     PLCConnectionEmailLog, PLCConnectionEpisode, PLCLiveSnapshot,
-    Role, StationIdleEmailLog, StationIdleEpisode, UserProfile,
+    Role, StationIdleEmailLog, StationIdleEpisode, StationMaintenanceInterval, UserProfile,
 )
 from core.services.email_monitor import (
     dispatch_plc_connection_emails, dispatch_station_idle_emails,
@@ -94,9 +95,73 @@ class StationIdleEmailTests(TestCase):
         self.station.maintenance_until = NOW - timedelta(minutes=10)
         self.station.save(update_fields=["maintenance_started_at", "maintenance_until"])
         result = dispatch_station_idle_emails(now=NOW)
-        # 20 minutes before maintenance plus 10 minutes after it is below 15-minute threshold? 
-        # Idle episode starts from the new eligible crossing only, so no retroactive alert.
         self.assertEqual(result["deliveries"], 0)
+        episode = StationIdleEpisode.objects.get(station=self.station, status="ACTIVE")
+        self.assertEqual(episode.idle_started_at, NOW - timedelta(minutes=10))
+        dispatch_station_idle_emails(now=NOW + timedelta(minutes=5))
+        self.assertEqual(len(mail.outbox), 2)
+
+
+
+
+    def test_idle_episode_pauses_outside_shift_and_resumes_next_shift(self):
+        make_event(self.station, ist(2026, 12, 7, 16, 30))
+        dispatch_station_idle_emails(now=ist(2026, 12, 7, 16, 32))
+        episode = StationIdleEpisode.objects.get(station=self.station, status="ACTIVE")
+        original_start = episode.idle_started_at
+
+        dispatch_station_idle_emails(now=ist(2026, 12, 7, 17, 30))
+        episode.refresh_from_db()
+        self.assertEqual(episode.status, "ACTIVE")
+        self.assertEqual(episode.idle_started_at, original_start)
+        self.assertEqual(len(mail.outbox), 0)
+
+        dispatch_station_idle_emails(now=ist(2026, 12, 8, 8, 0))
+        episode.refresh_from_db()
+        self.assertEqual(episode.last_escalation_level, 1)
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_idle_episode_pauses_during_scheduled_break(self):
+        self.station.production_line.shifts.all().delete()
+        add_shift(
+            self.station.production_line, "08:00", "17:00",
+            days=range(1, 8), breaks=[("12:00", "12:30")],
+        )
+        make_event(self.station, ist(2026, 12, 7, 11, 58))
+        dispatch_station_idle_emails(now=ist(2026, 12, 7, 12, 15))
+        episode = StationIdleEpisode.objects.get(station=self.station, status="ACTIVE")
+        self.assertEqual(episode.idle_started_at, ist(2026, 12, 7, 11, 59, 30))
+        self.assertEqual(len(mail.outbox), 0)
+
+        dispatch_station_idle_emails(now=ist(2026, 12, 7, 12, 31))
+        episode.refresh_from_db()
+        self.assertEqual(episode.status, "ACTIVE")
+        self.assertEqual(len(mail.outbox), 0)
+
+        dispatch_station_idle_emails(now=ist(2026, 12, 7, 12, 45))
+        episode.refresh_from_db()
+        self.assertEqual(episode.last_escalation_level, 1)
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_maintenance_between_monitor_polls_restarts_email_episode_at_end(self):
+        make_event(self.station, NOW - timedelta(minutes=40))
+        dispatch_station_idle_emails(now=NOW - timedelta(minutes=20))
+        old = StationIdleEpisode.objects.get(station=self.station, status="ACTIVE")
+        maintenance_start = NOW - timedelta(minutes=15)
+        maintenance_end = NOW - timedelta(minutes=10)
+        StationMaintenanceInterval.objects.create(
+            station=self.station,
+            started_at=maintenance_start,
+            ended_at=maintenance_end,
+        )
+
+        dispatch_station_idle_emails(now=NOW)
+        old.refresh_from_db()
+        self.assertEqual(old.status, "MAINTENANCE")
+        self.assertEqual(old.recovered_at, maintenance_start)
+        new_episode = StationIdleEpisode.objects.get(station=self.station, status="ACTIVE")
+        self.assertEqual(new_episode.idle_started_at, maintenance_end)
+        self.assertEqual(new_episode.last_escalation_level, 0)
 
 
 @override_settings(
