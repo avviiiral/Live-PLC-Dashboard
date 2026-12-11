@@ -14,7 +14,7 @@ from core.services.email_delivery import (
     deliver_log, station_idle_recipients, superuser_recipients,
 )
 from core.services.production_schedule import (
-    maintenance_windows, active_seconds, evaluate_station, moment_after, resolve_config, schedule_prefetch,
+    active_seconds, evaluate_station, maintenance_windows, moment_after, resolve_config, schedule_prefetch,
 )
 
 logger = logging.getLogger(__name__)
