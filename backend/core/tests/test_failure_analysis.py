@@ -1,7 +1,7 @@
 from django.contrib.auth.models import User
 from rest_framework.test import APIClient, APITestCase
 
-from core.models import PLCTag, Role, UserProfile
+from core.models import PLCTag, ProductionEvent, Role, UserProfile
 from core.services.analytics import _failure_reasons
 from core.tests.factories import ist, make_event, make_station
 
