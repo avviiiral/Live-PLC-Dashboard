@@ -184,16 +184,21 @@ def dispatch_station_idle_emails(now=None):
             )
             continue
         if current is None:
-            # A completed maintenance interval starts a fresh email episode at
-            # maintenance end; previously accumulated idle is not re-escalated.
-            if station.maintenance_until and station.maintenance_until <= now:
-                idle_started_at = station.maintenance_until
-            else:
-                threshold = evaluation.config.threshold_seconds or 0
-                idle_started_at = moment_after(
-                    evaluation.config.shifts, evaluation.config.timezone,
-                    station.last_result_at, threshold, now, evaluation.exclusions,
-                ) or now
+            # Start an email episode only after the station becomes IDLE.
+            # A new production result or completed maintenance window begins a
+            # fresh period and prevents historical time from being re-escalated.
+            threshold = evaluation.config.threshold_seconds or 0
+            anchor = station.last_result_at
+            if station.maintenance_until and station.maintenance_until > anchor:
+                anchor = station.maintenance_until
+            idle_started_at = moment_after(
+                evaluation.config.shifts,
+                evaluation.config.timezone,
+                anchor,
+                threshold,
+                now,
+                (),
+            ) or now
             current = _begin_station_episode(station, idle_started_at)
         if current is None:
             continue
