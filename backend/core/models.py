@@ -614,3 +614,11 @@ class StationStatusNotification(models.Model):
 
     def __str__(self):
         return f"{self.station} idle since {self.last_result_at}"
+
+
+# Email notification models are separated to keep core.models focused on
+# operational entities while registering them with the existing core app.
+from core.notification_models import (  # noqa: E402,F401
+    PLCConnectionEmailLog, PLCConnectionEpisode,
+    StationIdleEmailLog, StationIdleEpisode,
+)
