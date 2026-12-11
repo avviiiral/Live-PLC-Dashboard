@@ -228,20 +228,24 @@ def _plc_schedules(plc):
 
 
 def _advance_plc_eligible_time(episode, plc, now):
-    shifts, tz = _plc_schedules(plc)
-    start = episode.eligible_checkpoint_at or episode.disconnected_at
-    if now <= start:
-        return
-    # Add only scheduled working seconds. Whole-second truncation happens
-    # after accumulation so a 30-second poll interval cannot lose fractions.
+    """Accrue shift time under a row lock so parallel monitor passes cannot double-count."""
     from core.services.production_schedule import active_seconds
-    previous_fraction = episode.eligible_disconnect_seconds
-    elapsed = active_seconds(shifts, tz, start, now)
-    episode.eligible_disconnect_seconds = previous_fraction + max(0, int(elapsed))
-    episode.eligible_checkpoint_at = now
-    episode.save(update_fields=[
-        "eligible_disconnect_seconds", "eligible_checkpoint_at", "updated_at",
-    ])
+
+    with transaction.atomic():
+        locked = PLCConnectionEpisode.objects.select_for_update().get(pk=episode.pk)
+        if locked.status != PLCConnectionEpisode.State.DISCONNECTED:
+            return locked
+        shifts, tz = _plc_schedules(plc)
+        start = locked.eligible_checkpoint_at or locked.disconnected_at
+        if now <= start:
+            return locked
+        elapsed = active_seconds(shifts, tz, start, now)
+        locked.eligible_disconnect_seconds += max(0, int(elapsed))
+        locked.eligible_checkpoint_at = now
+        locked.save(update_fields=[
+            "eligible_disconnect_seconds", "eligible_checkpoint_at", "updated_at",
+        ])
+        return locked
 
 
 def _plc_payload(episode, now):
@@ -364,16 +368,28 @@ def dispatch_plc_connection_emails(now=None):
             # For an initially stale/disconnected snapshot the last known good
             # communication is the best available start bound.
             disconnected_at = snapshot.last_attempt_at or snapshot.last_success_at or now
-            episode = PLCConnectionEpisode.objects.create(
-                plc_device=plc,
-                disconnected_at=disconnected_at,
-                last_connected_at=snapshot.last_success_at,
-                eligible_checkpoint_at=disconnected_at,
-                alert_threshold_seconds=threshold,
-            )
+            try:
+                with transaction.atomic():
+                    episode = PLCConnectionEpisode.objects.create(
+                        plc_device=plc,
+                        disconnected_at=disconnected_at,
+                        last_connected_at=snapshot.last_success_at,
+                        eligible_checkpoint_at=disconnected_at,
+                        alert_threshold_seconds=threshold,
+                    )
+            except IntegrityError:
+                episode = PLCConnectionEpisode.objects.filter(
+                    plc_device=plc,
+                    status__in=[
+                        PLCConnectionEpisode.State.DISCONNECTED,
+                        PLCConnectionEpisode.State.ALERT_SENT,
+                    ],
+                ).first()
+            if episode is None:
+                continue
         checked += 1
         if episode.status == PLCConnectionEpisode.State.DISCONNECTED:
-            _advance_plc_eligible_time(episode, plc, now)
+            episode = _advance_plc_eligible_time(episode, plc, now)
             if episode.eligible_disconnect_seconds >= episode.alert_threshold_seconds:
                 deliveries += _dispatch_plc_episode(episode, now)
 
