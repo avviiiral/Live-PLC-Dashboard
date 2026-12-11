@@ -175,8 +175,6 @@ EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
 EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
 EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER).strip()
-if DEFAULT_FROM_EMAIL.startswith("IIoT 4.0 Alerts <") and EMAIL_HOST_USER and EMAIL_HOST_USER in DEFAULT_FROM_EMAIL:
-    DEFAULT_FROM_EMAIL = DEFAULT_FROM_EMAIL
 EMAIL_TIMEOUT = int(env_positive_number("EMAIL_TIMEOUT", 20))
 if EMAIL_USE_TLS and EMAIL_USE_SSL:
     raise RuntimeError("EMAIL_USE_TLS and EMAIL_USE_SSL cannot both be enabled.")
