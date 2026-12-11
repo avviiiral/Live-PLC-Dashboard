@@ -188,17 +188,30 @@ def dispatch_station_idle_emails(now=None):
             # A new production result or completed maintenance window begins a
             # fresh period and prevents historical time from being re-escalated.
             threshold = evaluation.config.threshold_seconds or 0
-            anchor = station.last_result_at
-            if station.maintenance_until and station.maintenance_until > anchor:
-                anchor = station.maintenance_until
-            idle_started_at = moment_after(
-                evaluation.config.shifts,
-                evaluation.config.timezone,
-                anchor,
-                threshold,
-                now,
-                (),
-            ) or now
+            maintenance_end = station.maintenance_until
+            history = getattr(station, "prefetched_maintenance_intervals", ())
+            completed_ends = [
+                item.ended_at for item in history
+                if item.ended_at is not None and item.ended_at <= now
+            ]
+            if completed_ends:
+                latest_maintenance_end = max(completed_ends)
+                if maintenance_end is None or latest_maintenance_end > maintenance_end:
+                    maintenance_end = latest_maintenance_end
+
+            if maintenance_end is not None and station.last_result_at < maintenance_end <= now:
+                # The requirement is explicit: after maintenance, restart the
+                # email escalation clock at the maintenance-end instant.
+                idle_started_at = maintenance_end
+            else:
+                idle_started_at = moment_after(
+                    evaluation.config.shifts,
+                    evaluation.config.timezone,
+                    station.last_result_at,
+                    threshold,
+                    now,
+                    evaluation.exclusions,
+                ) or now
             current = _begin_station_episode(station, idle_started_at)
         if current is None:
             continue
