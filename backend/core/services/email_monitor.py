@@ -413,6 +413,14 @@ def dispatch_plc_connection_emails(now=None):
         item.plc_id: item
         for item in PLCLiveSnapshot.objects.filter(plc__in=plcs)
     }
+    plc_states = {
+        plc_id: (
+            snapshot.connection_status,
+            snapshot.last_success_at,
+            snapshot.last_attempt_at,
+        )
+        for plc_id, snapshot in snapshots.items()
+    }
 
     for plc in plcs:
         snapshot = snapshots.get(plc.pk)
@@ -420,10 +428,11 @@ def dispatch_plc_connection_emails(now=None):
             PLCDevice.ConnectionStatus.UNKNOWN,
         }:
             continue
+        reported_status, last_success_at, last_attempt_at = plc_states[plc.pk]
         connected = (
-            snapshot.connection_status == PLCDevice.ConnectionStatus.CONNECTED
-            and snapshot.last_success_at is not None
-            and (now - snapshot.last_success_at).total_seconds()
+            reported_status == PLCDevice.ConnectionStatus.CONNECTED
+            and last_success_at is not None
+            and (now - last_success_at).total_seconds()
                 <= max(15, 3 * plc.station.polling_interval_ms / 1000)
         )
         episode = PLCConnectionEpisode.objects.filter(
@@ -437,20 +446,20 @@ def dispatch_plc_connection_emails(now=None):
             if episode:
                 episode.status = PLCConnectionEpisode.State.RECOVERED
                 episode.recovered_at = now
-                episode.last_connected_at = snapshot.last_success_at
+                episode.last_connected_at = last_success_at
                 episode.save(update_fields=["status", "recovered_at", "last_connected_at", "updated_at"])
             continue
 
         if episode is None:
             # For an initially stale/disconnected snapshot the last known good
             # communication is the best available start bound.
-            disconnected_at = snapshot.last_attempt_at or snapshot.last_success_at or now
+            disconnected_at = last_attempt_at or last_success_at or now
             try:
                 with transaction.atomic():
                     episode = PLCConnectionEpisode.objects.create(
                         plc_device=plc,
                         disconnected_at=disconnected_at,
-                        last_connected_at=snapshot.last_success_at,
+                        last_connected_at=last_success_at,
                         eligible_checkpoint_at=disconnected_at,
                         alert_threshold_seconds=threshold,
                     )
