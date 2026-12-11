@@ -1,5 +1,6 @@
 """Email monitoring for station idle escalation and independent PLC outages."""
 import logging
+import time
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -304,7 +305,7 @@ def dispatch_station_idle_emails(now=None):
 def _plc_schedules(plc):
     from core.services.production_schedule import resolve_config
     config = resolve_config(plc.station)
-    return config.shifts if not config.issues else (), config.timezone
+    return (config.shifts if not config.issues else ()), config.timezone
 
 
 def _advance_plc_eligible_time(episode, plc, now):
@@ -322,6 +323,8 @@ def _advance_plc_eligible_time(episode, plc, now):
         if now <= start:
             return locked
         elapsed = active_seconds(shifts, tz, start, now)
+        # Carry sub-second fractions across polls so a 30-second polling cadence
+        # cannot lose fractional seconds at every persisted checkpoint.
         locked.eligible_disconnect_seconds += max(0, int(elapsed))
         locked.eligible_checkpoint_at = now
         locked.save(update_fields=[
