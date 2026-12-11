@@ -10,6 +10,7 @@ from django.db.models import Q
 from django.db import transaction
 from django.utils import timezone
 
+from core.api.access import allowed_line_queryset
 from core.models import UserProfile
 
 logger = logging.getLogger(__name__)
@@ -42,11 +43,8 @@ def station_idle_recipients(station, level):
     role_codes = mapping.get(level, ())
     results = set()
     for profile in _profiles(role_codes):
-        assigned = profile.assigned_lines.all()
-        if profile.role.code in {"LINE_HEAD", "MAINTENANCE", "HOD_MANAGER"}:
-            matches = assigned.filter(pk=scope.pk).exists()
-        else:
-            matches = assigned.filter(plant_id=scope.plant_id).exists()
+        # Reuse the same resource-scope policy enforced by dashboard/API access.
+        matches = allowed_line_queryset(profile.user).filter(pk=scope.pk).exists()
         address = valid_email(profile.user.email) if matches else None
         if address:
             results.add(address.lower())
