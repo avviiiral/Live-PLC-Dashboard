@@ -304,7 +304,7 @@ def dispatch_station_idle_emails(now=None):
 def _plc_schedules(plc):
     from core.services.production_schedule import resolve_config
     config = resolve_config(plc.station)
-    return config.shifts, config.timezone
+    return config.shifts if not config.issues else (), config.timezone
 
 
 def _advance_plc_eligible_time(episode, plc, now):
