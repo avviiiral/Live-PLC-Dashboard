@@ -398,6 +398,7 @@ class PLCImportTemplateView(SuperuserAPIView):
         sample.append([
             "PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
             "Tag_Name", "Address", "Data_Type", "Role", "Include_In_Failure_Analysis",
+            "State_Mapping_JSON",
         ])
         sample_tags = [
             ("Coil_Short_MW3008", "MW3008", "measurement", True),
@@ -422,7 +423,7 @@ class PLCImportTemplateView(SuperuserAPIView):
                     tag_name, address, "int16", role, include_in_failure_analysis, "{}",
                 ])
         sample.freeze_panes = "A2"
-        sample.auto_filter.ref = f"A1:K{sample.max_row}"
+        sample.auto_filter.ref = f"A1:L{sample.max_row}"
         for column, width in {
             "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
             "F": 10, "G": 32, "H": 16, "I": 14, "J": 16, "K": 30, "L": 42,
