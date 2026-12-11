@@ -430,11 +430,11 @@ def dispatch_plc_connection_emails(now=None):
 
     for plc in plcs:
         snapshot = snapshots.get(plc.pk)
-        if snapshot is None or snapshot.connection_status in {
-            PLCDevice.ConnectionStatus.UNKNOWN,
-        }:
+        if snapshot is None:
             continue
         reported_status, last_success_at, last_attempt_at = plc_states[plc.pk]
+        if reported_status == PLCDevice.ConnectionStatus.UNKNOWN:
+            continue
         connected = (
             reported_status == PLCDevice.ConnectionStatus.CONNECTED
             and last_success_at is not None
