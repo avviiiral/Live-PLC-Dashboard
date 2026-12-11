@@ -39,6 +39,11 @@ export const routes: Routes = [
     canActivate: [authGuard],
   },
   {
+    path: 'notifications',
+    loadComponent: () => import('./pages/email-notification-history/email-notification-history').then((m) => m.EmailNotificationHistoryPage),
+    canActivate: [authGuard],
+  },
+  {
     path: 'settings',
     loadComponent: () => import('./pages/feature-page/feature-page').then((m) => m.FeaturePage),
     canActivate: [authGuard],
