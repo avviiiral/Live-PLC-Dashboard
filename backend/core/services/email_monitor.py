@@ -11,7 +11,7 @@ from core.models import (
     PLCDevice, PLCLiveSnapshot, ProductionEvent, Station,
     StationIdleEmailLog, StationIdleEpisode, PLCConnectionEmailLog, PLCConnectionEpisode,
 )
-from core.services.email_delivery import (
+from core.services.production_schedule import maintenance_windows\nfrom core.services.email_delivery import (
     deliver_log, station_idle_recipients, superuser_recipients,
 )
 from core.services.production_schedule import (
