@@ -56,7 +56,7 @@ interface FailureBar {
               <tr [class.muted]="!bar.bucket.fail">
                 <th scope="row">{{ bar.bucket.label }}</th><td>{{ count(bar.bucket.fail) }}</td>
                 @for (reason of reasons(); track reason.code) {
-                  <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code)) }}</td>
+                  <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code, bar.bucket.unclassified_failures)) }}</td>
                 }
               </tr>
             }
@@ -126,6 +126,9 @@ export class HourlyFailureChart {
       for (const reason of bucket.failure_reasons ?? []) {
         if (!seen.has(reason.code)) seen.set(reason.code, reason);
       }
+      if ((bucket.unclassified_failures ?? 0) > 0 && !seen.has('__unclassified__')) {
+        seen.set('__unclassified__', { code: '__unclassified__', name: 'Unclassified', count: 0 });
+      }
     }
     return [...seen.values()];
   });
@@ -134,7 +137,8 @@ export class HourlyFailureChart {
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
   protected readonly band = computed(() => Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / Math.max(1, this.buckets().length)));
   protected readonly maximum = computed(() => Math.max(1, ...this.buckets().map((bucket) =>
-    (bucket.failure_reasons ?? []).reduce((sum, reason) => sum + reason.count, 0))));
+    (bucket.failure_reasons ?? []).reduce((sum, reason) => sum + reason.count, 0) +
+    (bucket.unclassified_failures ?? 0))));
   private readonly tickValues = computed(() => niceTicks(this.maximum(), 4, true));
   protected readonly ticks = computed(() => this.tickValues().map((value) => ({
     value, label: formatTick(value), y: this.y(value),
@@ -147,7 +151,7 @@ export class HourlyFailureChart {
       const bandX = MARGIN.left + index * band;
       const x = bandX + (band - barWidth) / 2;
       const values = this.reasons().map((reason, reasonIndex) => ({
-        code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code),
+        code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code, bucket.unclassified_failures),
         color: this.color(reasonIndex),
       })).filter((reason) => reason.count > 0);
       let accumulated = 0;
@@ -180,7 +184,8 @@ export class HourlyFailureChart {
   constructor() { trackWidth(inject(ElementRef), inject(DestroyRef), this.width); }
 
   protected color(index: number): string { return PALETTE[index % PALETTE.length]; }
-  protected reasonCount(reasons: HourlyFailureReason[] | undefined, code: string): number {
+  protected reasonCount(reasons: HourlyFailureReason[] | undefined, code: string, unclassified = 0): number {
+    if (code === '__unclassified__') return unclassified;
     return reasons?.find((reason) => reason.code === code)?.count ?? 0;
   }
   private y(value: number): number {
