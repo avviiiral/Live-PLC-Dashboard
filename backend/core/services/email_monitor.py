@@ -11,12 +11,11 @@ from core.models import (
     PLCDevice, PLCLiveSnapshot, ProductionEvent, Station,
     StationIdleEmailLog, StationIdleEpisode, PLCConnectionEmailLog, PLCConnectionEpisode,
 )
-from core.services.production_schedule import maintenance_windows
 from core.services.email_delivery import (
     deliver_log, station_idle_recipients, superuser_recipients,
 )
 from core.services.production_schedule import (
-    active_seconds, eligible_intervals, evaluate_station, moment_after, resolve_config, schedule_prefetch,
+    maintenance_windows, active_seconds, eligible_intervals, evaluate_station, moment_after, resolve_config, schedule_prefetch,
 )
 
 logger = logging.getLogger(__name__)
