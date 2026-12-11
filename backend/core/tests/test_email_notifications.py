@@ -238,6 +238,31 @@ class PLCDisconnectionEmailTests(TestCase):
         self.assertEqual(episode.status, "ALERT_SENT")
         self.assertEqual(len(mail.outbox), 1)
 
+
+    def test_disconnection_timer_excludes_scheduled_breaks(self):
+        self.station.production_line.shifts.all().delete()
+        add_shift(
+            self.station.production_line, "08:00", "17:00",
+            days=range(1, 8), breaks=[("12:00", "12:30")],
+        )
+        disconnected = ist(2026, 12, 7, 11, 50)
+        self.snapshot(self.plc1, "DISCONNECTED", disconnected, disconnected)
+
+        dispatch_plc_connection_emails(now=ist(2026, 12, 7, 12, 10))
+        episode = PLCConnectionEpisode.objects.get(plc_device=self.plc1)
+        self.assertEqual(episode.eligible_disconnect_seconds, 600)
+        self.assertEqual(len(mail.outbox), 0)
+
+        dispatch_plc_connection_emails(now=ist(2026, 12, 7, 12, 40))
+        episode.refresh_from_db()
+        self.assertEqual(episode.eligible_disconnect_seconds, 1200)
+        self.assertEqual(len(mail.outbox), 0)
+
+        dispatch_plc_connection_emails(now=ist(2026, 12, 7, 12, 50))
+        episode.refresh_from_db()
+        self.assertEqual(episode.eligible_disconnect_seconds, 1800)
+        self.assertEqual(len(mail.outbox), 1)
+
     def test_two_plcs_have_independent_episodes(self):
         self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(minutes=40), NOW - timedelta(minutes=40))
         self.snapshot(self.plc2, "CONNECTED", NOW, NOW)
