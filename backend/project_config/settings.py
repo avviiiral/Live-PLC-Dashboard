@@ -164,6 +164,36 @@ WEB_PUSH_VAPID_PUBLIC_KEY = os.getenv("WEB_PUSH_VAPID_PUBLIC_KEY", "").strip()
 WEB_PUSH_VAPID_PRIVATE_KEY = os.getenv("WEB_PUSH_VAPID_PRIVATE_KEY", "").strip()
 WEB_PUSH_VAPID_CLAIMS_EMAIL = os.getenv("WEB_PUSH_VAPID_CLAIMS_EMAIL", "mailto:admin@example.com").strip()
 
+# SMTP email notifications. Credentials are read only from the local environment.
+EMAIL_BACKEND = os.getenv(
+    "EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+).strip()
+EMAIL_HOST = os.getenv("EMAIL_HOST", "").strip()
+EMAIL_PORT = int(env_positive_number("EMAIL_PORT", 587))
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+EMAIL_USE_SSL = env_bool("EMAIL_USE_SSL", False)
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "").strip()
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", EMAIL_HOST_USER).strip()
+EMAIL_TIMEOUT = int(env_positive_number("EMAIL_TIMEOUT", 20))
+if EMAIL_USE_TLS and EMAIL_USE_SSL:
+    raise RuntimeError("EMAIL_USE_TLS and EMAIL_USE_SSL cannot both be enabled.")
+STATION_IDLE_EMAIL_ENABLED = env_bool("STATION_IDLE_EMAIL_ENABLED", False)
+STATION_IDLE_EMAIL_MONITOR_INTERVAL_SECONDS = int(
+    env_positive_number("STATION_IDLE_EMAIL_MONITOR_INTERVAL_SECONDS", 30)
+)
+PLC_DISCONNECTION_EMAIL_ENABLED = env_bool("PLC_DISCONNECTION_EMAIL_ENABLED", False)
+PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS = int(
+    env_positive_number("PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS", 1800)
+)
+PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS = int(
+    env_positive_number("PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS", 30)
+)
+EMAIL_MONITOR_INTERVAL_SECONDS = min(
+    STATION_IDLE_EMAIL_MONITOR_INTERVAL_SECONDS,
+    PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS,
+)
+
 COLLECTION_ENABLED = env_bool("COLLECTION_ENABLED", False)
 PLC_MODE = os.getenv("PLC_MODE", "mock").strip().lower()
 if PLC_MODE not in {"mock", "siemens"}:
