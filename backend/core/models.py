@@ -292,6 +292,8 @@ class PLCTag(models.Model):
     data_type = models.CharField(max_length=20, choices=DataType.choices, default=DataType.INT16)
     role = models.CharField(max_length=20, choices=TagRole.choices, default=TagRole.MEASUREMENT)
     include_in_failure_analysis = models.BooleanField(default=True)
+    # Per-PLC-tag mapping of raw values to semantic labels. Empty means unmapped.
+    state_mapping = models.JSONField(default=dict, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -324,6 +326,8 @@ class ProductionEvent(models.Model):
     occurred_at = models.DateTimeField(default=timezone.now)
     received_at = models.DateTimeField(auto_now_add=True)
     tag_values = models.JSONField(default=dict)
+    # Immutable PLC tag configuration used to classify this event.
+    failure_tag_config_snapshot = models.JSONField(default=dict, blank=True)
     # Observed processing start and measured duration (monotonic clock).
     # NULL when the cycle was not fully observed or the measurement is invalid.
     cycle_start_at = models.DateTimeField(null=True, blank=True)
