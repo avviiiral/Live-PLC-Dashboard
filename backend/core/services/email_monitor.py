@@ -316,6 +316,8 @@ def _advance_plc_eligible_time(episode, plc, now):
         if locked.status != PLCConnectionEpisode.State.DISCONNECTED:
             return locked
         shifts, tz = _plc_schedules(plc)
+        if not shifts:
+            return locked
         start = locked.eligible_checkpoint_at or locked.disconnected_at
         if now <= start:
             return locked
