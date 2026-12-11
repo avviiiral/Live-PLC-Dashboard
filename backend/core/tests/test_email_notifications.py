@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.core import mail
@@ -9,6 +10,7 @@ from core.models import (
     PLCConnectionEmailLog, PLCConnectionEpisode, PLCLiveSnapshot,
     Role, StationIdleEmailLog, StationIdleEpisode, StationMaintenanceInterval, UserProfile,
 )
+from core.services.email_delivery import deliver_locked_log
 from core.services.email_monitor import (
     dispatch_plc_connection_emails, dispatch_station_idle_emails,
 )
@@ -102,6 +104,23 @@ class StationIdleEmailTests(TestCase):
 
 
 
+
+
+    def test_missing_first_level_recipients_do_not_block_higher_escalations(self):
+        self.line_head.is_active = False
+        self.line_head.save(update_fields=["is_active"])
+        self.maintenance.is_active = False
+        self.maintenance.save(update_fields=["is_active"])
+        self.set_time(65)
+
+        result = dispatch_station_idle_emails(now=NOW)
+        self.assertEqual(result["deliveries"], 3)
+        self.assertEqual(
+            {item.to[0] for item in mail.outbox},
+            {"hod@example.test", "prod@example.test", "plant@example.test"},
+        )
+        episode = StationIdleEpisode.objects.get(station=self.station, status="ACTIVE")
+        self.assertEqual(episode.last_escalation_level, 4)
 
     def test_idle_episode_pauses_outside_shift_and_resumes_next_shift(self):
         make_event(self.station, ist(2026, 12, 7, 16, 30))
@@ -301,3 +320,44 @@ class EmailNotificationHistoryAPITests(TestCase):
         client.force_authenticate(user=user)
         response = client.get("/api/v1/notifications/email/history/")
         self.assertEqual(response.status_code, 403)
+
+
+class EmailDeliveryRetryTests(TestCase):
+    def test_smtp_failure_is_persisted_and_retried_after_backoff(self):
+        station = make_station(plcs=("PLC_01",))
+        episode = StationIdleEpisode.objects.create(
+            station=station,
+            idle_started_at=NOW - timedelta(minutes=20),
+        )
+        log = StationIdleEmailLog.objects.create(
+            episode=episode,
+            escalation_level=1,
+            recipient="retry@example.test",
+            next_retry_at=NOW,
+        )
+        with patch(
+            "core.services.email_delivery._send",
+            side_effect=[OSError("SMTP unavailable"), 1],
+        ) as send:
+            self.assertFalse(deliver_locked_log(
+                StationIdleEmailLog, log.pk, "Subject", "Body", "<p>Body</p>", now=NOW,
+            ))
+            log.refresh_from_db()
+            self.assertEqual(log.delivery_status, "FAILED")
+            self.assertEqual(log.attempt_count, 1)
+            self.assertEqual(log.next_retry_at, NOW + timedelta(minutes=1))
+
+            self.assertFalse(deliver_locked_log(
+                StationIdleEmailLog, log.pk, "Subject", "Body", "<p>Body</p>",
+                now=NOW + timedelta(seconds=30),
+            ))
+            self.assertEqual(send.call_count, 1)
+
+            self.assertTrue(deliver_locked_log(
+                StationIdleEmailLog, log.pk, "Subject", "Body", "<p>Body</p>",
+                now=NOW + timedelta(minutes=1),
+            ))
+            log.refresh_from_db()
+            self.assertEqual(log.delivery_status, "SENT")
+            self.assertEqual(log.attempt_count, 2)
+            self.assertEqual(send.call_count, 2)
