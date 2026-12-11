@@ -15,7 +15,7 @@ from core.services.email_delivery import (
     deliver_log, station_idle_recipients, superuser_recipients,
 )
 from core.services.production_schedule import (
-    active_seconds, eligible_intervals, evaluate_station, schedule_prefetch,
+    active_seconds, eligible_intervals, evaluate_station, moment_after, resolve_config, schedule_prefetch,
 )
 
 logger = logging.getLogger(__name__)
@@ -329,7 +329,7 @@ def dispatch_plc_connection_emails(now=None):
         if episode is None:
             # For an initially stale/disconnected snapshot the last known good
             # communication is the best available start bound.
-            disconnected_at = snapshot.last_success_at or snapshot.last_attempt_at or now
+            disconnected_at = snapshot.last_attempt_at or snapshot.last_success_at or now
             episode = PLCConnectionEpisode.objects.create(
                 plc_device=plc,
                 disconnected_at=disconnected_at,
