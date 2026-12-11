@@ -457,9 +457,9 @@ def dispatch_plc_connection_emails(now=None):
             continue
 
         if episode is None:
-            # For an initially stale/disconnected snapshot the last known good
-            # communication is the best available start bound.
-            disconnected_at = last_attempt_at or last_success_at or now
+            # A disconnect episode begins at the last successful communication;
+            # the first failed attempt alone must not inflate the outage timer.
+            disconnected_at = last_success_at or last_attempt_at or now
             try:
                 with transaction.atomic():
                     episode = PLCConnectionEpisode.objects.create(
