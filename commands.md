@@ -166,3 +166,5 @@ Run from the `backend` directory:
 | `python manage.py migrate` | Applies the new email notification persistence migration and any other pending migrations. |
 
 The read-only email notification history endpoint is `GET /api/v1/notifications/email/history/`. It returns up to 100 newest records by default; use `?limit=200` for the maximum. Super Users can see recipient addresses and delivery errors. Other authenticated users only receive records inside their assigned line scope, and recipient addresses are hidden.
+
+Station escalation defaults are 900 / 1800 / 2700 / 3600 seconds (15 / 30 / 45 / 60 minutes). They can be changed with `STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS` through `STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS` in the repository-root `.env`; values must be strictly increasing. PLC disconnection defaults to 1800 eligible shift seconds (30 minutes) via `PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS`. Monitor intervals default to 30 seconds.
