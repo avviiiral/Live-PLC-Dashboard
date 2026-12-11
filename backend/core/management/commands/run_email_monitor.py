@@ -29,8 +29,7 @@ class Command(BaseCommand):
         key = hashlib.sha256(str(Path(settings.BASE_DIR).resolve()).encode("utf-8")).hexdigest()[:16]
         lock_path = Path(tempfile.gettempdir()) / f"iiot-email-monitor-{key}.lock"
         handle = lock_path.open("a+b")
-        handle.seek(0)
-        if handle.tell() == 0:
+        if os.fstat(handle.fileno()).st_size == 0:
             handle.write(b"0")
             handle.flush()
         handle.seek(0)
