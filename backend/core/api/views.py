@@ -283,7 +283,8 @@ class StationPLCListView(SuperuserAPIView):
             "rack": plc.rack, "slot": plc.slot,
             "tags": [{"id": tag.pk, "name": tag.name, "address": tag.address,
                       "data_type": tag.data_type, "role": tag.role,
-                      "include_in_failure_analysis": tag.include_in_failure_analysis}
+                      "include_in_failure_analysis": tag.include_in_failure_analysis,
+                      "state_mapping": tag.state_mapping}
                      for tag in plc.tags.all()],
         } for plc in plcs])
 
@@ -388,9 +389,10 @@ class PLCImportTemplateView(SuperuserAPIView):
         sheet.append([
             "PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
             "Tag_Name", "Address", "Data_Type", "Role", "Include_In_Failure_Analysis",
+            "State_Mapping_JSON",
         ])
         sheet.freeze_panes = "A2"
-        sheet.auto_filter.ref = "A1:K1"
+        sheet.auto_filter.ref = "A1:L1"
 
         sample = workbook.create_sheet("Sample_Data")
         sample.append([
@@ -417,13 +419,13 @@ class PLCImportTemplateView(SuperuserAPIView):
             for tag_name, address, role, include_in_failure_analysis in sample_tags:
                 sample.append([
                     plc_id, plc_name, example_ip, "siemens_s7", 0, 1,
-                    tag_name, address, "int16", role, include_in_failure_analysis,
+                    tag_name, address, "int16", role, include_in_failure_analysis, "{}",
                 ])
         sample.freeze_panes = "A2"
         sample.auto_filter.ref = f"A1:K{sample.max_row}"
         for column, width in {
             "A": 18, "B": 26, "C": 18, "D": 18, "E": 10,
-            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16, "K": 30,
+            "F": 10, "G": 32, "H": 16, "I": 14, "J": 16, "K": 30, "L": 42,
         }.items():
             sample.column_dimensions[column].width = width
         help_sheet = workbook.create_sheet("Instructions")
@@ -431,7 +433,8 @@ class PLCImportTemplateView(SuperuserAPIView):
         help_sheet.append(["PLC_Tags is the import sheet. Replace its contents with real PLC configuration before importing."])
         help_sheet.append(["Sample_Data is illustrative only. 192.0.2.10 and 192.0.2.11 are documentation IPs, not real PLC addresses."])
         help_sheet.append(["Only siemens_s7 is supported. Rack 0 and Slot 1 are the S7-1200 example defaults."])
-        help_sheet.append(["Set Include_In_Failure_Analysis to TRUE for production failure reasons and FALSE for diagnostic/non-failure tags. Blank values default to TRUE."])
+        help_sheet.append(["Set Include_In_Failure_Analysis to TRUE for in-process tests and FALSE for diagnostic/non-failure tags. Blank values default to TRUE."])
+        help_sheet.append(["State_Mapping_JSON is optional and configured per tag. Map that PLC tag's raw values to semantic labels such as PASS, FAIL or NOT_TESTED. Leave it empty to prevent the tag from classifying failure reasons."])
         help_sheet.append(["Result-role tags are always excluded from failure-reason classification, regardless of this setting."])
         help_sheet.append(["Optional: give at most one tag per PLC the Role machine_state (the PLC's machine running/stopped signal). Its running and stopped values are set per station in PLC Configuration."])
         help_sheet.append(["Import the workbook against one selected Station in the administration page."])
@@ -549,7 +552,8 @@ class PLCImportConfirmView(PLCImportBaseView):
             PLCTag.objects.bulk_create([
                 PLCTag(plc=plc, name=tag["name"], address=tag["address"],
                        data_type=tag["data_type"], role=tag["role"],
-                       include_in_failure_analysis=tag["include_in_failure_analysis"], is_active=True)
+                       include_in_failure_analysis=tag["include_in_failure_analysis"],
+                       state_mapping=tag.get("state_mapping", {}), is_active=True)
                 for tag in config["tags"]
             ])
             stats["tags_created"] += len(config["tags"])
