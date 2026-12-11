@@ -318,6 +318,9 @@ def _plc_payload(episode, now):
     plc = episode.plc_device
     station = plc.station
     line = station.production_line
+    snapshot = getattr(plc, "live_snapshot", None)
+    connection_status = snapshot.connection_status if snapshot else plc.connection_status
+    last_success_at = snapshot.last_success_at if snapshot else plc.last_seen_at
     config = resolve_config(station)
     current_shift, current_break = schedule_state(config.shifts, config.timezone, now)
     shift_label = current_shift.name if current_shift else "Outside configured shift"
