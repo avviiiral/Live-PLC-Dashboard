@@ -143,6 +143,47 @@ class PLCImportAPITests(APITestCase):
             for error in response.data["errors"]
         ))
 
+    def test_import_persists_per_tag_state_mapping(self):
+        self._login(self.admin)
+        rows = [
+            [*self.rows[0], False, "{}"],
+            [*self.rows[1], True, '{"0":"NOT_TESTED","1":"PASS","3":"FAIL"}'],
+        ]
+        response = self.client.post(
+            "/api/v1/config/plc-import/confirm/",
+            {"station_id": self.station.pk, "file": make_workbook(rows, include_mapping_column=True)},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        tag = PLCTag.objects.get(plc__plc_id="PLC_1", name="Coil_Short_MW3008", is_active=True)
+        self.assertEqual(tag.state_mapping, {
+            "0": "NOT_TESTED", "1": "PASS", "3": "FAIL",
+        })
+        response = self.client.get(f"/api/v1/config/stations/{self.station.pk}/plcs/")
+        self.assertEqual(response.status_code, 200)
+        configured = next(
+            item for item in response.data[0]["tags"]
+            if item["name"] == "Coil_Short_MW3008"
+        )
+        self.assertEqual(configured["state_mapping"], tag.state_mapping)
+
+    def test_invalid_tag_state_mapping_json_is_rejected(self):
+        self._login(self.admin)
+        rows = [
+            [*self.rows[0], False, "{}"],
+            [*self.rows[1], True, "not-json"],
+        ]
+        response = self.client.post(
+            "/api/v1/config/plc-import/preview/",
+            {"station_id": self.station.pk, "file": make_workbook(rows, include_mapping_column=True)},
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(any(
+            error["field"] == "State_Mapping_JSON"
+            for error in response.data["errors"]
+        ))
+
     def test_replace_deactivates_missing_plc_and_preserves_event(self):
         self._login(self.admin)
         old = PLCDevice.objects.create(station=self.station, plc_id="OLD", name="Old PLC", ip_address="192.168.0.2")
