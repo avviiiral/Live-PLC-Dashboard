@@ -97,8 +97,7 @@ def _new_idle_episode_start(station, evaluation, now):
     ) or now
 
 
-def _email_payload(episode, level, now):
-    station = episode.station
+def _email_payload(episode, level, now, station):
     line = station.production_line
     config = resolve_config(station)
     idle_seconds = active_seconds(
@@ -162,7 +161,11 @@ def _end_station_episode(episode, now, maintenance=False):
 
 
 def _dispatch_station_episode(episode, now):
-    station = episode.station
+    # Reload an annotated station so last_result_at is fresh and available to the
+    # status calculation and email template; episode.station is an unannotated FK.
+    station = _active_stations().filter(pk=episode.station_id).first()
+    if station is None:
+        return 0
     evaluation = _station_is_confirmed_idle(station, now)
     if evaluation is None:
         return 0
@@ -179,7 +182,7 @@ def _dispatch_station_episode(episode, now):
         if elapsed < due_seconds or episode.last_escalation_level >= level:
             continue
         recipients = station_idle_recipients(station, level)
-        subject, body, html = _email_payload(episode, level, now)
+        subject, body, html = _email_payload(episode, level, now, station)
         # Each recipient has its own durable idempotency record.
         for address in recipients:
             log, created = StationIdleEmailLog.objects.get_or_create(
@@ -333,8 +336,8 @@ def _plc_payload(episode, now):
         "station_id": station.station_id,
         "plc_name": plc.name,
         "plc_id": plc.plc_id,
-        "connection_status": plc.connection_status,
-        "last_success_at": plc.last_seen_at,
+        "connection_status": connection_status,
+        "last_success_at": last_success_at,
         "disconnected_at": episode.disconnected_at,
         "eligible_minutes": episode.eligible_disconnect_seconds // 60,
         "threshold_minutes": episode.alert_threshold_seconds // 60,
