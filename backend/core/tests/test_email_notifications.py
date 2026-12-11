@@ -263,6 +263,14 @@ class PLCDisconnectionEmailTests(TestCase):
         self.assertEqual(episode.eligible_disconnect_seconds, 1800)
         self.assertEqual(len(mail.outbox), 1)
 
+
+    def test_disconnected_plc_without_a_valid_shift_does_not_accumulate_time(self):
+        self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(hours=2), NOW - timedelta(hours=2))
+        dispatch_plc_connection_emails(now=NOW)
+        episode = PLCConnectionEpisode.objects.get(plc_device=self.plc1)
+        self.assertEqual(episode.eligible_disconnect_seconds, 0)
+        self.assertEqual(len(mail.outbox), 0)
+
     def test_two_plcs_have_independent_episodes(self):
         self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(minutes=40), NOW - timedelta(minutes=40))
         self.snapshot(self.plc2, "CONNECTED", NOW, NOW)
