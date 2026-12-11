@@ -208,7 +208,7 @@ _station_idle_thresholds = (
     STATION_IDLE_EMAIL_THRESHOLD_3_SECONDS,
     STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS,
 )
-if tuple(sorted(_station_idle_thresholds)) != _station_idle_thresholds:
+if any(first >= second for first, second in zip(_station_idle_thresholds, _station_idle_thresholds[1:])):
     raise RuntimeError("Station idle email thresholds must be strictly increasing.")
 if (
     EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
