@@ -4,7 +4,6 @@ import logging
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Subquery
-from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 
 from core.models import (
