@@ -302,53 +302,58 @@ def _production(row: dict | None) -> dict:
 
 
 
-def _failure_reasons(tag_values, state_mapping, configured_names):
-    """Return configured measurement tests whose recorded state is FAIL."""
+def _normalise_tag_config_snapshot(snapshot):
+    """Validate the immutable per-event failure-analysis configuration."""
+    if not isinstance(snapshot, dict):
+        return {}
+    normalised = {}
+    for name, config in snapshot.items():
+        if not isinstance(name, str) or not name or not isinstance(config, dict):
+            continue
+        if config.get("include") is not True:
+            continue
+        mapping = config.get("state_mapping")
+        if isinstance(mapping, dict):
+            normalised[name] = mapping
+    return normalised
+
+
+def _failure_reasons(tag_values, tag_config_snapshot):
+    """Return included measurement tags whose event-time value maps to FAIL."""
     values = tag_values if isinstance(tag_values, dict) else {}
-    mapping = state_mapping if isinstance(state_mapping, dict) else {}
+    configured = _normalise_tag_config_snapshot(tag_config_snapshot)
     reasons = []
-    for name in sorted(configured_names):
+    for name, mapping in configured.items():
         raw_value = values.get(name)
         if name not in values or isinstance(raw_value, bool):
             continue
         label = mapping.get(str(raw_value))
         if isinstance(label, str) and label.strip().casefold() == "fail":
             reasons.append({"code": name, "name": name})
-    return reasons
+    return sorted(reasons, key=lambda item: item["code"])
 
 
 def _failure_metadata(events):
-    """Resolve eligible measurement tag names per station and emitting PLC."""
-    station_ids = set(events.values_list("station_id", flat=True).distinct())
-    stations = {
-        station.pk: station.tag_state_mapping
-        for station in Station.objects.filter(pk__in=station_ids).only("id", "tag_state_mapping")
-    }
-    tags = PLCTag.objects.filter(
-        plc__station_id__in=station_ids, plc__is_active=True, is_active=True,
-        include_in_failure_analysis=True, role=PLCTag.TagRole.MEASUREMENT,
-    ).values_list("plc_id", "name")
-    names_by_plc = {}
-    for plc_id, name in tags:
-        names_by_plc.setdefault(plc_id, set()).add(name)
-    return stations, names_by_plc
+    """Collect reason names from event snapshots, not mutable live configuration."""
+    names = set()
+    for snapshot in events.filter(result=FAIL).values_list(
+        "failure_tag_config_snapshot", flat=True
+    ).iterator(chunk_size=500):
+        names.update(_normalise_tag_config_snapshot(snapshot))
+    return {name: 0 for name in names}
 
 
 def failure_analysis(events) -> dict:
-    """Aggregate failed test tags using only station-configured names and state encodings."""
-    mappings, names_by_plc = _failure_metadata(events)
-    configured_names = set().union(*names_by_plc.values()) if names_by_plc else set()
-    counts = {name: 0 for name in configured_names}
+    """Aggregate test failure occurrences using each event's captured PLC-tag mapping."""
+    counts = _failure_metadata(events)
     failed_events = classified_events = multiple_reason_events = 0
     failed_test_occurrences = 0
     rows = events.filter(result=FAIL).values_list(
-        "station_id", "plc_id", "tag_values"
+        "tag_values", "failure_tag_config_snapshot"
     ).iterator(chunk_size=500)
-    for station_id, plc_id, tag_values in rows:
+    for tag_values, snapshot in rows:
         failed_events += 1
-        reasons = _failure_reasons(
-            tag_values, mappings.get(station_id, {}), names_by_plc.get(plc_id, set())
-        )
+        reasons = _failure_reasons(tag_values, snapshot)
         if reasons:
             classified_events += 1
         if len(reasons) > 1:
@@ -374,17 +379,14 @@ def failure_analysis(events) -> dict:
 
 
 def hourly_failure_reasons(events) -> dict:
-    """Count station-configured failed test tags by reporting-hour bucket."""
-    mappings, names_by_plc = _failure_metadata(events)
+    """Count event-time configured failed tests by reporting-hour bucket."""
     counts_by_hour = {}
     unclassified_by_hour = {}
     rows = events.filter(result=FAIL, hour_bucket_start__isnull=False).values_list(
-        "station_id", "plc_id", "hour_bucket_start", "tag_values"
+        "hour_bucket_start", "tag_values", "failure_tag_config_snapshot"
     ).iterator(chunk_size=500)
-    for station_id, plc_id, hour_start, tag_values in rows:
-        reasons = _failure_reasons(
-            tag_values, mappings.get(station_id, {}), names_by_plc.get(plc_id, set())
-        )
+    for hour_start, tag_values, snapshot in rows:
+        reasons = _failure_reasons(tag_values, snapshot)
         counts = counts_by_hour.setdefault(hour_start, {})
         for reason in reasons:
             name = reason["code"]
@@ -392,14 +394,17 @@ def hourly_failure_reasons(events) -> dict:
         if not reasons:
             unclassified_by_hour[hour_start] = unclassified_by_hour.get(hour_start, 0) + 1
     result = {
-        hour: [{"code": name, "name": name, "count": count} for name, count in sorted(counts.items())]
+        hour: [{"code": name, "name": name, "count": count}
+               for name, count in sorted(counts.items())]
         for hour, counts in counts_by_hour.items()
     }
     for hour in unclassified_by_hour:
         result.setdefault(hour, [])
     return {
-        hour: {"failure_reasons": result.get(hour, []),
-               "unclassified_failures": unclassified_by_hour.get(hour, 0)}
+        hour: {
+            "failure_reasons": result.get(hour, []),
+            "unclassified_failures": unclassified_by_hour.get(hour, 0),
+        }
         for hour in set(result) | set(unclassified_by_hour)
     }
 
@@ -665,7 +670,6 @@ def hourly(scope: Scope, period: Period) -> dict:
 
 
 def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_values: bool) -> dict:
-    failure_mappings, failure_tag_names = _failure_metadata(_events(scope, period))
     events = (
         _events(scope, period)
         .select_related("plc", "station__production_line__plant")
@@ -677,7 +681,7 @@ def recent_events(scope: Scope, period: Period | None, limit: int, include_tag_v
             "event_uuid": str(event.event_uuid),
             "occurred_at": event.occurred_at.isoformat(),
             "result": event.result,
-            "failure_reasons": _failure_reasons(event.tag_values, failure_mappings.get(event.station_id, {}), failure_tag_names.get(event.station_id, set())) if event.result == FAIL else [],
+            "failure_reasons": _failure_reasons(event.tag_values, event.failure_tag_config_snapshot) if event.result == FAIL else [],
             "cycle_time_seconds": _round(event.cycle_time_seconds),
             "cycle_start_at": event.cycle_start_at.isoformat() if event.cycle_start_at else None,
             "hour_bucket_start": event.hour_bucket_start.isoformat() if event.hour_bucket_start else None,
