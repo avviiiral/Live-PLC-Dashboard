@@ -14,6 +14,7 @@ from core.api.views import (
 )
 from core.api.user_management import UserManagementView
 from core.api.production_schedule import LineProductionScheduleView, StationProductionScheduleView
+from core.api.email_notifications import EmailNotificationHistoryView
 
 urlpatterns = [
     path("users/", UserManagementView.as_view(), name="user-management"),
@@ -24,6 +25,7 @@ urlpatterns = [
     path("auth/login/", SessionLoginView.as_view(), name="api-login"),
     path("auth/logout/", SessionLogoutView.as_view(), name="api-logout"),
     path("auth/password/change/", ChangePasswordView.as_view(), name="api-password-change"),
+    path("notifications/email/history/", EmailNotificationHistoryView.as_view(), name="email-notification-history"),
     path("notifications/push/public-key/", WebPushPublicKeyView.as_view(), name="web-push-public-key"),
     path("notifications/push/subscription/", WebPushSubscriptionView.as_view(), name="web-push-subscription"),
     path("config/plants/", PlantListView.as_view(), name="config-plants"),
