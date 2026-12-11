@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#f3f5f7;font-family:Arial,sans-serif;color:#17212b">
+  <main style="max-width:640px;margin:24px auto;background:#fff;border:1px solid #dde3e8;border-radius:10px;overflow:hidden">
+    <header style="padding:22px 26px;background:#17324d;color:#fff">
+      <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase">IIoT 4.0 · System Alert</div>
+      <h1 style="font-size:22px;margin:9px 0 0">PLC disconnection</h1>
+    </header>
+    <section style="padding:24px 26px">
+      <p style="margin:0 0 18px">A PLC communication failure has persisted for the configured eligible working-time threshold. This alert is sent to active Super User accounts.</p>
+      <table role="presentation" style="width:100%;border-collapse:collapse">
+        <tr><td style="padding:9px 0;color:#667085">Plant</td><td style="padding:9px 0;font-weight:700">{{ plant_name }}</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Production line</td><td style="padding:9px 0;font-weight:700">{{ line_name }}</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Station</td><td style="padding:9px 0;font-weight:700">{{ station_name }} ({{ station_id }})</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">PLC</td><td style="padding:9px 0;font-weight:700">{{ plc_name }} ({{ plc_id }})</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Connection status</td><td style="padding:9px 0">{{ connection_status }}</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Last successful communication</td><td style="padding:9px 0">{{ last_success_at }}</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Disconnection detected</td><td style="padding:9px 0">{{ disconnected_at }}</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Eligible shift time</td><td style="padding:9px 0">{{ eligible_minutes }} minutes</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Alert threshold</td><td style="padding:9px 0">{{ threshold_minutes }} minutes</td></tr>
+        <tr><td style="padding:9px 0;color:#667085">Current shift</td><td style="padding:9px 0">{{ current_shift }}</td></tr>
+      </table>
+      <div style="margin-top:20px;padding:15px;background:#fff8e8;border-left:4px solid #d99b31">
+        <strong>Suggested troubleshooting</strong><p style="margin:6px 0 0">Check PLC power, Ethernet link, network path and collector communication logs. Confirm the PLC is reachable before restarting the collector.</p>
+      </div>
+      <p style="margin:18px 0 0;color:#667085;font-size:12px">Network addresses are intentionally omitted from this email.</p>
+    </section>
+    <footer style="padding:16px 26px;background:#f7f8fa;color:#667085;font-size:12px">Automated message from IIoT 4.0. Do not reply to this email.</footer>
+  </main>
+</body></html>
