@@ -265,6 +265,7 @@ class PLCDisconnectionEmailTests(TestCase):
 
 
     def test_disconnected_plc_without_a_valid_shift_does_not_accumulate_time(self):
+        self.station.production_line.shifts.all().delete()
         self.snapshot(self.plc1, "DISCONNECTED", NOW - timedelta(hours=2), NOW - timedelta(hours=2))
         dispatch_plc_connection_emails(now=NOW)
         episode = PLCConnectionEpisode.objects.get(plc_device=self.plc1)
