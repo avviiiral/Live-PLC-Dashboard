@@ -305,7 +305,9 @@ def dispatch_station_idle_emails(now=None):
 def _plc_schedules(plc):
     from core.services.production_schedule import resolve_config
     config = resolve_config(plc.station)
-    return (config.shifts if not config.issues else ()), config.timezone
+    # PLC connectivity timing depends on the operating schedule only. A missing
+    # ideal cycle time disables station-idle monitoring, not PLC outage monitoring.
+    return config.shifts, config.timezone
 
 
 def _advance_plc_eligible_time(episode, plc, now):
