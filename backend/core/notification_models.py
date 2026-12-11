@@ -46,7 +46,7 @@ class StationIdleEmailLog(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["episode", "escalation_level", "recipient"], name="unique_idle_email_recipient_level"),
+            models.UniqueConstraint(fields=["episode", "escalation_level", "recipient"], name="unique_idle_email_rcpt_level"),
         ]
         indexes = [models.Index(fields=["delivery_status", "next_retry_at"], name="idle_email_retry_idx")]
 
@@ -73,7 +73,7 @@ class PLCConnectionEpisode(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["plc_device"], condition=Q(status__in=["DISCONNECTED", "ALERT_SENT"]), name="one_open_plc_connection_email"),
         ]
-        indexes = [models.Index(fields=["status", "eligible_checkpoint_at"], name="plc_email_status_checkpoint_idx")]
+        indexes = [models.Index(fields=["status", "eligible_checkpoint_at"], name="plc_email_status_ckpt_idx")]
 
 
 class PLCConnectionEmailLog(models.Model):
