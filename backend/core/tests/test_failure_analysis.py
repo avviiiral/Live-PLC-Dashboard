@@ -2,6 +2,7 @@ from django.contrib.auth.models import User
 from rest_framework.test import APIClient, APITestCase
 
 from core.models import PLCTag, Role, UserProfile
+from core.services.analytics import _failure_reasons
 from core.tests.factories import ist, make_event, make_station
 
 
@@ -15,8 +16,9 @@ class FailureReasonAnalysisTests(APITestCase):
             ("Pull_In", "MW422", "measurement"),
             ("Coil_Resistance_MW426", "MW426", "measurement"),
         ))
-        self.station.tag_state_mapping = {"0": "NOT_TESTED", "1": "PASS", "2": "FAIL"}
-        self.station.save(update_fields=["tag_state_mapping"])
+        PLCTag.objects.filter(
+            plc__station=self.station, role=PLCTag.TagRole.MEASUREMENT
+        ).update(state_mapping={"0": "NOT_TESTED", "1": "PASS", "2": "FAIL"})
         # Diode Test is a diagnostic measurement, not a production failure reason.
         PLCTag.objects.filter(
             plc__station=self.station, name="Diode_Test_MW5026"
@@ -30,16 +32,32 @@ class FailureReasonAnalysisTests(APITestCase):
         self.client = APIClient()
         self.client.force_authenticate(user)
 
+    def _make_event_with_snapshot(self, occurred_at, result, tag_values):
+        event = make_event(
+            self.station, occurred_at, result=result, tag_values=tag_values
+        )
+        event.failure_tag_config_snapshot = {
+            tag.name: {
+                "include": tag.include_in_failure_analysis,
+                "state_mapping": tag.state_mapping,
+            }
+            for tag in PLCTag.objects.filter(
+                plc=event.plc, role=PLCTag.TagRole.MEASUREMENT
+            )
+        }
+        event.save(update_fields=["failure_tag_config_snapshot"])
+        return event
+
     def test_summary_counts_all_ng_reasons_and_excludes_diode_test(self):
-        make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
+        self._make_event_with_snapshot(ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
             "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Continuity_ON_MW412": 1,
             "Diode_Test_MW5026": 2, "Pull_In": 2, "Coil_Resistance_MW426": 0,
         })
-        make_event(self.station, ist(2026, 12, 2, 9, 20), result="FAIL", tag_values={
+        self._make_event_with_snapshot(ist(2026, 12, 2, 9, 20), result="FAIL", tag_values={
             "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Continuity_ON_MW412": 2,
             "Diode_Test_MW5026": 2, "Pull_In": 1,
         })
-        make_event(self.station, ist(2026, 12, 2, 9, 30), result="PASS", tag_values={
+        self._make_event_with_snapshot(ist(2026, 12, 2, 9, 30), result="PASS", tag_values={
             "Result_MW3112": 1, "Coil_Resistance_MW426": 2,
         })
         response = self.client.get("/api/v1/dashboard/summary/", {
@@ -64,13 +82,13 @@ class FailureReasonAnalysisTests(APITestCase):
         self.assertEqual(reasons["Pull_In"]["percentage"], 25.0)
 
     def test_hourly_endpoint_groups_failure_reasons_by_reporting_hour(self):
-        make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
+        self._make_event_with_snapshot(ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
             "Result_MW3112": 2, "Coil_Short_MW3008": 2,
         })
-        make_event(self.station, ist(2026, 12, 2, 9, 20), result="FAIL", tag_values={
+        self._make_event_with_snapshot(ist(2026, 12, 2, 9, 20), result="FAIL", tag_values={
             "Result_MW3112": 2, "Continuity_ON_MW412": 2,
         })
-        make_event(self.station, ist(2026, 12, 2, 10, 10), result="FAIL", tag_values={
+        self._make_event_with_snapshot(ist(2026, 12, 2, 10, 10), result="FAIL", tag_values={
             "Result_MW3112": 2,
         })
         response = self.client.get("/api/v1/dashboard/hourly/", {
@@ -88,7 +106,7 @@ class FailureReasonAnalysisTests(APITestCase):
         self.assertEqual(buckets["10:00"]["unclassified_failures"], 1)
 
     def test_recent_failed_event_includes_all_reasons(self):
-        make_event(self.station, ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
+        self._make_event_with_snapshot(ist(2026, 12, 2, 9, 10), result="FAIL", tag_values={
             "Result_MW3112": 2, "Coil_Short_MW3008": 2, "Pull_In": 2, "Diode_Test": 2,
         })
         response = self.client.get("/api/v1/dashboard/recent-events/", {
@@ -99,3 +117,56 @@ class FailureReasonAnalysisTests(APITestCase):
             {"code": "Coil_Short_MW3008", "name": "Coil_Short_MW3008"},
             {"code": "Pull_In", "name": "Pull_In"},
         ])
+ 
+    def test_value_mappings_are_independent_per_plc_tag(self):
+        config = {
+            "measurement-x": {"include": True, "state_mapping": {"8": "FAIL"}},
+            "measurement-y": {"include": True, "state_mapping": {"3": "FAIL"}},
+        }
+        self.assertEqual(
+            _failure_reasons(
+                {"measurement-x": 8, "measurement-y": 1},
+                config,
+            ),
+            [{"code": "measurement-x", "name": "measurement-x"}],
+        )
+        self.assertEqual(
+            _failure_reasons(
+                {"measurement-x": 1, "measurement-y": 3},
+                config,
+            ),
+            [{"code": "measurement-y", "name": "measurement-y"}],
+        )
+
+    def test_unmapped_or_non_fail_values_remain_unclassified(self):
+        config = {
+            "measurement-a": {"include": True, "state_mapping": {"1": "PASS"}},
+            "measurement-b": {"include": False, "state_mapping": {"2": "FAIL"}},
+            "measurement-c": {"include": True, "state_mapping": {}},
+        }
+        self.assertEqual(
+            _failure_reasons(
+                {"measurement-a": 1, "measurement-b": 2, "measurement-c": 2},
+                config,
+            ),
+            [],
+        )
+
+    def test_event_snapshot_is_not_reinterpreted_after_mapping_change(self):
+        event = self._make_event_with_snapshot(
+            ist(2026, 12, 2, 9, 40),
+            "FAIL",
+            {"Coil_Short_MW3008": 2},
+        )
+        tag = PLCTag.objects.get(plc=event.plc, name="Coil_Short_MW3008")
+        self.assertEqual(
+            _failure_reasons(event.tag_values, event.failure_tag_config_snapshot),
+            [{"code": "Coil_Short_MW3008", "name": "Coil_Short_MW3008"}],
+        )
+        tag.state_mapping = {"2": "PASS"}
+        tag.save(update_fields=["state_mapping"])
+        event.refresh_from_db()
+        self.assertEqual(
+            _failure_reasons(event.tag_values, event.failure_tag_config_snapshot),
+            [{"code": "Coil_Short_MW3008", "name": "Coil_Short_MW3008"}],
+        )
