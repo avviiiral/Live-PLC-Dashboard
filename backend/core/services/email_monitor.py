@@ -11,7 +11,7 @@ from core.models import (
     StationIdleEmailLog, StationIdleEpisode, PLCConnectionEmailLog, PLCConnectionEpisode,
 )
 from core.services.email_delivery import (
-    deliver_log, station_idle_recipients, superuser_recipients,
+    deliver_locked_log, station_idle_recipients, superuser_recipients,
 )
 from core.services.production_schedule import (
     active_seconds, evaluate_station, maintenance_windows, moment_after, resolve_config, schedule_prefetch,
@@ -145,7 +145,7 @@ def _dispatch_station_episode(episode, now):
                 continue
             if not created and log.next_retry_at > now:
                 continue
-            if deliver_log(log, subject, body, html):
+            if deliver_locked_log(StationIdleEmailLog, log.pk, subject, body, html, now=now):
                 sent += 1
         # Advance the escalation only if all current recipient logs are delivered.
         level_logs = StationIdleEmailLog.objects.filter(episode=episode, escalation_level=level)
@@ -302,7 +302,7 @@ def _dispatch_plc_episode(episode, now):
             continue
         if not created and log.next_retry_at > now:
             continue
-        if deliver_log(log, subject, body, html):
+        if deliver_locked_log(PLCConnectionEmailLog, log.pk, subject, body, html, now=now):
             delivered += 1
     if not PLCConnectionEmailLog.objects.filter(
         connection_episode=episode,
