@@ -1,4 +1,5 @@
 from io import BytesIO
+import json
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -8,14 +9,16 @@ from rest_framework.test import APIClient, APITestCase
 from core.models import Plant, ProductionLine, Station, PLCDevice, PLCTag, ProductionEvent
 
 
-def make_workbook(plc_rows, include_failure_column=False):
+def make_workbook(plc_rows, include_failure_column=False, include_mapping_column=False):
     workbook = Workbook()
     sheet = workbook.worksheets[0]  # the default (active) sheet of a new workbook
     sheet.title = "PLC_Tags"
     headers = ["PLC_ID", "PLC_Name", "PLC_IP", "Protocol", "Rack", "Slot",
                "Tag_Name", "Address", "Data_Type", "Role"]
-    if include_failure_column:
+    if include_failure_column or include_mapping_column:
         headers.append("Include_In_Failure_Analysis")
+    if include_mapping_column:
+        headers.append("State_Mapping_JSON")
     sheet.append(headers)
     for row in plc_rows:
         sheet.append(row)
@@ -88,6 +91,57 @@ class PLCImportAPITests(APITestCase):
         self.assertTrue(measurement.include_in_failure_analysis)
         diode = PLCTag.objects.get(plc__plc_id="PLC_1", name="Diode_Test_MW5026", is_active=True)
         self.assertFalse(diode.include_in_failure_analysis)
+
+    def test_import_persists_per_tag_state_mapping(self):
+        self._login(self.admin)
+        rows = [
+            [*self.rows[0], False, "{}"],
+            [*self.rows[1], True, '{"0":"NOT_TESTED","1":"PASS","3":"FAIL"}'],
+        ]
+        response = self.client.post(
+            "/api/v1/config/plc-import/confirm/",
+            {
+                "station_id": self.station.pk,
+                "file": make_workbook(rows, include_mapping_column=True),
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        tag = PLCTag.objects.get(
+            plc__plc_id="PLC_1", name="Coil_Short_MW3008", is_active=True
+        )
+        self.assertEqual(tag.state_mapping, {
+            "0": "NOT_TESTED", "1": "PASS", "3": "FAIL",
+        })
+        tags_response = self.client.get(
+            f"/api/v1/config/stations/{self.station.pk}/plcs/"
+        )
+        self.assertEqual(tags_response.status_code, 200)
+        configured = next(
+            item for item in tags_response.data[0]["tags"]
+            if item["name"] == "Coil_Short_MW3008"
+        )
+        self.assertEqual(configured["state_mapping"], tag.state_mapping)
+
+    def test_invalid_tag_state_mapping_json_is_rejected(self):
+        self._login(self.admin)
+        rows = [
+            [*self.rows[0], False, "{}"],
+            [*self.rows[1], True, "not-json"],
+        ]
+        response = self.client.post(
+            "/api/v1/config/plc-import/preview/",
+            {
+                "station_id": self.station.pk,
+                "file": make_workbook(rows, include_mapping_column=True),
+            },
+            format="multipart",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(any(
+            error["field"] == "State_Mapping_JSON"
+            for error in response.data["errors"]
+        ))
 
     def test_replace_deactivates_missing_plc_and_preserves_event(self):
         self._login(self.admin)
