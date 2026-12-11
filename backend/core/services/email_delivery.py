@@ -7,7 +7,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.mail import EmailMultiAlternatives
 from django.db.models import Q
-from django.template.loader import render_to_string
+from django.db import transaction
 from django.utils import timezone
 
 from core.models import UserProfile
@@ -22,7 +22,6 @@ def valid_email(value):
 
 
 def _profiles(role_codes):
-    User = get_user_model()
     return UserProfile.objects.filter(
         role__code__in=role_codes,
         user__is_active=True,
@@ -75,9 +74,9 @@ def _send(subject, text_body, html_body, recipient):
     return message.send(fail_silently=False)
 
 
-def deliver_log(log, subject, text_body, html_body):
+def deliver_log(log, subject, text_body, html_body, now=None):
     """Retry one recipient delivery with bounded exponential backoff; persist every outcome."""
-    now = timezone.now()
+    now = now or timezone.now()
     log.attempt_count += 1
     try:
         delivered = _send(subject, text_body, html_body, log.recipient)
@@ -100,3 +99,14 @@ def deliver_log(log, subject, text_body, html_body):
     log.error_message = ""
     log.save(update_fields=["attempt_count", "delivery_status", "sent_at", "error_message"])
     return True
+
+
+
+def deliver_locked_log(model, log_id, subject, text_body, html_body, now=None):
+    """Serialize one recipient send across worker processes with a database row lock."""
+    now = now or timezone.now()
+    with transaction.atomic():
+        log = model.objects.select_for_update().get(pk=log_id)
+        if log.delivery_status == log.Delivery.SENT or log.next_retry_at > now:
+            return False
+        return deliver_log(log, subject, text_body, html_body, now=now)
