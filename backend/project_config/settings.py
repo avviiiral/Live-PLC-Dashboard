@@ -189,6 +189,16 @@ PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS = int(
 PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS = int(
     env_positive_number("PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS", 30)
 )
+
+if (
+    EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
+    and (STATION_IDLE_EMAIL_ENABLED or PLC_DISCONNECTION_EMAIL_ENABLED)
+    and (not EMAIL_HOST or not DEFAULT_FROM_EMAIL)
+):
+    raise RuntimeError(
+        "Email monitoring is enabled but EMAIL_HOST or DEFAULT_FROM_EMAIL is missing. "
+        "Configure SMTP values in the repository-root .env file."
+    )
 EMAIL_MONITOR_INTERVAL_SECONDS = min(
     STATION_IDLE_EMAIL_MONITOR_INTERVAL_SECONDS,
     PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS,
