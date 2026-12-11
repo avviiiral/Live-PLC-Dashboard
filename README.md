@@ -713,3 +713,60 @@ Ensure the workbook has a worksheet named `PLC_Tags` and includes all ten requir
 ---
 
 Built for configurable, reliable, and locally controlled industrial production monitoring.
+
+
+## Automated email notifications
+
+This feature branch adds a separate SMTP email monitor. Station idle email escalation uses the existing schedule-aware Station Status calculation and excludes scheduled breaks and maintenance. PLC outage monitoring is independent for every PLC and reads the existing `PLCLiveSnapshot` communication state; missing production results are never used as proof of a PLC outage.
+
+### SMTP configuration
+
+Copy `.env.example` to the repository-root `.env`, then set the SMTP fields. For Gmail, use a Google App Password (not your normal account password) when the Google account has App Passwords enabled. Organizational SMTP servers can be configured by setting `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS` / `EMAIL_USE_SSL`, `EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD`. Never commit `.env` or SMTP credentials.
+
+Keep `STATION_IDLE_EMAIL_ENABLED=false` and `PLC_DISCONNECTION_EMAIL_ENABLED=false` until the SMTP server and user recipient email addresses have been verified. Enable them only after confirming the recipient mapping.
+
+### Station idle escalation
+
+A continuous confirmed station IDLE episode escalates once per level: 15 minutes to the assigned Line Head and relevant Maintenance users; 30 minutes to the relevant HOD / Manager; 45 minutes to the relevant Production Head; 60 minutes to the relevant Plant Head. The service uses the station status schedule (configured shifts, breaks and maintenance) and does not classify `NO_DATA`, `NOT_CONFIGURED`, outside-shift or break states as idle. A new PASS/FAIL result closes the current episode. Maintenance pauses and ends the current email episode; after maintenance ends a fresh idle episode begins.
+
+### PLC disconnection
+
+Each active PLC is monitored independently from its live communication snapshot. Only active Super User accounts with valid email addresses receive the alert. Thirty eligible working minutes are accumulated across configured shifts and exclude scheduled breaks. The counter is persisted so monitor restarts do not discard its accumulated time. Reconnection closes the episode; a subsequent disconnect creates a new episode.
+
+### Database and monitor
+
+Apply migrations from the backend directory:
+
+```powershell
+cd backend
+python manage.py migrate
+```
+
+Run the email monitor in a separate terminal (it remains active when Angular is closed):
+
+```powershell
+cd backend
+python manage.py run_email_monitor
+```
+
+Run one pass without keeping the process running:
+
+```powershell
+python manage.py run_email_monitor --once
+```
+
+Stop the continuous monitor with `Ctrl+C`. Do not start multiple monitor processes against the same database.
+
+### Local verification
+
+Use Django's locmem backend during tests; it does not contact SMTP:
+
+```powershell
+cd backend
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test core.tests.test_email_notifications
+python manage.py test
+```
+
+For real SMTP verification, configure credentials locally, enable one monitor at a time and start `run_email_monitor`. A successful Django process start does not prove SMTP connectivity. Check application logs and the persisted email delivery log rows when delivery fails.
