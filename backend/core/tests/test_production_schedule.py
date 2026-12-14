@@ -52,6 +52,18 @@ class IdleClockTests(SimpleTestCase):
     def test_wall_clock_counts_inside_a_single_shift(self):
         self.assertEqual(active_seconds(DAY, IST, at(7, 9), at(7, 9, 2)), 120)
 
+    def test_window_entirely_outside_shift_has_zero_eligible_seconds(self):
+        self.assertEqual(active_seconds(DAY, IST, at(7, 17), at(7, 18)), 0)
+        self.assertEqual(active_seconds(DAY, IST, at(7, 6), at(7, 8)), 0)
+
+    def test_window_entirely_inside_break_has_zero_eligible_seconds(self):
+        shifts = (shift("08:00", "17:00", breaks=[("12:00", "12:30")]),)
+        self.assertEqual(active_seconds(shifts, IST, at(7, 12, 5), at(7, 12, 20)), 0)
+
+    def test_window_with_no_shift_intersection_does_not_return_negative_seconds(self):
+        self.assertEqual(active_seconds(DAY, IST, at(7, 18), at(7, 17)), 0)
+
+
     def test_spec_example_break_pauses_the_clock(self):
         shifts = (shift("08:00", "17:00", breaks=[("12:01", "12:30")]),)
         last = at(7, 12)
