@@ -137,8 +137,16 @@ def eligible_intervals(shifts, tz, start, end, exclusions=()):
     last_day = end.astimezone(tz).date()
     while day <= last_day:
         for _, shift_start, shift_end, breaks in _occurrences(shifts, tz, day):
+            # Intersect the shift with the requested window before subtracting
+            # breaks/maintenance. An inverted or zero-width interval must not
+            # be passed to _subtract: its cursor can otherwise move backwards
+            # and manufacture eligible seconds outside the shift.
+            interval_start = max(shift_start, start)
+            interval_end = min(shift_end, end)
+            if interval_start >= interval_end:
+                continue
             cuts = [(b_start, b_end) for _, b_start, b_end in breaks] + list(exclusions)
-            yield from _subtract(max(shift_start, start), min(shift_end, end), cuts)
+            yield from _subtract(interval_start, interval_end, cuts)
         day += timedelta(days=1)
 
 
