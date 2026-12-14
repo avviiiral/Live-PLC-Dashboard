@@ -4,7 +4,7 @@ A configurable Industrial IoT platform for monitoring PLC-connected production s
 
 The repository currently contains a Django REST backend, an Angular dashboard, and a database-backed PLC collector runtime. The application is designed for local/on-premises operation: the database can remain on the factory or development machine, and PLC connection details are kept in private local configuration rather than committed to Git.
 
-> **Implementation status:** The current branch includes plant/line/station hierarchy, session authentication and scoped role-based user management; Siemens S7 and mock PLC adapters; Excel-based PLC/tag configuration; per-station production tables; live PLC snapshots; PASS/FAIL event persistence; hourly/monthly analytics; cycle-time and machine-state utilization; shift/break scheduling and maintenance intervals; schedule-aware Station Status and browser push notifications; automated station-idle and PLC-disconnection email monitoring with a delivery-history API; and per-PLC-tag failure-state mappings captured in each new production event. The app stores WhatsApp contact numbers but does not send WhatsApp messages. Automated tests use mock PLCs and fake Snap7 clients; they do not prove communication with physical PLCs. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
+> **Implementation status:** The current branch includes plant/line/station hierarchy, session authentication and scoped role-based user management; station-level OEE (Availability, Performance and Quality) using configured cycle times and production schedules; Siemens S7 and mock PLC adapters; Excel-based PLC/tag configuration; per-station production tables; live PLC snapshots; PASS/FAIL event persistence; hourly/monthly analytics; cycle-time and machine-state utilization; shift/break scheduling and maintenance intervals; schedule-aware Station Status and browser push notifications; automated station-idle and PLC-disconnection email monitoring with a delivery-history API; and per-PLC-tag failure-state mappings captured in each new production event. The app stores WhatsApp contact numbers but does not send WhatsApp messages. Automated tests use mock PLCs and fake Snap7 clients; they do not prove communication with physical PLCs. Physical PLC operation and production deployment still require site-specific network, hardware, security, and load validation.
 
 ## Contents
 
@@ -415,7 +415,16 @@ A station is IDLE once its configured **no-result alert threshold** has elapsed 
 
 API (superuser, CSRF token required for session requests): `GET`/`PUT /api/v1/config/lines/<id>/production-schedule/` and `GET`/`PUT /api/v1/config/stations/<id>/production-schedule/` (the station response includes the `effective` configuration and its sources). Existing stations keep their own ideal cycle time as a CUSTOM override after migrating; no cycle time is invented, and no station is monitored until its line or the station has shifts.
 
-`Station.ideal_cycle_time_seconds` is the expected time for one unit on one PLC of the station, from processing start to result. It is empty until a superuser sets it on the **PLC Configuration** page (select a station, then *Production analytics*) or through `PATCH /api/v1/config/stations/<id>/` with `{"ideal_cycle_time_seconds": 12.5}` (`null` clears it). It is never defaulted. When it is set, the station dashboard shows the ideal next to the measured average and a theoretical capacity of 3600 / ideal units per hour per PLC (× active PLCs for the station, assuming its PLCs run cycles in parallel). Without it the dashboard says that the ideal is not configured. The dashboard does not compute OEE or efficiency, because availability and planned production time are not recorded.
+`Station.ideal_cycle_time_seconds` is the expected time for one unit on one PLC of the station, from processing start to result. It is empty until a superuser sets it on the **PLC Configuration** page (select a station, then *Production analytics*) or through `PATCH /api/v1/config/stations/<id>/` with `{"ideal_cycle_time_seconds": 12.5}` (`null` clears it). It is never defaulted. When it is set, the station dashboard shows the ideal next to the measured average and a theoretical capacity of 3600 / ideal units per hour per PLC (× active PLCs for the station, assuming its PLCs run cycles in parallel). Without it the dashboard says that the ideal is not configured. ## Overall Equipment Effectiveness (OEE)
+
+The Overview API calculates OEE per station for the selected reporting period. It uses the station's effective ideal cycle time and effective production schedule; it does not apply one shared cycle time across a plant or line.
+
+- **Availability (%)** = operating seconds ÷ net scheduled seconds × 100. Net scheduled seconds are enabled shift time less enabled breaks and recorded maintenance. Operating seconds are net scheduled seconds less event-gap-derived idle seconds.
+- **Performance (%)** = effective ideal cycle time in seconds × total PASS/FAIL cycles ÷ operating seconds × 100.
+- **Quality (%)** = PASS cycles ÷ total PASS/FAIL cycles × 100.
+- **OEE (%)** = Availability × Performance × Quality ÷ 10,000, because the components are percentages.
+
+OEE idle time is inferred from gaps between consecutive production events on the same PLC: only the part of each gap beyond the configured production idle threshold is counted. This is distinct from the physical machine-state signal and from the schedule-aware Station Status idle clock. Backend Performance is not capped at 100%, so it can exceed 100% if actual output is faster than the configured ideal. OEE is unavailable when a required input is missing, including ideal cycle time, an enabled shift schedule, positive net scheduled time, or operating time. The API exposes station-level components and their time/count inputs; plant and line rollups aggregate additive time and production totals rather than averaging station percentages.
 
 ## Machine idle time and utilization
 
@@ -471,11 +480,7 @@ The page polls every 4 seconds while visible. A new refresh never starts while t
 
 Station Status is based on the latest PASS/FAIL production result across **all active PLCs assigned to a station**. It is a production-activity indicator, not a direct physical machine-state signal. PLC connectivity is reported separately.
 
-The idle clock uses **eligible scheduled production time**, not raw wall-clock time. A station's effective idle threshold is:
-
-`2 × effective ideal cycle time + 30 seconds`
-
-The effective ideal cycle time and schedule can each be inherited from the production line or overridden at station level. Only time inside an enabled shift counts. Configured shift breaks and active maintenance intervals are excluded, so the idle clock pauses during breaks, outside shifts, and maintenance.
+The idle clock uses **eligible scheduled production time**, not raw wall-clock time. A station's no-result alert threshold is configured in minutes and is independent of ideal cycle time. The timeout can be inherited from the production line or overridden at station level. Only time inside an enabled shift counts. Configured shift breaks and active maintenance intervals are excluded, so the idle clock pauses during breaks, outside shifts, and maintenance.
 
 | Status | Meaning |
 |---|---|
@@ -485,7 +490,7 @@ The effective ideal cycle time and schedule can each be inherited from the produ
 | ON BREAK | The current time is within an enabled shift break; the idle clock is paused. |
 | MAINTENANCE | An active station maintenance interval is in progress; idle monitoring is paused. |
 | NO DATA | The station has no recorded PASS/FAIL result yet; it does not generate an idle notification. |
-| NOT CONFIGURED | A usable ideal cycle time or enabled shift schedule is missing; idle monitoring and notifications are disabled. |
+| NOT CONFIGURED | A positive no-result alert timeout or enabled shift schedule is missing; idle monitoring and notifications are disabled. |
 
 The first browser push is sent when the station reaches its effective idle threshold. Further notifications repeat every **120 eligible seconds** while the same idle episode continues. A new PASS/FAIL result resets the episode. Maintenance and station deactivation also end the current episode. The dashboard status endpoint and the dispatcher use the same schedule calculation in `core/services/production_schedule.py`.
 
@@ -618,7 +623,7 @@ All endpoints are `GET`, require an authenticated session (or HTTP Basic, as for
 | Endpoint | Returns |
 |---|---|
 | `/api/v1/dashboard/hierarchy/` | Active plants → lines → stations with ideal cycle time and PLC counts; reporting timezone and today's date |
-| `/api/v1/dashboard/summary/` | Totals, PASS/FAIL, PASS rate, cycle-time average/min/max, ideal and capacity (station scope), asset counts, PLC connectivity by status, collector status, breakdown by the next level, per-station performance |
+| `/api/v1/dashboard/summary/` | Totals, PASS/FAIL, PASS rate, cycle-time average/min/max, ideal and capacity (station scope), station-level OEE components and time inputs, asset counts, PLC connectivity by status, collector status, breakdown by the next level, per-station performance |
 | `/api/v1/dashboard/hourly/` | Every hour bucket of the period (zero-filled) with totals, PASS/FAIL and average cycle time |
 | `/api/v1/dashboard/monthly-production/` | Daily production, PASS and FAIL counts for the selected `month=YYYY-MM` and current plant/line/station scope; every calendar day is returned, including zero-count days |
 | `/api/v1/dashboard/station-live/` | Active PLCs in scope with effective status (including `STALE`), last read times, last error and latest tag values |
