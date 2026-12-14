@@ -41,7 +41,10 @@ def account(username, email, role_code=None, lines=(), superuser=False):
 class StationIdleEmailTests(TestCase):
     def setUp(self):
         self.station = make_station(plcs=("PLC_01", "PLC_02"))
-        set_line_cycle_time(self.station, 30)  # 15-minute mail ladder is independent of UI idle threshold
+        set_line_cycle_time(self.station, 30)
+        # The mail escalation ladder starts after the configured station idle timeout.
+        self.station.no_result_alert_threshold_seconds = 90
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         add_shift(self.station.production_line, "08:00", "17:00", days=range(1, 8))
         self.line_head = account("line", "line@example.test", "LINE_HEAD", [self.station.production_line])
         self.maintenance = account("maint", "maint@example.test", "MAINTENANCE", [self.station.production_line])
