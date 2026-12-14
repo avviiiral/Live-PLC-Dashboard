@@ -5,7 +5,7 @@ operating time: an enabled shift on one of its working days, outside that
 shift's enabled breaks and outside station maintenance, evaluated in the plant
 timezone (``PRODUCTION_REPORTING_TIMEZONE``). The idle clock is the eligible
 time accumulated since the station's latest PASS/FAIL result, and the station
-is IDLE once it reaches ``2 x ideal cycle time + 30 s``.
+is IDLE once its configured station-level timeout in minutes has elapsed.
 
 The dashboard status endpoint and the push-notification dispatcher both use
 ``evaluate_station`` so their status and timing cannot diverge.
@@ -24,8 +24,6 @@ from django.utils import timezone
 from core.models import ConfigurationMode, ProductionShift, ShiftBreak
 from core.services.time_buckets import reporting_timezone
 
-IDLE_MULTIPLIER = 2
-IDLE_GRACE_SECONDS = 30
 REPEAT_NOTIFICATION_SECONDS = 120
 # A due time is searched this far ahead; a schedule without a shift in that window never comes due.
 SEARCH_HORIZON = timedelta(days=366)
@@ -37,22 +35,14 @@ MAX_BREAKS_PER_SHIFT = 12
 TIME_PATTERN = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 
 
-def idle_threshold_seconds(ideal_cycle_time_seconds):
-    """Return the idle threshold for an ideal cycle time.
-
-    Parameters
-    ----------
-    ideal_cycle_time_seconds : Decimal, float or None
-        Effective ideal cycle time of the station.
-
-    Returns
-    -------
-    float or None
-        ``2 x ideal + 30`` seconds, or None when the ideal is missing or not positive.
-    """
-    if ideal_cycle_time_seconds is None or ideal_cycle_time_seconds <= 0:
+def idle_timeout_seconds(timeout_minutes):
+    """Convert a positive station timeout in minutes to scheduled seconds."""
+    if timeout_minutes is None:
         return None
-    return float(ideal_cycle_time_seconds) * IDLE_MULTIPLIER + IDLE_GRACE_SECONDS
+    minutes = Decimal(str(timeout_minutes))
+    if not minutes.is_finite() or minutes <= 0:
+        return None
+    return float(minutes * 60)
 
 
 def days_to_mask(days):
@@ -147,8 +137,16 @@ def eligible_intervals(shifts, tz, start, end, exclusions=()):
     last_day = end.astimezone(tz).date()
     while day <= last_day:
         for _, shift_start, shift_end, breaks in _occurrences(shifts, tz, day):
+            # Intersect the shift with the requested window before subtracting
+            # breaks/maintenance. An inverted or zero-width interval must not
+            # be passed to _subtract: its cursor can otherwise move backwards
+            # and manufacture eligible seconds outside the shift.
+            interval_start = max(shift_start, start)
+            interval_end = min(shift_end, end)
+            if interval_start >= interval_end:
+                continue
             cuts = [(b_start, b_end) for _, b_start, b_end in breaks] + list(exclusions)
-            yield from _subtract(max(shift_start, start), min(shift_end, end), cuts)
+            yield from _subtract(interval_start, interval_end, cuts)
         day += timedelta(days=1)
 
 
@@ -222,21 +220,22 @@ class EffectiveConfig:
 
     cycle_time_seconds: Decimal | None
     cycle_time_source: str  # "line" or "station"
+    idle_timeout_minutes: Decimal | None
     schedule_source: str  # "line" or "station"
     shifts: tuple  # enabled shifts with their enabled breaks, by start time
     timezone: ZoneInfo
 
     @property
     def threshold_seconds(self):
-        """Idle threshold in seconds, or None without a valid ideal cycle time."""
-        return idle_threshold_seconds(self.cycle_time_seconds)
+        """Configured station idle timeout in seconds, or None when not configured."""
+        return idle_timeout_seconds(self.idle_timeout_minutes)
 
     @property
     def issues(self):
         """Reasons idle monitoring cannot run for this configuration."""
         issues = []
         if self.threshold_seconds is None:
-            issues.append("Ideal cycle time is not configured.")
+            issues.append("Idle timeout is not configured.")
         if not self.shifts:
             issues.append("No enabled shift is configured.")
         return issues
@@ -281,6 +280,10 @@ def resolve_config(station):
     return EffectiveConfig(
         cycle_time_seconds=station.effective_ideal_cycle_time_seconds,
         cycle_time_source="station" if station.cycle_time_mode == ConfigurationMode.CUSTOM else "line",
+        idle_timeout_minutes=(
+            Decimal(station.no_result_alert_threshold_seconds) / Decimal("60")
+            if station.no_result_alert_threshold_seconds is not None else None
+        ),
         schedule_source="station" if custom_schedule else "line",
         shifts=tuple(_shift(record) for record in owner.shifts.all() if record.is_enabled),
         timezone=reporting_timezone(),
@@ -615,8 +618,9 @@ def effective_payload(config):
     return {
         "cycle_time_seconds": float(config.cycle_time_seconds) if config.cycle_time_seconds is not None else None,
         "cycle_time_source": config.cycle_time_source,
-        "idle_multiplier": IDLE_MULTIPLIER,
-        "idle_grace_seconds": IDLE_GRACE_SECONDS,
+        "idle_timeout_minutes": (
+            float(config.idle_timeout_minutes) if config.idle_timeout_minutes is not None else None
+        ),
         "idle_threshold_seconds": threshold,
         "repeat_notification_seconds": REPEAT_NOTIFICATION_SECONDS,
         "schedule_source": config.schedule_source,

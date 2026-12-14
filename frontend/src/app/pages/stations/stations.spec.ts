@@ -11,7 +11,6 @@ const dayShift = (): ShiftConfig => ({
 const lineSchedule = (overrides: Partial<LineSchedule> = {}): LineSchedule => ({
   line: { id: 2, line_id: '20-AMP', name: '20 Amp Manual', plant: { id: 1, name: 'BGLIIN' } },
   default_ideal_cycle_time_seconds: 45,
-  default_idle_threshold_seconds: 120,
   timezone: 'Asia/Kolkata',
   shifts: [dayShift()],
   inheriting_stations: [{ id: 5, station_id: 'MT', name: 'Middle Testing', inherits_cycle_time: true, inherits_schedule: true }],
@@ -25,11 +24,12 @@ const stationSchedule = (overrides: Partial<StationSchedule> = {}): StationSched
   },
   cycle_time_mode: 'INHERIT',
   ideal_cycle_time_seconds: null,
+  idle_timeout_minutes: 2,
   schedule_mode: 'INHERIT',
   shifts: [],
   line_defaults: { default_ideal_cycle_time_seconds: 45, shifts: [dayShift()] },
   effective: {
-    cycle_time_seconds: 45, cycle_time_source: 'line', idle_multiplier: 2, idle_grace_seconds: 30,
+    cycle_time_seconds: 45, cycle_time_source: 'line', idle_timeout_minutes: 2,
     idle_threshold_seconds: 120, repeat_notification_seconds: 120, schedule_source: 'line',
     shifts: [{ name: 'Shift 1', start_time: '08:00', end_time: '17:00', working_days: [1, 2, 3, 4, 5, 6],
       breaks: [{ name: 'Lunch', start_time: '13:00', end_time: '13:30' }] }],
@@ -101,14 +101,13 @@ describe('StationsPage production schedule', () => {
     expect(text()).toContain('Access denied');
   });
 
-  it('shows line defaults, the idle threshold formula and inheriting stations', async () => {
+  it('shows line defaults and that IDLE timeout is configured per station', async () => {
     await render();
     await page.onPlantChange(1);
     await page.onLineChange(2);
     await render();
     expect(page.lineCycleDraft).toBe('45');
-    expect(text()).toContain('120 s');
-    expect(text()).toContain('(2 × Ideal Cycle Time) + 30 seconds');
+    expect(text()).toContain('Set the IDLE timeout separately for each station in minutes.');
     expect(text()).toContain('Middle Testing · cycle time and schedule');
     expect(text()).toContain('Breaks in Shift 1');
   });
@@ -207,7 +206,7 @@ describe('StationsPage production schedule', () => {
     page.setCycleMode('CUSTOM');
     expect(page.stationCycleDraft).toBe('45');
     page.stationCycleDraft = '60';
-    expect(page.threshold(page.draftCycleTime())).toBe(150);
+    page.stationIdleTimeoutDraft = '2.5';
     page.setScheduleMode('CUSTOM');
     expect(page.stationShifts[0].name).toBe('Shift 1');
     await render();
@@ -216,7 +215,7 @@ describe('StationsPage production schedule', () => {
 
     await page.saveStation();
     expect(api['saveStationSchedule']).toHaveBeenCalledWith(5, expect.objectContaining({
-      cycle_time_mode: 'CUSTOM', ideal_cycle_time_seconds: 60, schedule_mode: 'CUSTOM',
+      cycle_time_mode: 'CUSTOM', ideal_cycle_time_seconds: 60, idle_timeout_minutes: 2.5, schedule_mode: 'CUSTOM',
       shifts: [expect.objectContaining({ name: 'Shift 1', start_time: '08:00' })],
     }));
     expect(page.stationState.message()).toBe('Station configuration saved.');
@@ -233,7 +232,7 @@ describe('StationsPage production schedule', () => {
     expect(api['saveStationSchedule']).not.toHaveBeenCalled();
   });
 
-  it('restores line defaults', async () => {
+  it('restores cycle-time and schedule defaults while preserving the station timeout', async () => {
     api['stationSchedule'].mockResolvedValue(stationSchedule({
       cycle_time_mode: 'CUSTOM', ideal_cycle_time_seconds: 60, schedule_mode: 'CUSTOM', shifts: [dayShift()],
     }));
@@ -241,8 +240,18 @@ describe('StationsPage production schedule', () => {
     buttons('Restore line defaults')[0].click();
     await render();
     expect(api['saveStationSchedule']).toHaveBeenCalledWith(5, {
-      cycle_time_mode: 'INHERIT', ideal_cycle_time_seconds: null, schedule_mode: 'INHERIT', shifts: [],
+      cycle_time_mode: 'INHERIT', ideal_cycle_time_seconds: null, idle_timeout_minutes: 2, schedule_mode: 'INHERIT', shifts: [],
     });
     expect(page.stationState.message()).toBe('Line defaults restored.');
+  });
+
+  it('rejects an invalid user-entered idle timeout', async () => {
+    await openStation();
+    page.stationIdleTimeoutDraft = '0';
+    await page.saveStation();
+    expect(api['saveStationSchedule']).not.toHaveBeenCalled();
+    expect(page.stationState.errors()).toContain(
+      'Idle timeout must be a positive number of minutes no greater than 1440, or empty.',
+    );
   });
 });

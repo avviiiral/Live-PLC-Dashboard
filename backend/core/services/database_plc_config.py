@@ -23,8 +23,12 @@ def load_database_plc_config():
             if not plc.is_active:
                 continue
             tags = [
-                {"name": tag.name, "address": tag.address,
-                 "data_type": tag.data_type, "role": tag.role}
+                {
+                    "name": tag.name, "address": tag.address,
+                    "data_type": tag.data_type, "role": tag.role,
+                    "include_in_failure_analysis": tag.include_in_failure_analysis,
+                    "state_mapping": tag.state_mapping,
+                }
                 for tag in plc.tags.all() if tag.is_active
             ]
             if not tags:

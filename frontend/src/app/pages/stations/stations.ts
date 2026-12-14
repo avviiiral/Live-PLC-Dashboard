@@ -14,7 +14,7 @@ import {
 import { ShiftEditor } from './shift-editor';
 import { AuthService } from '../../services/auth.service';
 import { DashboardService, StationMaintenanceItem } from '../../services/dashboard.service';
-import { copyShifts, dayLabels, idleThreshold, scheduleProblems } from './schedule';
+import { copyShifts, dayLabels, scheduleProblems } from './schedule';
 
 /** Loading, saving and feedback state of one editor panel. */
 class EditState {
@@ -84,6 +84,7 @@ export class StationsPage implements OnInit {
   readonly stationState = new EditState();
   cycleMode: ConfigMode = 'INHERIT';
   stationCycleDraft = '';
+  stationIdleTimeoutDraft = '';
   scheduleMode: ConfigMode = 'INHERIT';
   stationShifts: ShiftConfig[] = [];
 
@@ -267,6 +268,7 @@ export class StationsPage implements OnInit {
   private applyStation(data: StationSchedule) {
     this.cycleMode = data.cycle_time_mode;
     this.stationCycleDraft = data.ideal_cycle_time_seconds === null ? '' : String(data.ideal_cycle_time_seconds);
+    this.stationIdleTimeoutDraft = data.idle_timeout_minutes === null ? '' : String(data.idle_timeout_minutes);
     this.scheduleMode = data.schedule_mode;
     this.stationShifts = copyShifts(data.shifts);
     this.stationState.dirty.set(false);
@@ -295,10 +297,21 @@ export class StationsPage implements OnInit {
     return this.station()?.line_defaults.default_ideal_cycle_time_seconds ?? null;
   }
 
+  /** Station-specific timeout in minutes; blank disables IDLE tracking. */
+  draftIdleTimeoutMinutes(): number | null | undefined {
+    const raw = String(this.stationIdleTimeoutDraft ?? '').trim();
+    if (raw === '') return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 && value <= 1440 ? value : undefined;
+  }
+
   stationProblems(): string[] {
     const problems: string[] = [];
     if (this.cycleMode === 'CUSTOM' && !this.draftCycleTime()) {
       problems.push('Custom ideal cycle time must be a positive number of seconds.');
+    }
+    if (this.draftIdleTimeoutMinutes() === undefined) {
+      problems.push('Idle timeout must be a positive number of minutes no greater than 1440, or empty.');
     }
     if (this.scheduleMode === 'CUSTOM') problems.push(...scheduleProblems(this.stationShifts));
     return problems;
@@ -315,7 +328,7 @@ export class StationsPage implements OnInit {
   }
 
   async restoreLineDefaults() {
-    if (!window.confirm('Use the production line cycle time, shifts and breaks for this station? Its custom values are removed.')) return;
+    if (!window.confirm('Use the production line cycle time, shifts and breaks for this station? Custom cycle-time and schedule values are removed; the station IDLE timeout is preserved.')) return;
     this.cycleMode = 'INHERIT';
     this.scheduleMode = 'INHERIT';
     this.stationState.start();
@@ -330,6 +343,7 @@ export class StationsPage implements OnInit {
       this.applyStation(await this.api.saveStationSchedule(stationId, {
         cycle_time_mode: this.cycleMode,
         ideal_cycle_time_seconds: this.cycleMode === 'CUSTOM' ? this.draftCycleTime() ?? null : null,
+        idle_timeout_minutes: this.draftIdleTimeoutMinutes() ?? null,
         schedule_mode: this.scheduleMode,
         shifts: this.scheduleMode === 'CUSTOM' ? this.stationShifts : [],
       }));
@@ -345,9 +359,6 @@ export class StationsPage implements OnInit {
 
   // Formatting ---------------------------------------------------------------
 
-  threshold(cycleTime: number | null | undefined): number | null {
-    return idleThreshold(cycleTime ?? null);
-  }
 
   seconds(value: number | null | undefined): string {
     return value === null || value === undefined ? 'Not configured' : `${Number(value.toFixed(3))} s`;

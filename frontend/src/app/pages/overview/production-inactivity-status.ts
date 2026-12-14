@@ -17,7 +17,7 @@ const LABELS: Record<StationActivity, string> = {
   template: `
     <section class="panel" aria-label="Station status overview">
       <header>
-        <div><h2>Station Status</h2><p>{{ subtitle() }} · IDLE after 2 × ideal cycle time + 30 s of scheduled shift time without a PASS/FAIL result</p></div>
+        <div><h2>Station Status</h2><p>{{ subtitle() }} · IDLE after each station's configured timeout in minutes of scheduled shift time without a PASS/FAIL result</p></div>
         <div class="totals">
           @for (total of totals(); track total.status) { <span [attr.data-status]="total.status">{{ total.count }} {{ total.label }}</span> }
         </div>
@@ -38,7 +38,7 @@ const LABELS: Record<StationActivity, string> = {
                 } @else if (row.latest.active_idle_seconds !== null) {
                   <strong class="elapsed">{{ format(row.latest.active_idle_seconds) }}</strong>
                   <small>{{ clockNote(row.latest) }}</small>
-                  <small>Last result {{ clock(row.latest.last_result_at) }} · threshold {{ format(row.latest.idle_threshold_seconds ?? 0) }}</small>
+                  <small>Last result {{ clock(row.latest.last_result_at) }} · timeout {{ row.latest.idle_timeout_minutes ?? 'not configured' }} min</small>
                 } @else { <small>No production result recorded yet</small> }
               </div>
               <div class="shift-idle">

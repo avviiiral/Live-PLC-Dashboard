@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from django.test import SimpleTestCase
 
 from core.services.production_schedule import (
-    Break, ScheduleError, Shift, active_seconds, idle_threshold_seconds, moment_after,
+    Break, ScheduleError, Shift, active_seconds, idle_timeout_seconds, moment_after,
     notifications_reached, parse_shifts, schedule_state,
 )
 
@@ -31,14 +31,14 @@ DAY = (shift("08:00", "17:00"),)
 
 
 class ThresholdTests(SimpleTestCase):
-    def test_threshold_is_twice_the_cycle_time_plus_30_seconds(self):
-        self.assertEqual(idle_threshold_seconds(45), 120)
-        self.assertEqual(idle_threshold_seconds(60), 150)
-        self.assertEqual(idle_threshold_seconds(90), 210)
+    def test_user_entered_idle_timeout_minutes_are_converted_to_seconds(self):
+        self.assertEqual(idle_timeout_seconds(2), 120)
+        self.assertEqual(idle_timeout_seconds(2.5), 150)
+        self.assertEqual(idle_timeout_seconds(3.5), 210)
 
-    def test_missing_or_invalid_cycle_time_has_no_threshold(self):
+    def test_missing_or_invalid_idle_timeout_has_no_threshold(self):
         for value in (None, 0, -5):
-            self.assertIsNone(idle_threshold_seconds(value))
+            self.assertIsNone(idle_timeout_seconds(value))
 
     def test_notification_ladder_starts_at_threshold_and_repeats_every_120_seconds(self):
         self.assertEqual(notifications_reached(119.9, 120), 0)
@@ -51,6 +51,18 @@ class ThresholdTests(SimpleTestCase):
 class IdleClockTests(SimpleTestCase):
     def test_wall_clock_counts_inside_a_single_shift(self):
         self.assertEqual(active_seconds(DAY, IST, at(7, 9), at(7, 9, 2)), 120)
+
+    def test_window_entirely_outside_shift_has_zero_eligible_seconds(self):
+        self.assertEqual(active_seconds(DAY, IST, at(7, 17), at(7, 18)), 0)
+        self.assertEqual(active_seconds(DAY, IST, at(7, 6), at(7, 8)), 0)
+
+    def test_window_entirely_inside_break_has_zero_eligible_seconds(self):
+        shifts = (shift("08:00", "17:00", breaks=[("12:00", "12:30")]),)
+        self.assertEqual(active_seconds(shifts, IST, at(7, 12, 5), at(7, 12, 20)), 0)
+
+    def test_window_with_no_shift_intersection_does_not_return_negative_seconds(self):
+        self.assertEqual(active_seconds(DAY, IST, at(7, 18), at(7, 17)), 0)
+
 
     def test_spec_example_break_pauses_the_clock(self):
         shifts = (shift("08:00", "17:00", breaks=[("12:01", "12:30")]),)

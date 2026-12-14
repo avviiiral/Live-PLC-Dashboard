@@ -1,4 +1,5 @@
 import ipaddress
+import json
 import re
 from collections import OrderedDict
 
@@ -112,6 +113,26 @@ def parse_plc_workbook(upload, station):
             else:
                 errors.append({"row": row_number, "field": "Include_In_Failure_Analysis", "message": "Use TRUE or FALSE."})
                 continue
+
+            mapping_index = headers.index("STATE_MAPPING_JSON") if "STATE_MAPPING_JSON" in headers else None
+            raw_mapping = values[mapping_index] if mapping_index is not None and mapping_index < len(values) else None
+            state_mapping = {}
+            if raw_mapping is not None and _text(raw_mapping):
+                try:
+                    parsed_mapping = json.loads(_text(raw_mapping))
+                    if not isinstance(parsed_mapping, dict) or any(
+                        not isinstance(key, str) or not isinstance(label, str) or not label.strip()
+                        for key, label in parsed_mapping.items()
+                    ):
+                        raise ValueError
+                    state_mapping = parsed_mapping
+                except (TypeError, ValueError):
+                    errors.append({
+                        "row": row_number,
+                        "field": "State_Mapping_JSON",
+                        "message": 'Use a JSON object mapping raw PLC values to labels, e.g. {"0":"NOT_TESTED","1":"PASS","2":"FAIL"}.',
+                    })
+                    continue
             if not plc_id or not plc_name or not raw_ip or not tag_name or not address:
                 errors.append({"row": row_number, "field": "required", "message": "PLC_ID, PLC_Name, PLC_IP, Tag_Name and Address are required."})
                 continue
@@ -151,7 +172,11 @@ def parse_plc_workbook(upload, station):
                 errors.append({"row": row_number, "field": "Address", "message": f"Duplicate address {address} for {plc_id}."})
             plc["_names"].add(tag_name)
             plc["_addresses"].add(address)
-            plc["tags"].append({"name": tag_name, "address": address, "data_type": data_type, "role": role, "include_in_failure_analysis": include_in_failure_analysis})
+            plc["tags"].append({
+                "name": tag_name, "address": address, "data_type": data_type,
+                "role": role, "include_in_failure_analysis": include_in_failure_analysis,
+                "state_mapping": state_mapping,
+            })
 
         if not plcs:
             errors.append({"row": 0, "field": "data", "message": "No valid PLC tag rows were found."})

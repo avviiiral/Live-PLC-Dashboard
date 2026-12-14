@@ -116,14 +116,24 @@
 
     <section class="readout" aria-label="Production figures">
       <div class="figure">
-        <span class="label">Idle stations</span>
-        <span class="value">{{ idleStationCount() }}</span>
-        <span class="sub">{{ liveStationCount() }} stations LIVE</span>
+        <span class="label">Station status</span>
+        <span class="value">{{ stationStatusKpi() }}</span>
+        <span class="sub">{{ stationStatusSummary() }}</span>
       </div>
       <div class="figure hero">
         <span class="label">Total Cycle</span>
         <span class="value">{{ count(s.production.total) }}</span>
         <span class="sub">{{ isHistorical() ? day(s.period.date_from) : 'Today so far' }}</span>
+      </div>
+      <div class="figure">
+        <span class="label">Avg. Calibration Per Piece</span>
+        <span class="value">{{ calibrationPerPiece() }}</span>
+        <span class="sub">Total Cycle ÷ PASS</span>
+      </div>
+      <div class="figure oee-figure">
+        <span class="label">OEE · Overall Equipment Effectiveness</span>
+        <span class="value">{{ oeeDisplay() }}</span>
+        <span class="sub">{{ oeeSubtext() }}</span>
       </div>
       <div class="figure">
         <span class="label"><i class="key pass"></i>PASS</span>

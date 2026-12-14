@@ -15,13 +15,15 @@ from core.services.production_inactivity import (
 )
 from core.tests.factories import add_shift, ist, make_event, make_station, set_line_cycle_time
 
-# 2026-12-07 is a Monday. The line default is 45 s per part, so IDLE after 2 x 45 + 30 = 120 s.
+# 2026-12-07 is a Monday. Tests use an explicit 2-minute station idle timeout.
 NOW = ist(2026, 12, 7, 12, 0)
 
 
 def configure(station, cycle_time=45, breaks=()):
     """Give the station's line a cycle time and a 08:00-17:00 shift on every day."""
     set_line_cycle_time(station, cycle_time)
+    station.no_result_alert_threshold_seconds = 120
+    station.save(update_fields=["no_result_alert_threshold_seconds"])
     return add_shift(station.production_line, "08:00", "17:00", name="Day", breaks=breaks)
 
 
@@ -42,15 +44,24 @@ class StationStatusTests(TestCase):
         self.assertIsNone(status["elapsed_seconds"])
         self.assertIsNone(status["next_notification_at"])
 
-    def test_missing_cycle_time_means_schedule_not_configured(self):
+    def test_missing_cycle_time_does_not_disable_a_configured_idle_timeout(self):
         set_line_cycle_time(self.station, None)
+        make_event(self.station, NOW - timedelta(minutes=10))
+        status = self.status()
+        self.assertEqual(status["status"], "idle")
+        self.assertTrue(status["monitoring_enabled"])
+        self.assertEqual(status["idle_threshold_seconds"], 120)
+        self.assertNotIn("Ideal cycle time is not configured.", status["configuration_issues"])
+
+    def test_missing_idle_timeout_means_monitoring_is_not_configured(self):
+        self.station.no_result_alert_threshold_seconds = None
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         make_event(self.station, NOW - timedelta(minutes=10))
         status = self.status()
         self.assertEqual(status["status"], "not_configured")
         self.assertFalse(status["monitoring_enabled"])
         self.assertIsNone(status["idle_threshold_seconds"])
-        self.assertIn("Ideal cycle time is not configured.", status["configuration_issues"])
-        self.assertEqual(self.data()["alerts"], [])
+        self.assertIn("Idle timeout is not configured.", status["configuration_issues"])
 
     def test_no_enabled_shift_means_schedule_not_configured(self):
         self.station.production_line.shifts.update(is_enabled=False)
@@ -119,13 +130,17 @@ class StationStatusTests(TestCase):
         self.assertEqual(status["current_shift_idle_seconds"], 0)
         self.assertEqual(status["current_shift_scheduled_seconds"], 300)
 
-    def test_threshold_follows_the_effective_cycle_time(self):
+    def test_configured_idle_timeout_is_independent_of_effective_cycle_time(self):
         self.station.cycle_time_mode, self.station.ideal_cycle_time_seconds = "CUSTOM", 90
-        self.station.save(update_fields=["cycle_time_mode", "ideal_cycle_time_seconds"])
+        self.station.no_result_alert_threshold_seconds = 210
+        self.station.save(update_fields=[
+            "cycle_time_mode", "ideal_cycle_time_seconds", "no_result_alert_threshold_seconds",
+        ])
         make_event(self.station, NOW - timedelta(seconds=200))
         status = self.status()
         self.assertEqual((status["status"], status["idle_threshold_seconds"]), ("live", 210))
         self.assertEqual(status["effective_cycle_time_seconds"], 90)
+        self.assertEqual(status["idle_timeout_minutes"], 3.5)
         self.assertEqual(self.status(NOW + timedelta(seconds=10))["status"], "idle")
 
     def test_latest_result_from_any_plc_resets_the_station_clock(self):
@@ -195,7 +210,7 @@ class StationStatusTests(TestCase):
         make_event(self.station, NOW - timedelta(seconds=10))
         status = self.status()
         self.assertEqual(status["effective_cycle_time_seconds"], 45)
-        self.assertEqual((status["idle_multiplier"], status["idle_grace_seconds"]), (2, 30))
+        self.assertEqual(status["idle_timeout_minutes"], 2)
         self.assertEqual(status["idle_threshold_seconds"], 120)
         self.assertEqual((status["schedule_mode"], status["effective_schedule_source"]), ("INHERIT", "line"))
         self.assertEqual(status["current_shift"], {"name": "Day", "start_time": "08:00", "end_time": "17:00"})
@@ -367,11 +382,13 @@ class StationPushDispatcherTests(TestCase):
         self.assertEqual(checkpoint.notification_number, 5)
         self.assertEqual(checkpoint.next_due_at, NOW + timedelta(seconds=120))
 
-    def test_missing_cycle_time_or_schedule_sends_nothing(self, send):
+    def test_missing_idle_timeout_or_schedule_sends_nothing(self, send):
         make_event(self.station, NOW - timedelta(minutes=10))
-        set_line_cycle_time(self.station, None)
+        self.station.no_result_alert_threshold_seconds = None
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         self.dispatch(NOW)
-        set_line_cycle_time(self.station, 45)
+        self.station.no_result_alert_threshold_seconds = 120
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         self.shift.delete()
         self.dispatch(NOW)
         send.assert_not_called()
@@ -397,7 +414,9 @@ class StationPushDispatcherTests(TestCase):
         self.dispatch(NOW + timedelta(seconds=30))
         self.assertEqual(self.checkpoint().next_due_at, NOW + timedelta(minutes=10, seconds=60))
 
-        set_line_cycle_time(self.station, 90)  # threshold 210 s; step 2 due at 330 s
+        # Change the user-configured timeout; cycle time no longer drives IDLE.
+        self.station.no_result_alert_threshold_seconds = 210
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         self.dispatch(NOW + timedelta(seconds=40))
         self.assertEqual(self.checkpoint().next_due_at, NOW + timedelta(minutes=10, seconds=150))
         self.assertEqual(send.call_count, 1)

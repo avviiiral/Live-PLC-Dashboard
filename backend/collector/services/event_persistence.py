@@ -5,6 +5,7 @@ from core.models import (
     ProductionLine,
     Station,
     PLCDevice,
+    PLCTag,
     ProductionEvent,
 )
 from core.services.station_tables import (
@@ -36,6 +37,22 @@ def _resolve_hierarchy(event):
             "plant, line, station or PLC configuration."
         ) from exc
     return plant, line, station, plc
+
+
+def _failure_tag_config_snapshot(plc):
+    """Capture eligible measurement-tag mappings from the emitting PLC."""
+    return {
+        name: {
+            "include": True,
+            "state_mapping": mapping if isinstance(mapping, dict) else {},
+        }
+        for name, mapping in PLCTag.objects.filter(
+            plc=plc,
+            is_active=True,
+            include_in_failure_analysis=True,
+            role=PLCTag.TagRole.MEASUREMENT,
+        ).order_by("id").values_list("name", "state_mapping")
+    }
 
 
 def save_production_event(event):
@@ -74,6 +91,7 @@ def save_production_event(event):
                 "result": event.result,
                 "occurred_at": event.occurred_at,
                 "tag_values": event.tag_values,
+                "failure_tag_config_snapshot": _failure_tag_config_snapshot(plc),
                 "cycle_start_at": getattr(event, "cycle_start_at", None),
                 "cycle_time_seconds": getattr(event, "cycle_time_seconds", None),
             },

@@ -182,7 +182,7 @@ export class ConfigurationPage implements OnInit {
       this.inactivityThresholdDraft =
         detail.no_result_alert_threshold_seconds === null
           ? ''
-          : String(detail.no_result_alert_threshold_seconds);
+          : String(Number((detail.no_result_alert_threshold_seconds / 60).toFixed(2)));
     } catch (error: any) {
       this.stationDetail.set(null);
       this.errors.set([{
@@ -201,17 +201,15 @@ export class ConfigurationPage implements OnInit {
         this.inactivityThresholdDraft ?? ''
     ).trim();
 
-    const seconds = raw === '' ? null : Number(raw);
+    const minutes = raw === '' ? null : Number(raw);
 
-    if (
-        seconds !== null &&
-        (!Number.isInteger(seconds) || seconds < 1)
-    ) {
+    if (minutes !== null && (!Number.isFinite(minutes) || minutes <= 0 || minutes > 1440)) {
         this.inactivityError.set(
-            'Enter a positive whole number of seconds or leave empty to disable monitoring.'
+            'Enter a positive timeout in minutes (maximum 1440), or leave empty to disable monitoring.'
         );
         return;
     }
+    const seconds = minutes === null ? null : Math.round(minutes * 60);
 
     this.savingInactivity.set(true);
     this.inactivityError.set('');
@@ -228,10 +226,10 @@ export class ConfigurationPage implements OnInit {
         this.inactivityThresholdDraft =
             detail.no_result_alert_threshold_seconds === null
                 ? ''
-                : String(detail.no_result_alert_threshold_seconds);
+                : String(Number((detail.no_result_alert_threshold_seconds / 60).toFixed(2)));
 
         this.inactivityMessage.set(
-            seconds === null
+            minutes === null
                 ? 'Production inactivity monitoring disabled.'
                 : 'Production inactivity threshold saved.'
         );

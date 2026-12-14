@@ -1,5 +1,5 @@
 import { ShiftConfig } from '../../services/configuration.service';
-import { copyShifts, dayLabels, idleThreshold, scheduleProblems } from './schedule';
+import { copyShifts, dayLabels, scheduleProblems } from './schedule';
 
 const shift = (start: string, end: string, extra: Partial<ShiftConfig> = {}): ShiftConfig => ({
   name: 'Shift', start_time: start, end_time: end, working_days: [1, 2, 3, 4, 5], is_enabled: true, breaks: [],
@@ -8,14 +8,6 @@ const shift = (start: string, end: string, extra: Partial<ShiftConfig> = {}): Sh
 const brk = (start: string, end: string, is_enabled = true) => ({ name: 'Break', start_time: start, end_time: end, is_enabled });
 
 describe('production schedule helpers', () => {
-  it('computes the idle threshold as 2 × cycle time + 30 s', () => {
-    expect(idleThreshold(45)).toBe(120);
-    expect(idleThreshold(60)).toBe(150);
-    expect(idleThreshold(0)).toBeNull();
-    expect(idleThreshold(-1)).toBeNull();
-    expect(idleThreshold(null)).toBeNull();
-  });
-
   it('accepts overnight shifts, midnight ends and breaks inside them', () => {
     expect(scheduleProblems([
       shift('08:00', '17:00', { breaks: [brk('13:00', '13:30'), brk('16:00', '16:15')] }),

@@ -29,8 +29,10 @@ Download the template from the Configuration page. It contains a worksheet named
 | Address | Siemens marker WORD address, e.g. MW3008 |
 | Data_Type | int16 |
 | Role | measurement, result or machine_state |
+| Include_In_Failure_Analysis | Optional boolean; controls whether a measurement tag participates in failure-reason analysis |
+| State_Mapping_JSON | Optional JSON object mapping raw tag values to semantic state/failure-reason labels for this PLC tag |
 
-Use one row per tag. Repeat PLC metadata on every row for that PLC. Every PLC must contain exactly one result tag whose name matches the selected station's configured event_detection_config.trigger_tag.
+Use one row per tag. Repeat PLC metadata on every row for that PLC. Every PLC must contain exactly one result tag whose name matches the selected station's configured event_detection_config.trigger_tag. State mappings are independent per tag/PLC; enter a JSON object in `State_Mapping_JSON` when a measurement tag contributes state-based failure classification. For example: `{"0":"PASS","1":"Open Circuit","2":"Short Circuit"}`. Leave the cell empty when no mapping is configured. The preview validates JSON syntax and mapping shape before confirmation.
 
 Only .xlsx files up to 5 MB and 5,000 data rows are accepted.
 
@@ -72,3 +74,20 @@ Keep COLLECTION_ENABLED=false while testing the upload flow. After the database 
 Browser station-status notifications are configured separately from PLC workbook import. For first-time setup, generate the Django and VAPID secrets with `python scripts/generate_secrets.py` from the repository root, then follow the root README section [Station status and browser push notifications](../README.md#station-status-and-browser-push-notifications). The notification dispatcher does not change PLC configuration or production-event collection.
 
 The in-process collector runtime is integrated with the custom Django runserver command for local development. Multi-worker production deployments should run a dedicated collector process rather than starting one collector manager per web worker.
+
+
+## Per-PLC failure analysis and historical snapshots
+
+Each configured PLC tag may have its own raw-value-to-label mapping. Use the optional `State_Mapping_JSON` workbook column for the tag's mapping; do not assume that the same raw value means the same failure reason on different PLCs or stations. The `Include_In_Failure_Analysis` option determines whether an eligible measurement tag participates in failure analytics.
+
+When the collector persists a production event, it snapshots the eligible active tag configuration and mapping into the event. Failure analytics classify that event from the stored snapshot, not from whatever configuration happens to be active today. This keeps new event classifications stable when a PLC workbook is re-imported later. Older events that predate the snapshot do not have a reliable per-tag mapping and are not automatically backfilled from current configuration; they can remain unclassified.
+
+After updating an existing checkout to a branch containing these fields, run:
+
+```powershell
+cd backend
+python manage.py migrate
+python manage.py makemigrations --check --dry-run
+```
+
+The migration adds the per-tag mapping and event snapshot fields and seeds currently eligible tags from the legacy station mapping where a safe conversion is available. It does not invent event-time mappings for historical production records.

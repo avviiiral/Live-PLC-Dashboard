@@ -19,6 +19,9 @@
       <a routerLink="/overview" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="closeNavigation()"><span class="nav-icon">▦</span><span>Overview</span></a>
       <a routerLink="/stations" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">▤</span><span>Stations</span></a>
       <a routerLink="/events" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">◷</span><span>Production Events</span></a>
+      @if (auth.user()?.is_superuser || auth.user()?.role) {
+        <a routerLink="/notifications" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">✉</span><span>Email Notifications</span></a>
+      }
       <div class="sidebar-section-label management-label">MANAGEMENT</div>
       <a routerLink="/users" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">♙</span><span>User Management</span></a>
       @if (auth.user()?.is_superuser) {
