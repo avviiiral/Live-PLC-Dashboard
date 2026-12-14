@@ -44,7 +44,7 @@ npm test -- --watch=false
 
 ## Overview dashboard
 
-The Overview page supports plant, production-line, and station scope, a production-date filter, near-live production summaries, hourly production, cycle-time and PASS/FAIL analytics, station/PLC comparisons, recent production events, and a Monthly production panel.
+The Overview page supports plant, production-line, and station scope, a production-date filter, near-live production summaries, hourly production, cycle-time and PASS/FAIL analytics, station/PLC comparisons, recent production events, station-level OEE, and a Monthly production panel.
 
 The Monthly production panel is positioned at the bottom of the Overview page. Its month selector displays daily Production, PASS, and FAIL counts and monthly totals for the currently selected plant, line, or station scope. It is separate from the single-day filter used by the other Overview charts.
 
@@ -73,3 +73,17 @@ The frontend does not collect PLC data directly. PLC communication, event detect
 Users with the appropriate authenticated access can open the Email Notification History page to inspect email-monitor delivery records. The backend endpoint is `GET /api/v1/notifications/email/history/`. The server applies role/line visibility rules: Super Users can view recipient addresses and delivery errors, while scoped users see only records within their assigned line scope and recipient addresses are hidden.
 
 The Angular page is a history/visibility interface; it does not run the email monitor in the browser. The Django `run_email_monitor` process must be running separately for new station-idle and PLC-disconnection alerts to be evaluated and delivered. See the root [README — Automated email notifications](../README.md#automated-email-notifications) for SMTP setup, threshold configuration, recipient requirements, and operations.
+
+
+### Overall Equipment Effectiveness (OEE)
+
+The Overview displays OEE using station-level Availability, Performance and Quality components returned by the Django dashboard API. The calculation uses each station's effective ideal cycle time and effective schedule:
+
+- Availability = operating time ÷ net scheduled time × 100.
+- Performance = ideal cycle time × total PASS/FAIL cycles ÷ operating time × 100.
+- Quality = PASS cycles ÷ total PASS/FAIL cycles × 100.
+- OEE = Availability × Performance × Quality ÷ 10,000.
+
+For plant and line summaries, the frontend recomputes the aggregate from additive station time and production totals; it does not take a simple average of station OEE percentages. If an active station lacks a required input, aggregate OEE is shown as unavailable rather than silently excluding that station.
+
+The backend currently infers OEE idle time from production-event gaps per PLC. It is not the physical machine-state utilization metric and is not the schedule-aware Station Status idle clock. Backend Performance is not capped at 100%. See the root [README — Overall Equipment Effectiveness](../README.md#overall-equipment-effectiveness-oee) for the detailed formula and limitations.

@@ -9,8 +9,8 @@ Run from the repository directory:
 | Command | What it does |
 |---|---|
 | `git clone https://github.com/avviiiral/Live-PLC-Dashboard.git` | Clones the repository. |
-| `git switch feature/automated-email-notifications` | Switches to the documentation/code branch. |
-| `git pull --ff-only origin feature/automated-email-notifications` | Updates the current branch without creating a merge commit. |
+| `git switch main` | Switches to the main integration branch. |
+| `git pull --ff-only origin main` | Fast-forwards the local main branch from origin without creating a merge commit. |
 | `git status --short --branch` | Shows the current branch and working-tree changes. |
 | `git branch --show-current` | Prints the current branch name. |
 | `git fetch origin` | Downloads remote branch and commit information without changing the working tree. |
@@ -67,9 +67,10 @@ First run `cd backend` from the repository directory. Run the remaining commands
 | `python manage.py migrate` | Applies all pending database migrations. |
 | `python manage.py createsuperuser` | Creates the initial Django administrator account. |
 | `python manage.py runserver 127.0.0.1:8000` | Starts Django on port 8000. The custom command starts the in-process PLC collector only when `COLLECTION_ENABLED=true`. |
-| `python manage.py test` | Runs the complete backend test suite. |
+| `python manage.py test` | Runs the complete backend test suite, including dashboard analytics and OEE tests. |
 | `python manage.py test collector.tests.test_station_runner` | Runs the collector station-runner tests only. |
 | `python manage.py test core.tests.test_station_status` | Runs the station-status API/service tests only. |
+| `python manage.py test core.tests.test_dashboard_api` | Runs dashboard API tests, including station-level OEE calculation coverage. |
 | `python manage.py test core.tests.test_user_hierarchy_permissions` | Runs the user hierarchy and access-control tests only. |
 | `python manage.py test core.tests.test_failure_analysis` | Runs per-PLC tag-mapping and failure analytics tests. |
 | `python manage.py test core.tests.test_plc_excel` | Runs PLC Excel import validation and state-mapping tests. |
