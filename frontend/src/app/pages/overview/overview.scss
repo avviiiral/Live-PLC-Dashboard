@@ -43,6 +43,7 @@ h1 { font-size:clamp(24px, 2.6vw, 30px); letter-spacing:-.8px; font-weight:700; 
 .readout { display:flex; flex-wrap:wrap; background:#1d2823; color:#eef3ee; border-radius:12px; margin-bottom:18px; overflow:hidden; }
 .figure { flex:1 1 150px; display:grid; align-content:start; gap:6px; padding:18px 20px; border-left:1px solid #34443b; min-width:0; }
 .figure.hero { flex:1.6 1 220px; }
+.figure.oee-figure .value { color:#a9dfc9; }
 .figure:first-child { border-left:0; }
 .label { display:flex; align-items:center; gap:7px; font-size:12px; color:#b4c2b8; }
 .value { font-family:'Manrope', sans-serif; font-size:26px; font-weight:700; letter-spacing:-.5px; line-height:1.1; }
