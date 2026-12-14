@@ -382,11 +382,13 @@ class StationPushDispatcherTests(TestCase):
         self.assertEqual(checkpoint.notification_number, 5)
         self.assertEqual(checkpoint.next_due_at, NOW + timedelta(seconds=120))
 
-    def test_missing_cycle_time_or_schedule_sends_nothing(self, send):
+    def test_missing_idle_timeout_or_schedule_sends_nothing(self, send):
         make_event(self.station, NOW - timedelta(minutes=10))
-        set_line_cycle_time(self.station, None)
+        self.station.no_result_alert_threshold_seconds = None
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         self.dispatch(NOW)
-        set_line_cycle_time(self.station, 45)
+        self.station.no_result_alert_threshold_seconds = 120
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         self.shift.delete()
         self.dispatch(NOW)
         send.assert_not_called()
@@ -412,7 +414,9 @@ class StationPushDispatcherTests(TestCase):
         self.dispatch(NOW + timedelta(seconds=30))
         self.assertEqual(self.checkpoint().next_due_at, NOW + timedelta(minutes=10, seconds=60))
 
-        set_line_cycle_time(self.station, 90)  # threshold 210 s; step 2 due at 330 s
+        # Change the user-configured timeout; cycle time no longer drives IDLE.
+        self.station.no_result_alert_threshold_seconds = 210
+        self.station.save(update_fields=["no_result_alert_threshold_seconds"])
         self.dispatch(NOW + timedelta(seconds=40))
         self.assertEqual(self.checkpoint().next_due_at, NOW + timedelta(minutes=10, seconds=150))
         self.assertEqual(send.call_count, 1)
