@@ -47,12 +47,25 @@ export interface BreakdownItem extends ProductionFigures {
   name: string;
   is_active: boolean;
 }
+export interface StationOee {
+  availability_percent: number | null;
+  performance_percent: number | null;
+  quality_percent: number | null;
+  oee_percent: number | null;
+  scheduled_seconds: number | null;
+  maintenance_excluded_seconds: number | null;
+  idle_seconds: number;
+  operating_seconds: number | null;
+  ideal_cycle_time_seconds: number | null;
+  reason: string | null;
+}
 export interface StationPerformance extends BreakdownItem {
   line: { id: number; name: string };
   plant: { id: number; name: string };
   active_plcs: number;
   ideal_cycle_time_seconds: number | null;
   capacity: Capacity;
+  oee: StationOee;
 }
 export interface Connectivity {
   active_plcs: number;
