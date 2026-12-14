@@ -169,6 +169,27 @@ export class Overview {
     const production = this.summary()?.production;
     return production && production.pass > 0 ? production.total / production.pass : null;
   });
+  readonly oeeMetrics = computed(() => {
+    const summary = this.summary();
+    if (!summary) return null;
+    const rows = summary.stations.filter((station) => station.is_active);
+    if (!rows.length) return null;
+    const metrics = rows.map((station) => station.oee);
+    const invalid = metrics.find((item) => item.oee_percent === null);
+    if (invalid) return { value: null, reason: invalid.reason ?? 'OEE inputs are incomplete.' };
+    // Roll up additive time and ideal-cycle output, rather than averaging station percentages.
+    const scheduled = metrics.reduce((sum, item) => sum + Math.max(0, (item.scheduled_seconds ?? 0) - (item.maintenance_excluded_seconds ?? 0)), 0);
+    const operating = metrics.reduce((sum, item) => sum + (item.operating_seconds ?? 0), 0);
+    const idealOutputSeconds = rows.reduce((sum, station) => sum + (station.ideal_cycle_time_seconds ?? 0) * station.total, 0);
+    const pass = rows.reduce((sum, station) => sum + station.pass, 0);
+    const total = rows.reduce((sum, station) => sum + station.total, 0);
+    if (scheduled <= 0 || operating <= 0 || total <= 0) return { value: null, reason: 'No complete OEE measurements are available for this period.' };
+    const availability = operating / scheduled;
+    const performance = idealOutputSeconds / operating;
+    const quality = pass / total;
+    return { value: availability * performance * quality * 100, reason: null };
+  });
+
   readonly activeFailureReasonCode = signal<string | null>(null);
   readonly currentHourBucket = computed<HourlyBucket | null>(() =>
     this.hourly()?.buckets.find((bucket) => bucket.is_current) ?? null
@@ -535,6 +556,18 @@ export class Overview {
   calibrationPerPiece(): string {
     const value = this.avgCalibrationPerPiece();
     return value === null ? '—' : value.toFixed(2);
+  }
+
+  oeeDisplay(): string {
+    const value = this.oeeMetrics()?.value;
+    return value === null || value === undefined ? '—' : `${Math.min(100, Math.max(0, value)).toFixed(1)}%`;
+  }
+
+  oeeSubtext(): string {
+    const metrics = this.oeeMetrics();
+    if (!metrics) return 'Awaiting station metrics';
+    if (metrics.reason) return metrics.reason;
+    return 'Availability × Performance × Quality';
   }
 
   /** Compare the measured station average with its backend-entered cycle time. */
