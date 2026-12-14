@@ -498,7 +498,10 @@ def _hierarchy_counts(scope: Scope) -> dict:
 
 
 def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | None = None) -> list[dict]:
-    """Per-station production and cycle time vs. ideal, for every station in scope."""
+    """Per-station production, cycle time and schedule inputs for OEE."""
+    from datetime import timedelta
+    from core.services.production_schedule import daily_production_ideal_time, schedule_prefetch
+
     rows = {
         row["station"]: row
         for row in _events(scope, period).values("station").annotate(**PRODUCTION_AGGREGATES)
@@ -507,10 +510,12 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
         Station.objects.filter(scope.station_filter())
         .filter(Q(is_active=True, production_line__is_active=True, production_line__plant__is_active=True) | Q(pk__in=rows.keys()))
         .select_related("production_line__plant")
+        .prefetch_related(*schedule_prefetch())
         .annotate(active_plc_count=Count("plcs", filter=Q(plcs__is_active=True)))
         .order_by("production_line__plant__name", "production_line__name", "name")
     )
     result = []
+    day_count = (period.date_to - period.date_from).days + 1
     for station in stations:
         ideal = station.effective_ideal_cycle_time_seconds
         production = _production(rows.get(station.pk))
@@ -522,6 +527,39 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
                 "max_idle_time_seconds": 0.0,
             }))
             production["avg_cycle_time_seconds"] = _round(production.pop("avg_cycle_time"))
+
+        scheduled_seconds = 0.0
+        maintenance_excluded_seconds = 0.0
+        schedule_configured = True
+        current_day = period.date_from
+        while current_day <= period.date_to:
+            daily = daily_production_ideal_time(station, current_day)
+            if daily["scheduled_seconds"] is None or daily["ideal_seconds"] is None:
+                schedule_configured = False
+                break
+            scheduled_seconds += daily["scheduled_seconds"]
+            maintenance_excluded_seconds += daily["maintenance_excluded_seconds"] or 0.0
+            current_day += timedelta(days=1)
+
+        net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
+        idle_seconds = max(0.0, float(production.get("idle_time_seconds") or 0.0))
+        operating_seconds = max(0.0, net_scheduled_seconds - idle_seconds)
+        ideal_seconds = float(ideal) if ideal is not None else None
+        total_cycles = int(production.get("total") or 0)
+        pass_cycles = int(production.get("pass") or 0)
+        availability = (
+            operating_seconds / net_scheduled_seconds * 100
+            if schedule_configured and net_scheduled_seconds > 0 else None
+        )
+        performance = (
+            ideal_seconds * total_cycles / operating_seconds * 100
+            if ideal_seconds is not None and operating_seconds > 0 else None
+        )
+        quality = pass_cycles / total_cycles * 100 if total_cycles > 0 else None
+        oee = (
+            availability * performance * quality / 10000
+            if availability is not None and performance is not None and quality is not None else None
+        )
         result.append({
             "id": station.pk, "code": station.station_id, "name": station.name,
             "line": {"id": station.production_line.pk, "name": station.production_line.name},
@@ -531,9 +569,26 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             **production,
             "ideal_cycle_time_seconds": _ideal(ideal),
             "capacity": _capacity(ideal),
+            "oee": {
+                "availability_percent": round(availability, 3) if availability is not None else None,
+                "performance_percent": round(performance, 3) if performance is not None else None,
+                "quality_percent": round(quality, 3) if quality is not None else None,
+                "oee_percent": round(oee, 3) if oee is not None else None,
+                "scheduled_seconds": round(scheduled_seconds, 3) if schedule_configured else None,
+                "maintenance_excluded_seconds": round(maintenance_excluded_seconds, 3) if schedule_configured else None,
+                "idle_seconds": round(idle_seconds, 3),
+                "operating_seconds": round(operating_seconds, 3) if schedule_configured else None,
+                "ideal_cycle_time_seconds": _ideal(ideal),
+                "reason": (
+                    "Ideal cycle time is not configured." if ideal_seconds is None
+                    else "No enabled production shift is configured for the selected period." if not schedule_configured
+                    else "No scheduled operating time is available in the selected period." if net_scheduled_seconds <= 0
+                    else "No operating time is available after idle-time deduction." if operating_seconds <= 0
+                    else None
+                ),
+            },
         })
     return result
-
 
 def _breakdown(scope: Scope, period: Period) -> dict:
     """Production of the next hierarchy level below the scope."""
