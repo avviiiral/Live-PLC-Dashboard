@@ -20,12 +20,14 @@ from core.services.production_schedule import (
 
 logger = logging.getLogger(__name__)
 RESULTS = (ProductionEvent.Result.PASS, ProductionEvent.Result.FAIL)
-STATION_LEVELS = (
-    (1, settings.STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS),
-    (2, settings.STATION_IDLE_EMAIL_THRESHOLD_2_SECONDS),
-    (3, settings.STATION_IDLE_EMAIL_THRESHOLD_3_SECONDS),
-    (4, settings.STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS),
-)
+def _station_levels():
+    """Read escalation thresholds at call time so Django setting overrides apply."""
+    return (
+        (1, settings.STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS),
+        (2, settings.STATION_IDLE_EMAIL_THRESHOLD_2_SECONDS),
+        (3, settings.STATION_IDLE_EMAIL_THRESHOLD_3_SECONDS),
+        (4, settings.STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS),
+    )
 
 
 def _latest_result_subquery():
@@ -188,7 +190,7 @@ def _dispatch_station_episode(episode, now):
         exclusions=evaluation.exclusions,
     )
     sent = 0
-    for level, due_seconds in STATION_LEVELS:
+    for level, due_seconds in _station_levels():
         if elapsed < due_seconds:
             continue
         recipients = station_idle_recipients(station, level)
