@@ -51,7 +51,7 @@ The preview endpoint validates the workbook without writing data. The confirm en
 
 ## Ideal cycle time
 
-After selecting a station, the *Production analytics* panel shows the station's table name and lets a superuser set the ideal cycle time in seconds (the expected time for one unit on one PLC, from processing start to PASS/FAIL). Leave it empty if it is not known; the dashboard then reports that it is not configured instead of assuming a value.
+The ideal cycle time is configured as a production-line default or a station-specific override in the Stations / PLC Configuration workflow. A station can inherit the line value or use its own custom value. It is the expected time for one unit on one PLC, from processing start to PASS/FAIL. Leave it unconfigured when it is not known; the dashboard reports that it is not configured instead of assuming a value. This value is also an input to the station's OEE Performance calculation.
 
 A failed validation or database write does not apply a partial replacement.
 
@@ -91,3 +91,15 @@ python manage.py makemigrations --check --dry-run
 ```
 
 The migration adds the per-tag mapping and event snapshot fields and seeds currently eligible tags from the legacy station mapping where a safe conversion is available. It does not invent event-time mappings for historical production records.
+
+
+## OEE inputs and interpretation
+
+The Overview calculates Overall Equipment Effectiveness per station when its required inputs are configured:
+
+- **Availability** = (net scheduled time − event-gap-derived idle time) ÷ net scheduled time × 100. Net scheduled time is enabled shift time less enabled breaks and recorded maintenance.
+- **Performance** = (station effective ideal cycle time × total PASS/FAIL cycles) ÷ operating time × 100.
+- **Quality** = PASS cycles ÷ total PASS/FAIL cycles × 100.
+- **OEE** = Availability × Performance × Quality ÷ 10,000.
+
+OEE uses the station's effective ideal cycle time and effective schedule, including inherited line settings where applicable. Its idle-time input is inferred from production-event gaps per PLC; it is not the physical machine-state signal or the separate schedule-aware Station Status idle clock. Backend Performance is not capped at 100%. OEE is unavailable when a required input is missing, such as ideal cycle time, an enabled shift, net scheduled time or operating time. See the root [README — Overall Equipment Effectiveness](../README.md#overall-equipment-effectiveness-oee) for calculation details and limitations.
