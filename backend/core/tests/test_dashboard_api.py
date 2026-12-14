@@ -177,6 +177,39 @@ class DashboardAPITests(APITestCase):
         self.assertIsNone(data["ideal"]["ideal_cycle_time_seconds"])
         self.assertEqual(data["ideal"]["capacity"], {"per_hour": None})
 
+    def test_station_oee_uses_schedule_maintenance_cycle_time_and_quality(self):
+        # 12-second ideal cycle, 3 PASS + 1 FAIL. A 10-minute break is
+        # outside the schedule's 8-hour shift; no maintenance is excluded.
+        from datetime import time
+        from core.models import ProductionShift, ShiftBreak
+
+        shift = ProductionShift.objects.create(
+            production_line=self.line,
+            name="Day",
+            start_time=time(8, 0),
+            end_time=time(16, 0),
+            working_days=127,
+            is_enabled=True,
+        )
+        ShiftBreak.objects.create(
+            shift=shift, name="Tea", start_time=time(10, 0), end_time=time(10, 10),
+            is_enabled=True,
+        )
+        data = self.get("summary", station_id=self.middle.pk)
+        oee = data["stations"][0]["oee"]
+        self.assertEqual(oee["scheduled_seconds"], 28200.0)
+        self.assertEqual(oee["maintenance_excluded_seconds"], 0.0)
+        self.assertEqual(oee["quality_percent"], 75.0)
+        self.assertIsNotNone(oee["availability_percent"])
+        self.assertIsNotNone(oee["performance_percent"])
+        self.assertIsNotNone(oee["oee_percent"])
+
+    def test_oee_is_unavailable_without_cycle_time_or_shift(self):
+        data = self.get("summary", station_id=self.winding.pk)
+        oee = data["stations"][0]["oee"]
+        self.assertIsNone(oee["oee_percent"])
+        self.assertEqual(oee["reason"], "Ideal cycle time is not configured.")
+
     # Dates and hourly buckets ----------------------------------------------
 
     def test_date_filtering(self):
