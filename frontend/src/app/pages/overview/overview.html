@@ -130,6 +130,11 @@
         <span class="value">{{ calibrationPerPiece() }}</span>
         <span class="sub">Total Cycle ÷ PASS</span>
       </div>
+      <div class="figure oee-figure">
+        <span class="label">OEE · Overall Equipment Effectiveness</span>
+        <span class="value">{{ oeeDisplay() }}</span>
+        <span class="sub">{{ oeeSubtext() }}</span>
+      </div>
       <div class="figure">
         <span class="label"><i class="key pass"></i>PASS</span>
         <span class="value">{{ count(s.production.pass) }}</span>
