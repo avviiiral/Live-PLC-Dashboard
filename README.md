@@ -23,6 +23,7 @@ The repository currently contains a Django REST backend, an Angular dashboard, a
 - [Hourly production data](#hourly-production-data)
 - [Monthly production](#monthly-production)
 - [Cycle time](#cycle-time)
+- [Overall Equipment Effectiveness (OEE)](#overall-equipment-effectiveness-oee)
 - [Machine idle time and utilization](#machine-idle-time-and-utilization)
 - [Production dashboard](#production-dashboard)
 - [Station status and browser push notifications](#station-status-and-browser-push-notifications)
@@ -132,7 +133,7 @@ Live-PLC-Dashboard/
 ```powershell
 git clone https://github.com/avviiiral/Live-PLC-Dashboard.git
 cd Live-PLC-Dashboard
-git switch feature/automated-email-notifications
+git switch main
 ```
 
 If you already have the repository cloned, update this feature branch:
@@ -140,7 +141,7 @@ If you already have the repository cloned, update this feature branch:
 ```powershell
 git fetch origin
 git switch feature/automated-email-notifications
-git pull --ff-only origin feature/automated-email-notifications
+git pull --ff-only origin main
 ```
 
 ### 2. Create the root environment file
@@ -410,7 +411,7 @@ No PLC tag is used as a cycle-time source. The sample workbook contains a `Start
 
 Open **Stations** (superuser) to configure, per production line, a default ideal cycle time and its shifts (name, start/end, working days, enabled) with breaks inside each shift. A station either inherits the line values or overrides them: the cycle time and the shift/break schedule are overridden independently (`cycle_time_mode` and `schedule_mode`, `INHERIT` or `CUSTOM`). Inherited values are read from the line at evaluation time, so a line change reaches every inheriting station at once; **Restore line defaults** removes a station's overrides. Times are plant-local in `PRODUCTION_REPORTING_TIMEZONE`; an end at or before the start continues into the next day and belongs to the start day's working day.
 
-A station is IDLE once it has had no PASS/FAIL result from any of its PLCs for `2 × ideal cycle time + 30 s` of eligible time: inside an enabled shift, outside its enabled breaks and outside maintenance. Outside a shift or during a break the clock pauses and the station shows OUTSIDE SHIFT or ON BREAK; without an effective cycle time or an enabled shift it shows SCHEDULE NOT CONFIGURED and sends no notifications. The first push is sent at the threshold and then every 120 further eligible seconds; a new result ends the episode. The dashboard status and `send_station_status_push` use the same calculation (`core/services/production_schedule.py`).
+A station is IDLE once its configured **no-result alert threshold** has elapsed since its latest PASS/FAIL result, measured in eligible scheduled production time. The threshold is configured in minutes through the effective station schedule settings; it is independent of ideal cycle time. The clock runs only inside enabled shifts, outside enabled breaks and outside active maintenance. Outside a shift or during a break the clock pauses and the station shows OUTSIDE SHIFT or ON BREAK; without a positive configured timeout or enabled shift it shows NOT CONFIGURED and sends no notifications. The first push is sent when the threshold is reached and then every 120 further eligible seconds; a new result ends the episode. The dashboard status and `send_station_status_push` use the same calculation (`core/services/production_schedule.py`).
 
 API (superuser, CSRF token required for session requests): `GET`/`PUT /api/v1/config/lines/<id>/production-schedule/` and `GET`/`PUT /api/v1/config/stations/<id>/production-schedule/` (the station response includes the `effective` configuration and its sources). Existing stations keep their own ideal cycle time as a CUSTOM override after migrating; no cycle time is invented, and no station is monitored until its line or the station has shifts.
 
@@ -449,7 +450,7 @@ The **Overview** page shows all plants by default. Filters (one row, above every
 1. **Plant** → populates **Production line** → populates **Station**. Changing a filter clears the selections below it. The breadcrumb under the title and the station names in *Station comparison* also navigate the hierarchy.
 2. **Production date** (defaults to today in the reporting timezone; **Today** returns to the live day).
 
-Every view shows units produced, PASS, FAIL, PASS rate, average measured cycle time and connected/total PLCs. The all-plants, plant and line views add asset counts, PLC connectivity by status and a station comparison of output, PASS rate and average cycle time against each station's own ideal. The station view adds the ideal cycle time and theoretical capacity, station details, each PLC's live status, last successful read and latest tag values, and output by PLC.
+Every view shows units produced, PASS, FAIL, PASS rate, average measured cycle time, station-level OEE where its required inputs are available, and connected/total PLCs. The all-plants, plant and line views add asset counts, PLC connectivity by status and a station comparison of output, PASS rate and average cycle time against each station's own ideal. The station view adds the ideal cycle time and theoretical capacity, station details, each PLC's live status, last successful read and latest tag values, and output by PLC.
 
 Charts (custom SVG, no extra dependency; each has a hover/keyboard readout and a table view):
 
@@ -687,7 +688,7 @@ Every signed-in user can change their own password in **Settings** using their c
 
 ### API scope enforcement
 
-Dashboard hierarchy, summary, hourly, monthly, live status, recent events, machine utilization, production inactivity, schedule and station-maintenance APIs apply the user's assigned scope. Requests for an unassigned plant, line or station are rejected. Plant-scoped roles can view plant-level aggregates; line-scoped roles must select an assigned line and cannot request a plant-wide aggregate.
+Dashboard hierarchy, summary (including station OEE components), hourly, monthly, live status, recent events, machine utilization, production inactivity, schedule and station-maintenance APIs apply the user's assigned scope. Requests for an unassigned plant, line or station are rejected. Plant-scoped roles can view plant-level aggregates; line-scoped roles must select an assigned line and cannot request a plant-wide aggregate.
 
 Schedule edits are permitted to Super User, Plant Head, Production Head and HOD / Manager. Maintenance status changes are permitted to Super User, Plant Head, Production Head, HOD / Manager and Maintenance. Line Head and Maintenance schedule access is read-only. PLC configuration remains Super User only.
 
