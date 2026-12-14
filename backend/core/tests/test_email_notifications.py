@@ -12,7 +12,7 @@ from core.models import (
 )
 from core.services.email_delivery import deliver_locked_log
 from core.services.email_monitor import (
-    dispatch_plc_connection_emails, dispatch_station_idle_emails,
+    _station_levels, dispatch_plc_connection_emails, dispatch_station_idle_emails,
 )
 from core.tests.factories import add_shift, ist, make_event, make_station, set_line_cycle_time
 
@@ -61,6 +61,13 @@ class StationIdleEmailTests(TestCase):
 
     def set_time(self, minutes):
         make_event(self.station, NOW - timedelta(minutes=minutes))
+
+    def test_email_thresholds_are_read_from_active_django_settings(self):
+        self.assertEqual(
+            _station_levels(),
+            ((1, 900), (2, 1800), (3, 2700), (4, 3600)),
+        )
+
 
     def test_no_email_before_first_15_minute_escalation(self):
         self.set_time(14)
