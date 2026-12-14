@@ -2,7 +2,7 @@
   <div>
     <div class="eyebrow">PLANT OPERATIONS / STATIONS</div>
     <h1>Stations</h1>
-    <p>Ideal cycle times, shifts and breaks that decide when a station counts as IDLE.</p>
+    <p>Ideal cycle times, station-specific IDLE timeouts, shifts and breaks.</p>
   </div>
   <span class="access-pill">{{ auth.user()?.role_label || 'ASSIGNED SCOPE' }}</span>
 </section>
@@ -58,11 +58,7 @@
             <input name="lineCycleTime" type="number" min="0.001" step="0.001" inputmode="decimal"
               [(ngModel)]="lineCycleDraft" (ngModelChange)="lineState.dirty.set(true)" placeholder="Not configured" [readonly]="!canEditSchedule()" />
           </label>
-          <div class="threshold">
-            <small>Idle threshold</small>
-            <strong>{{ seconds(threshold(lineCycleTime())) }}</strong>
-            <span>(2 × Ideal Cycle Time) + 30 seconds · timezone {{ data.timezone }}</span>
-          </div>
+          <p class="muted">Set the IDLE timeout separately for each station in minutes. Only scheduled shift time outside breaks and maintenance counts.</p>
         </div>
         <h3>Shifts and breaks</h3>
         <app-shift-editor [shifts]="lineShifts" [readOnly]="!canEditSchedule()" (changed)="lineState.dirty.set(true)" />
@@ -125,10 +121,15 @@
                 [(ngModel)]="stationCycleDraft" (ngModelChange)="stationState.dirty.set(true)" [readonly]="!canEditSchedule()" />
             </label>
           }
+          <label>IDLE timeout (minutes without a PASS/FAIL result)
+            <input name="stationIdleTimeout" type="number" min="0.02" max="1440" step="0.01" inputmode="decimal"
+              [(ngModel)]="stationIdleTimeoutDraft" (ngModelChange)="stationState.dirty.set(true)"
+              placeholder="Not configured" [readonly]="!canEditSchedule()" />
+          </label>
           <div class="threshold">
-            <small>Idle threshold</small>
-            <strong>{{ seconds(threshold(draftCycleTime())) }}</strong>
-            <span>(2 × Ideal Cycle Time) + 30 seconds</span>
+            <small>Configured IDLE timeout</small>
+            <strong>{{ stationIdleTimeoutDraft ? stationIdleTimeoutDraft + ' min' : 'Not configured' }}</strong>
+            <span>Only scheduled shift time counts; breaks and maintenance pause the timer. Empty disables IDLE tracking.</span>
           </div>
         </div>
 
@@ -176,7 +177,7 @@
           @if (data.effective; as effective) {
             <dl class="facts">
               <div><dt>Ideal cycle time</dt><dd>{{ seconds(effective.cycle_time_seconds) }} <span class="source" [class.custom]="effective.cycle_time_source === 'station'">{{ sourceLabel(effective.cycle_time_source) }}</span></dd></div>
-              <div><dt>Idle threshold</dt><dd>{{ seconds(effective.idle_threshold_seconds) }} · repeat every {{ effective.repeat_notification_seconds }} s</dd></div>
+              <div><dt>Idle timeout</dt><dd>{{ effective.idle_timeout_minutes === null ? 'Not configured' : effective.idle_timeout_minutes + ' min' }} · repeat every {{ effective.repeat_notification_seconds }} s</dd></div>
               <div><dt>Schedule</dt><dd><span class="source" [class.custom]="effective.schedule_source === 'station'">{{ sourceLabel(effective.schedule_source) }}</span></dd></div>
               <div><dt>Working days</dt><dd>{{ dayLabels(effective.working_days) }}</dd></div>
               <div><dt>Timezone</dt><dd>{{ effective.timezone }}</dd></div>

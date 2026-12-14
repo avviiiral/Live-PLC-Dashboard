@@ -8,7 +8,7 @@ const status = (overrides: Partial<StationStatus>): StationStatus => ({
   last_result: 'PASS', last_result_at: '2026-12-07T06:30:00+00:00', elapsed_seconds: 30, active_idle_seconds: 30,
   current_shift_idle_seconds: 0, current_shift_scheduled_seconds: 3600, current_shift_idle_percent: 0,
   status: 'live', connection_status: 'connected', next_notification_at: null,
-  effective_cycle_time_seconds: 45, idle_multiplier: 2, idle_grace_seconds: 30, idle_threshold_seconds: 120,
+  effective_cycle_time_seconds: 45, idle_timeout_minutes: 2, idle_threshold_seconds: 120,
   cycle_time_mode: 'INHERIT', schedule_mode: 'INHERIT', effective_schedule_source: 'line',
   current_shift: { name: 'Day', start_time: '08:00', end_time: '17:00' }, current_break: null,
   monitoring_enabled: true, configuration_issues: [],
@@ -63,7 +63,7 @@ describe('Station status panel', () => {
         current_break: { name: 'Lunch', start_time: '13:00', end_time: '13:30' } }),
       status({ id: 'd', station: { id: 4, code: 'D', name: 'D outside' }, status: 'outside_shift', current_shift: null }),
       status({ id: 'e', station: { id: 5, code: 'E', name: 'E unconfigured' }, status: 'not_configured',
-        active_idle_seconds: null, monitoring_enabled: false, configuration_issues: ['Ideal cycle time is not configured.'] }),
+        active_idle_seconds: null, monitoring_enabled: false, configuration_issues: ['Idle timeout is not configured.'] }),
       status({ id: 'f', station: { id: 6, code: 'F', name: 'F maintenance' }, status: 'maintenance',
         active_idle_seconds: null, maintenance_until: '2026-12-07T07:00:00+00:00' }),
     ]);
@@ -75,7 +75,7 @@ describe('Station status panel', () => {
     expect(text).not.toContain('NO DATA');
     expect(text).toContain('Idle clock paused · Lunch until 13:30');
     expect(text).toContain('Idle clock paused · outside shift');
-    expect(text).toContain('Ideal cycle time is not configured. Configure it on the Stations page.');
+    expect(text).toContain('Idle timeout is not configured. Configure it on the Stations page.');
     expect(text).toContain('push alert at the threshold, then every 2 minutes of scheduled time');
     const idleRows = (fixture.nativeElement as HTMLElement).querySelectorAll('.alert-note');
     expect(idleRows.length).toBe(1);

@@ -353,9 +353,11 @@ export interface StationStatus {
   connection_status: 'connected' | 'stale' | 'error' | 'disconnected' | 'unknown' | 'no_plcs';
   next_notification_at: string | null;
   effective_cycle_time_seconds: number | null;
-  idle_multiplier: number;
-  idle_grace_seconds: number;
+  idle_timeout_minutes?: number | null;
   idle_threshold_seconds: number | null;
+  /** Legacy fields remain optional for compatibility with cached older payloads. */
+  idle_multiplier?: number;
+  idle_grace_seconds?: number;
   cycle_time_mode: 'INHERIT' | 'CUSTOM';
   schedule_mode: 'INHERIT' | 'CUSTOM';
   effective_schedule_source: 'line' | 'station';
@@ -368,7 +370,7 @@ export interface StationStatusResponse {
   scope: { level: 'all' | 'plant' | 'line' | 'station' };
   statuses: StationStatus[];
   alerts: StationStatus[];
-  thresholds: { idle_multiplier: number; idle_grace_seconds: number; repeat_notification_seconds: number };
+  thresholds: { repeat_notification_seconds: number; idle_multiplier?: number; idle_grace_seconds?: number };
   generated_at: string;
 }
 export interface ProductionInactivityAlert {

@@ -17,8 +17,7 @@ from django.utils import timezone
 
 from core.models import PLCDevice, ProductionEvent, Station, StationStatusNotification, UserProfile, WebPushSubscription
 from core.services.production_schedule import (
-    IDLE_GRACE_SECONDS, IDLE_MULTIPLIER, REPEAT_NOTIFICATION_SECONDS,
-    evaluate_station, notifications_reached, schedule_prefetch,
+    REPEAT_NOTIFICATION_SECONDS, evaluate_station, notifications_reached, schedule_prefetch,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,8 +82,9 @@ def _status_item(station, evaluation, now):
         "effective_cycle_time_seconds": (
             float(config.cycle_time_seconds) if config.cycle_time_seconds is not None else None
         ),
-        "idle_multiplier": IDLE_MULTIPLIER,
-        "idle_grace_seconds": IDLE_GRACE_SECONDS,
+        "idle_timeout_minutes": (
+            float(config.idle_timeout_minutes) if config.idle_timeout_minutes is not None else None
+        ),
         "idle_threshold_seconds": config.threshold_seconds,
         "cycle_time_mode": station.cycle_time_mode,
         "schedule_mode": station.schedule_mode,
@@ -220,8 +220,6 @@ def production_inactivity_data(scope, now=None):
         "statuses": statuses,
         "alerts": [item for item in statuses if item["status"] == "idle"],
         "thresholds": {
-            "idle_multiplier": IDLE_MULTIPLIER,
-            "idle_grace_seconds": IDLE_GRACE_SECONDS,
             "repeat_notification_seconds": REPEAT_NOTIFICATION_SECONDS,
         },
     }

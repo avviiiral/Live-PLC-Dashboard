@@ -16,7 +16,7 @@ import {
   machineFor,
   summaryFor,
 } from '../../../testing/dashboard-fixtures';
-import { MachineUtilization, ScopeInfo } from '../../services/dashboard.service';
+import { MachineUtilization, ScopeInfo, StationStatus } from '../../services/dashboard.service';
 import { ProductionInactivityAlerts } from './production-inactivity-alerts';
 
 describe('Overview dashboard', () => {
@@ -189,6 +189,9 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('Recent production');
     expect(text()).toContain('FAIL');
     expect(text()).toContain('98 / 100 cycles measured');
+    expect(text()).toContain('Avg. Calibration Per Piece');
+    const production = fixture.componentInstance.summary()!.production;
+    expect(text()).toContain((production.total / production.pass).toFixed(2));
   });
 
   it('shows the configured PLC cycle time when the overview contains one station', () => {
@@ -207,6 +210,30 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('12.0 s');
     expect(element().querySelector('app-cycle-time-chart line.ideal-line')).not.toBeNull();
     expect(text()).toContain('Inputted cycle time (backend)');
+  });
+
+  it('shows LIVE and IDLE words in the station-status KPI instead of numeric counts', () => {
+    fixture = TestBed.createComponent(Overview);
+    const page = fixture.componentInstance;
+    page.stationStatus.set({
+      scope: { level: 'all' },
+      statuses: [{ status: 'idle' } as StationStatus],
+      alerts: [],
+      thresholds: { repeat_notification_seconds: 120 },
+      generated_at: '2026-12-14T05:00:00+00:00',
+    });
+    expect(page.stationStatusKpi()).toBe('IDLE');
+    expect(page.stationStatusSummary()).toBe('1 IDLE');
+
+    page.stationStatus.set({
+      scope: { level: 'all' },
+      statuses: [{ status: 'live' } as StationStatus, { status: 'idle' } as StationStatus],
+      alerts: [],
+      thresholds: { repeat_notification_seconds: 120 },
+      generated_at: '2026-12-14T05:00:00+00:00',
+    });
+    expect(page.stationStatusKpi()).toBe('LIVE / IDLE');
+    expect(page.stationStatusSummary()).toBe('1 LIVE · 1 IDLE');
   });
 
   it('limits PASS/FAIL and failure reason splits to the current hour', () => {

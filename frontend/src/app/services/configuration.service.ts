@@ -83,7 +83,6 @@ export interface ShiftConfig {
 export interface LineSchedule {
   line: { id: number; line_id: string; name: string; plant: { id: number; name: string } };
   default_ideal_cycle_time_seconds: number | null;
-  default_idle_threshold_seconds: number | null;
   timezone: string;
   shifts: ShiftConfig[];
   inheriting_stations: {
@@ -104,8 +103,7 @@ export interface EffectiveShift {
 export interface EffectiveProductionConfig {
   cycle_time_seconds: number | null;
   cycle_time_source: ConfigSource;
-  idle_multiplier: number;
-  idle_grace_seconds: number;
+  idle_timeout_minutes: number | null;
   idle_threshold_seconds: number | null;
   repeat_notification_seconds: number;
   schedule_source: ConfigSource;
@@ -126,6 +124,7 @@ export interface StationSchedule {
   };
   cycle_time_mode: ConfigMode;
   ideal_cycle_time_seconds: number | null;
+  idle_timeout_minutes: number | null;
   schedule_mode: ConfigMode;
   shifts: ShiftConfig[];
   line_defaults: { default_ideal_cycle_time_seconds: number | null; shifts: ShiftConfig[] };
@@ -134,6 +133,7 @@ export interface StationSchedule {
 export interface StationScheduleUpdate {
   cycle_time_mode: ConfigMode;
   ideal_cycle_time_seconds: number | null;
+  idle_timeout_minutes: number | null;
   schedule_mode: ConfigMode;
   shifts: ShiftConfig[];
 }

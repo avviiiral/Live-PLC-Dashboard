@@ -89,8 +89,24 @@ export class Overview {
   readonly monthlyData = signal<MonthlyProduction | null>(null);
   readonly stationStatus = signal<StationStatusResponse | null>(null);
 
-  readonly idleStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'idle').length ?? 0);
-  readonly liveStationCount = computed(() => this.stationStatus()?.statuses.filter((item) => item.status === 'live').length ?? 0);
+  readonly stationStatusKpi = computed(() => {
+    const statuses = this.stationStatus()?.statuses ?? [];
+    if (!statuses.length) return '—';
+    const distinct = new Set(statuses.map((item) => item.status));
+    return [...distinct].map((status) => status.replace(/_/g, ' ').toUpperCase()).join(' / ');
+  });
+  readonly stationStatusSummary = computed(() => {
+    const statuses = this.stationStatus()?.statuses ?? [];
+    if (!statuses.length) return 'No live status data';
+    const live = statuses.filter((item) => item.status === 'live').length;
+    const idle = statuses.filter((item) => item.status === 'idle').length;
+    const other = statuses.length - live - idle;
+    return [
+      live ? `${live} LIVE` : '',
+      idle ? `${idle} IDLE` : '',
+      other ? `${other} OTHER` : '',
+    ].filter(Boolean).join(' · ');
+  });
   readonly month = signal(new Date().toISOString().slice(0, 7));
 
   private readonly filters$ = new BehaviorSubject<DashboardFilters>(ALL_FILTERS);
@@ -149,6 +165,10 @@ export class Overview {
   });
 
   readonly summary = computed(() => this.snapshot()?.summary ?? null);
+  readonly avgCalibrationPerPiece = computed<number | null>(() => {
+    const production = this.summary()?.production;
+    return production && production.pass > 0 ? production.total / production.pass : null;
+  });
   readonly activeFailureReasonCode = signal<string | null>(null);
   readonly currentHourBucket = computed<HourlyBucket | null>(() =>
     this.hourly()?.buckets.find((bucket) => bucket.is_current) ?? null
@@ -510,6 +530,11 @@ export class Overview {
       cursor += sweep;
     }
     this.activeFailureReasonCode.set(selected?.code ?? null);
+  }
+
+  calibrationPerPiece(): string {
+    const value = this.avgCalibrationPerPiece();
+    return value === null ? '—' : value.toFixed(2);
   }
 
   /** Compare the measured station average with its backend-entered cycle time. */

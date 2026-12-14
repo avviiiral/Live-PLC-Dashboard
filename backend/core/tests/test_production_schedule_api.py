@@ -50,7 +50,6 @@ class LineScheduleApiTests(ScheduleApiTestCase):
     def test_unconfigured_line_has_no_defaults(self):
         data = self.client.get(self.line_url).data
         self.assertIsNone(data["default_ideal_cycle_time_seconds"])
-        self.assertIsNone(data["default_idle_threshold_seconds"])
         self.assertEqual(data["shifts"], [])
         self.assertEqual(data["timezone"], "Asia/Kolkata")
 
@@ -58,7 +57,6 @@ class LineScheduleApiTests(ScheduleApiTestCase):
         response = self.put_line(shifts=[DAY_SHIFT, NIGHT_SHIFT])
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["default_ideal_cycle_time_seconds"], 45)
-        self.assertEqual(response.data["default_idle_threshold_seconds"], 120)
         night, day = response.data["shifts"][1], response.data["shifts"][0]
         self.assertEqual((day["start_time"], day["end_time"]), ("08:00", "17:00"))
         self.assertEqual(day["working_days"], [1, 2, 3, 4, 5, 6])
@@ -147,18 +145,38 @@ class StationScheduleApiTests(ScheduleApiTestCase):
         self.assertEqual((data["cycle_time_mode"], data["schedule_mode"]), ("INHERIT", "INHERIT"))
         effective = data["effective"]
         self.assertEqual((effective["cycle_time_seconds"], effective["cycle_time_source"]), (45, "line"))
-        self.assertEqual((effective["idle_threshold_seconds"], effective["schedule_source"]), (120, "line"))
+        self.assertIsNone(effective["idle_timeout_minutes"])
+        self.assertIsNone(effective["idle_threshold_seconds"])
+        self.assertEqual(effective["schedule_source"], "line")
         self.assertEqual(effective["shifts"][0]["breaks"][0]["name"], "Lunch")
         self.assertEqual(effective["working_days"], [1, 2, 3, 4, 5, 6])
-        self.assertTrue(effective["monitoring_enabled"])
+        self.assertFalse(effective["monitoring_enabled"])
         self.assertEqual(data["line_defaults"]["default_ideal_cycle_time_seconds"], 45)
 
-    def test_cycle_time_override_is_independent_of_the_schedule(self):
-        response = self.put_station(cycle_time_mode="CUSTOM", ideal_cycle_time_seconds=60)
+    def test_cycle_time_override_is_independent_of_the_station_idle_timeout(self):
+        response = self.put_station(
+            cycle_time_mode="CUSTOM", ideal_cycle_time_seconds=60, idle_timeout_minutes=2.5,
+        )
         self.assertEqual(response.status_code, 200, response.data)
         effective = response.data["effective"]
         self.assertEqual((effective["cycle_time_seconds"], effective["cycle_time_source"]), (60, "station"))
-        self.assertEqual((effective["idle_threshold_seconds"], effective["schedule_source"]), (150, "line"))
+        self.assertEqual((effective["idle_timeout_minutes"], effective["idle_threshold_seconds"]), (2.5, 150))
+        self.assertEqual(effective["schedule_source"], "line")
+
+    def test_station_idle_timeout_is_saved_as_seconds_from_minutes(self):
+        response = self.put_station(idle_timeout_minutes=3)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data["idle_timeout_minutes"], 3)
+        self.assertEqual(response.data["effective"]["idle_threshold_seconds"], 180)
+        self.station.refresh_from_db()
+        self.assertEqual(self.station.no_result_alert_threshold_seconds, 180)
+
+    def test_station_idle_timeout_can_be_cleared(self):
+        self.put_station(idle_timeout_minutes=2)
+        response = self.put_station(idle_timeout_minutes=None)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNone(response.data["idle_timeout_minutes"])
+        self.assertIsNone(response.data["effective"]["idle_threshold_seconds"])
 
     def test_custom_schedule_uses_station_shifts(self):
         response = self.put_station(schedule_mode="CUSTOM", shifts=[NIGHT_SHIFT])
@@ -179,7 +197,8 @@ class StationScheduleApiTests(ScheduleApiTestCase):
         self.put_line(cycle_time=30, shifts=[{**DAY_SHIFT, "name": "Long day", "end_time": "19:00"}])
 
         inherited = self.effective()
-        self.assertEqual((inherited["cycle_time_seconds"], inherited["idle_threshold_seconds"]), (30, 90))
+        self.assertEqual(inherited["cycle_time_seconds"], 30)
+        self.assertIsNone(inherited["idle_threshold_seconds"])
         self.assertEqual(inherited["shifts"][0]["name"], "Long day")
         overridden = self.client.get(custom_url).data["effective"]
         self.assertEqual((overridden["cycle_time_seconds"], overridden["shifts"][0]["name"]), (90, "Night"))
@@ -212,7 +231,7 @@ class StationScheduleApiTests(ScheduleApiTestCase):
         self.put_line(cycle_time=None, shifts=[])
         effective = self.effective()
         self.assertFalse(effective["monitoring_enabled"])
-        issues = ["Ideal cycle time is not configured.", "No enabled shift is configured."]
+        issues = ["Idle timeout is not configured.", "No enabled shift is configured."]
         self.assertEqual(effective["issues"], issues)
         self.assertEqual(self.put_station(schedule_mode="CUSTOM", shifts=[]).data["effective"]["issues"], issues)
 
@@ -225,6 +244,11 @@ class StationScheduleApiTests(ScheduleApiTestCase):
             {"schedule_mode": "CUSTOM"},
             {"shifts": [DAY_SHIFT]},
             {"schedule_mode": "SOMETIMES"},
+            {"idle_timeout_minutes": 0},
+            {"idle_timeout_minutes": -1},
+            {"idle_timeout_minutes": "not a number"},
+            {"idle_timeout_minutes": True},
+            {"idle_timeout_minutes": 1441},
             {"schedule_mode": "CUSTOM", "shifts": [DAY_SHIFT, {**DAY_SHIFT, "name": "Copy"}]},
             {"station_id": "OTHER"},
         ]

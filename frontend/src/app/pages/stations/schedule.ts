@@ -19,11 +19,6 @@ function overlaps(spans: [number, number, number][]): boolean {
   return ordered.some((a, i) => ordered.slice(i + 1).some((b) => b[0] < a[1] && a[2] !== b[2]));
 }
 
-/** Idle threshold the backend applies: 2 × ideal cycle time + 30 s. */
-export function idleThreshold(cycleTime: number | null): number | null {
-  return cycleTime !== null && Number.isFinite(cycleTime) && cycleTime > 0 ? cycleTime * 2 + 30 : null;
-}
-
 /** Same rules as the backend schedule validation, so problems show while editing. */
 export function scheduleProblems(shifts: ShiftConfig[]): string[] {
   const problems: string[] = [];

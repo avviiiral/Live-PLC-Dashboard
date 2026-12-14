@@ -4,6 +4,8 @@ Only Plant Heads, Production Heads and HOD/Managers can update schedules;
 Line Heads and Maintenance can read schedules inside their assigned scope.
 PLC configuration endpoints remain Super User only.
 """
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
 from django.db import transaction
 from rest_framework.parsers import JSONParser
 from rest_framework.permissions import IsAuthenticated
@@ -14,7 +16,7 @@ from core.api.access import can_access_line, can_edit_schedule
 from core.api.views import parse_ideal_cycle_time
 from core.models import ConfigurationMode, ProductionLine, ProductionShift, Station
 from core.services.production_schedule import (
-    ScheduleError, effective_payload, idle_threshold_seconds, parse_shifts, replace_shifts,
+    ScheduleError, effective_payload, parse_shifts, replace_shifts,
     resolve_config, schedule_prefetch, shift_payload,
 )
 from core.services.time_buckets import reporting_timezone
@@ -25,6 +27,25 @@ SHIFTS_WITH_BREAKS = ProductionShift.objects.prefetch_related("breaks")
 
 def _decimal(value):
     return float(value) if value is not None else None
+
+
+def _parse_idle_timeout_minutes(value):
+    """Convert a positive user-entered minute value into whole seconds."""
+    message = "idle_timeout_minutes must be a positive number up to 1440, or null."
+    if value is None or value == "":
+        return None, None
+    if isinstance(value, bool):
+        return None, message
+    try:
+        minutes = Decimal(str(value).strip())
+    except (InvalidOperation, TypeError, ValueError):
+        return None, message
+    if not minutes.is_finite() or minutes <= 0 or minutes > Decimal("1440"):
+        return None, message
+    seconds = (minutes * Decimal("60")).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    if seconds < 1:
+        return None, message
+    return int(seconds), None
 
 
 def _unknown_fields(data, allowed):
@@ -72,7 +93,6 @@ class LineProductionScheduleView(ScopedScheduleAPIView):
                 "plant": {"id": line.plant.pk, "name": line.plant.name},
             },
             "default_ideal_cycle_time_seconds": _decimal(default),
-            "default_idle_threshold_seconds": idle_threshold_seconds(default),
             "timezone": reporting_timezone().key,
             "shifts": [shift_payload(record) for record in SHIFTS_WITH_BREAKS.filter(production_line=line)],
             "inheriting_stations": [
@@ -165,6 +185,10 @@ class StationProductionScheduleView(ScopedScheduleAPIView):
             },
             "cycle_time_mode": station.cycle_time_mode,
             "ideal_cycle_time_seconds": _decimal(station.ideal_cycle_time_seconds),
+            "idle_timeout_minutes": (
+                round(station.no_result_alert_threshold_seconds / 60, 2)
+                if station.no_result_alert_threshold_seconds is not None else None
+            ),
             "schedule_mode": station.schedule_mode,
             "shifts": [shift_payload(record) for record in station.shifts.all()],
             "line_defaults": {
@@ -193,7 +217,7 @@ class StationProductionScheduleView(ScopedScheduleAPIView):
 
         data = request.data
         error = _unknown_fields(data, {
-            "cycle_time_mode", "ideal_cycle_time_seconds", "schedule_mode", "shifts"
+            "cycle_time_mode", "ideal_cycle_time_seconds", "idle_timeout_minutes", "schedule_mode", "shifts"
         })
         if error:
             return error
@@ -214,6 +238,12 @@ class StationProductionScheduleView(ScopedScheduleAPIView):
             return Response({
                 "detail": "ideal_cycle_time_seconds is only accepted with cycle_time_mode CUSTOM."
             }, status=400)
+
+        idle_timeout_seconds = None
+        if "idle_timeout_minutes" in data:
+            idle_timeout_seconds, timeout_error = _parse_idle_timeout_minutes(data["idle_timeout_minutes"])
+            if timeout_error:
+                return Response({"detail": timeout_error}, status=400)
 
         shifts = []
         if schedule_mode == ConfigurationMode.CUSTOM:
@@ -242,9 +272,12 @@ class StationProductionScheduleView(ScopedScheduleAPIView):
                 return denied
             station.cycle_time_mode = cycle_mode
             station.ideal_cycle_time_seconds = ideal
+            if "idle_timeout_minutes" in data:
+                station.no_result_alert_threshold_seconds = idle_timeout_seconds
             station.schedule_mode = schedule_mode
             station.save(update_fields=[
-                "cycle_time_mode", "ideal_cycle_time_seconds", "schedule_mode", "updated_at"
+                "cycle_time_mode", "ideal_cycle_time_seconds", "no_result_alert_threshold_seconds",
+                "schedule_mode", "updated_at"
             ])
             replace_shifts(station, shifts)
         return Response(self._payload(self._station(station_id)))

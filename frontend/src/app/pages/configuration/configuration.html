@@ -143,13 +143,14 @@
 
       <form class="ideal-form" (ngSubmit)="saveInactivityThreshold()">
         <label>
-          Production inactivity alert threshold (seconds)
+          Production inactivity timeout (minutes)
 
           <input
             name="inactivityThreshold"
             type="number"
-            min="1"
-            step="1"
+            min="0.02"
+            max="1440"
+            step="0.01"
             [(ngModel)]="inactivityThresholdDraft"
             placeholder="Not configured"
           />
@@ -161,9 +162,9 @@
 
         <p>
           An alert is generated when this station does not record a PASS or FAIL production result
-          within the configured time. Both PASS and FAIL reset the inactivity timer. The next
-          production result automatically clears the active alert. Leave empty to disable
-          monitoring.
+          within the configured number of scheduled minutes. Both PASS and FAIL reset the timer.
+          Breaks and maintenance are excluded from the clock. The next production result
+          automatically clears the active alert. Leave empty to disable monitoring.
         </p>
       </form>
 
