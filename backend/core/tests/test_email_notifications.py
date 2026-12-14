@@ -33,6 +33,13 @@ def account(username, email, role_code=None, lines=(), superuser=False):
 
 @override_settings(
     STATION_IDLE_EMAIL_ENABLED=True,
+    # Keep the escalation ladder deterministic even when a developer's .env
+    # defines shorter values. These email thresholds are independent of the
+    # station's configurable UI idle timeout.
+    STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS=900,
+    STATION_IDLE_EMAIL_THRESHOLD_2_SECONDS=1800,
+    STATION_IDLE_EMAIL_THRESHOLD_3_SECONDS=2700,
+    STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS=3600,
     PLC_DISCONNECTION_EMAIL_ENABLED=True,
     PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS=1800,
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
