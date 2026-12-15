@@ -240,14 +240,14 @@
       }
 
       <section class="panel span-4 failure-panel">
-        <header><h2>Failure reason split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} failed test occurrence(s) including unclassified</p></header>
+        <header><h2>Failure reason split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} classified failed test occurrence(s)</p></header>
         @if (!failureReasonTotal()) {
-          <div class="viz-empty compact"><strong>No failed test occurrences this hour</strong><span>Classified reasons and failed tests without a mapped reason are included here.</span></div>
+          <div class="viz-empty compact"><strong>No failed test occurrences this hour</strong><span>Only classified failure reasons are shown.</span></div>
         } @else {
           <div class="failure-pie-layout">
             <div class="failure-pie" role="img"
               [style.background]="failurePieBackground()"
-              [attr.aria-label]="'Distribution of ' + count(s.failure_analysis.failed_test_occurrences) + ' failed test occurrences. A product may have multiple failed tests.'"
+              [attr.aria-label]="'Distribution of ' + count(failureReasonTotal()) + ' classified failed test occurrences. A product may have multiple failed tests.'"
               (pointermove)="onFailurePiePointer($event)"
               (pointerleave)="clearActiveFailureReason()">
               <div class="failure-pie-hole">
@@ -261,7 +261,7 @@
                     [attr.title]="reason.name + ': ' + count(reason.count) + ' failed test occurrence(s)'"
                     (pointerenter)="setActiveFailureReason(reason.code)" (pointerleave)="clearActiveFailureReason()"
                     (focusin)="setActiveFailureReason(reason.code)" (focusout)="clearActiveFailureReason()">
-                  <i class="failure-dot" [attr.data-index]="i"></i>
+                  <i class="failure-dot" [style.background]="failureColor(reason.code)"></i>
                   <span class="failure-name">{{ reason.name }}</span><b>{{ count(reason.count) }}</b>
                 </li>
               }
