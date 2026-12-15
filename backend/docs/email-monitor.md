@@ -1,36 +1,39 @@
 ## Start the backend with automatic email monitoring
 
-To run the Django development server and the configured email notification monitor
-together in one terminal, use:
+The standard Django development-server command now starts the configured email
+notification monitor automatically:
 
 ```powershell
-python manage.py runserver_with_email_monitor
+python manage.py runserver 127.0.0.1:8000
 ```
 
-The command starts the email monitor only when at least one of
-`STATION_IDLE_EMAIL_ENABLED`, `PLC_DISCONNECTION_EMAIL_ENABLED`, or `CALIBRATION_PER_PIECE_EMAIL_ENABLED` is enabled.
-It starts Django's development server as a separate child process and stops both
-processes when the command is interrupted or either child exits.
+The monitor starts only when at least one of
+`STATION_IDLE_EMAIL_ENABLED`, `PLC_DISCONNECTION_EMAIL_ENABLED`, or
+`CALIBRATION_PER_PIECE_EMAIL_ENABLED` is enabled in the repository-root
+`.env` file. It starts in the autoreloader's serving process (not the watcher
+process), and is stopped when the development server exits.
 
-Useful options:
+To run the server without the monitor for a one-off session:
 
 ```powershell
-python manage.py runserver_with_email_monitor 127.0.0.1:8000
-python manage.py runserver_with_email_monitor --monitor-interval 15
-python manage.py runserver_with_email_monitor --no-email-monitor
-python manage.py runserver_with_email_monitor --noreload
+python manage.py runserver 127.0.0.1:8000 --no-email-monitor
 ```
 
-The existing `run_email_monitor` command remains available for running the
-notification monitor independently. This coordinated command is intended for local
-development; production deployments should run the web server and monitor as
-separately supervised services/processes.
+To override the monitor polling interval:
 
+```powershell
+python manage.py runserver 127.0.0.1:8000 --email-monitor-interval 15
+```
+
+The monitor can still be run independently with `python manage.py run_email_monitor`.
+For a coordinated server/monitor process without changing the standard
+`runserver` behavior, `python manage.py runserver_with_email_monitor` also
+remains available. These commands are intended for local development; production
+deployments should run the web server and monitor as separately supervised services.
 
 ## Line calibration-per-piece alert
 
-The monitor also checks each active production line's current production-day
-metric using the same definition as the Overview KPI:
+The monitor checks each active production line's current production-day metric:
 
 `Avg. Calibration Per Piece = Total production cycles / PASS cycles`
 
