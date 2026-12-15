@@ -40,18 +40,20 @@ def _resolve_hierarchy(event):
 
 
 def _failure_tag_config_snapshot(plc):
-    """Capture eligible measurement-tag mappings from the emitting PLC."""
+    """Capture result and measurement tag metadata from the emitting PLC."""
     return {
         name: {
-            "include": True,
+            "role": role,
+            "include": include if role == PLCTag.TagRole.MEASUREMENT else False,
             "state_mapping": mapping if isinstance(mapping, dict) else {},
         }
-        for name, mapping in PLCTag.objects.filter(
+        for name, role, include, mapping in PLCTag.objects.filter(
             plc=plc,
             is_active=True,
-            include_in_failure_analysis=True,
-            role=PLCTag.TagRole.MEASUREMENT,
-        ).order_by("id").values_list("name", "state_mapping")
+            role__in=(PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT),
+        ).order_by("id").values_list(
+            "name", "role", "include_in_failure_analysis", "state_mapping"
+        )
     }
 
 
