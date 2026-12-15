@@ -8,8 +8,9 @@ from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from core.models import (
-    PLCDevice, PLCLiveSnapshot, ProductionEvent, Station,
+    PLCDevice, PLCLiveSnapshot, ProductionEvent, ProductionLine, Station,
     StationIdleEmailLog, StationIdleEpisode, PLCConnectionEmailLog, PLCConnectionEpisode,
+    LineCalibrationEmailLog,
 )
 from core.services.email_delivery import (
     deliver_locked_log, line_head_recipients, station_idle_recipients, superuser_recipients,
@@ -586,7 +587,8 @@ def dispatch_all_email_notifications(now=None):
     result = {}
     for name, function in (
         ("station_idle", dispatch_station_idle_emails),
-        ("plc_connection", dispatch_plc_connection_emails),\n        ("calibration_per_piece", dispatch_calibration_per_piece_emails),
+        ("plc_connection", dispatch_plc_connection_emails),
+        ("calibration_per_piece", dispatch_calibration_per_piece_emails),\n        ("calibration_per_piece", dispatch_calibration_per_piece_emails),
     ):
         try:
             result[name] = function(now=now)
