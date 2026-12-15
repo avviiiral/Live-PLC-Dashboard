@@ -302,7 +302,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             row = production.get((station.pk, hour_start), {})
             total = int(row.get("total") or 0)
             passed = int(row.get("passed") or 0)
-            scheduled = active_seconds(config.shifts, config.timezone, hour_start, hour_end)
+            scheduled = active_seconds(config.shifts, config.timezone, hour_start, measured_end)
             net_scheduled = active_seconds(
                 config.shifts, config.timezone, hour_start, measured_end, exclusions=maintenance,
             )
