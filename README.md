@@ -869,7 +869,7 @@ python manage.py test
 ```
 
 For real SMTP verification, configure credentials locally, enable one monitor at a time and start `run_email_monitor`. A successful Django process start does not prove SMTP connectivity. Check application logs and the persisted email delivery log rows when delivery fails.
-
+ 
 ## Data-driven failure reason classification
 
 Failure-reason analytics uses the immutable PLC tag configuration captured with each production event. The snapshot includes result-role and measurement-role tags, with each measurement's inclusion setting and state mapping. Analytics discovers the master result tag by its configured `result` role rather than a hardcoded tag name. Measurement failures are analyzed only when the event-time mapping for the master result identifies its raw value as `FAIL`; included measurement tags contribute a reason only when their own event-time mapping identifies their raw value as `FAIL`. Raw values are interpreted using each PLC tag's own mapping. Existing event snapshots are not rewritten.
