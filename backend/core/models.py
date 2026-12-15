@@ -624,5 +624,5 @@ class StationStatusNotification(models.Model):
 # operational entities while registering them with the existing core app.
 from core.notification_models import (  # noqa: E402,F401
     PLCConnectionEmailLog, PLCConnectionEpisode,
-    StationIdleEmailLog, StationIdleEpisode,
+    StationIdleEmailLog, StationIdleEpisode, LineCalibrationEmailLog,
 )
