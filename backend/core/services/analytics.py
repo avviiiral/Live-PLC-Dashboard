@@ -329,6 +329,23 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
     for bucket in buckets:
         part = bucket["oee"]
         if bucket["is_current"] or bucket["is_future"]:
+            # Keep incomplete shift-hour buckets public and filterable by
+            # scheduled_seconds without exposing the internal aggregation state.
+            bucket["oee"] = {
+                "availability_percent": None,
+                "performance_percent": None,
+                "quality_percent": None,
+                "oee_percent": None,
+                "scheduled_seconds": round(part["_scheduled_raw"], 3),
+                "maintenance_excluded_seconds": round(part["_maintenance"], 3),
+                "idle_seconds": round(part["_idle"], 3),
+                "operating_seconds": None,
+                "ideal_output_seconds": None,
+                "total": part["_total"],
+                "pass": part["_pass"],
+                "station_count": part["_station_count"],
+                "reason": "Hour is not complete.",
+            }
             continue
         scheduled = part["_scheduled"]
         operating = part["_operating"]
