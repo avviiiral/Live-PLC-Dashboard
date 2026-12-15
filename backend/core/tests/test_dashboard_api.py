@@ -284,6 +284,33 @@ class DashboardAPITests(APITestCase):
         self.assertIsNone(by_hour["13:00"]["oee"]["oee_percent"])
         self.assertEqual(by_hour["13:00"]["oee"]["reason"], "Hour is in the future.")
 
+    def test_current_hour_oee_uses_elapsed_shift_time_and_live_production(self):
+        from datetime import time
+        from core.models import ProductionShift
+
+        current_time = ist(2026, 12, 2, 9, 30)
+        shift = ProductionShift.objects.create(
+            production_line=self.line,
+            name="Day",
+            start_time=time(8, 0),
+            end_time=time(16, 0),
+            working_days=127,
+            is_enabled=True,
+        )
+        # The event fixture already contains two PASS results in the 09:00
+        # bucket. The current-hour schedule denominator must stop at 09:30.
+        with patch("core.services.analytics.timezone.now", return_value=current_time):
+            data = self.get("hourly", station_id=self.middle.pk)
+        current = next(row for row in data["buckets"] if row["is_current"])["oee"]
+        self.assertEqual(current["scheduled_seconds"], 1800.0)
+        self.assertEqual(current["total"], 2)
+        self.assertEqual(current["pass"], 2)
+        self.assertEqual(current["quality_percent"], 100.0)
+        self.assertIsNotNone(current["availability_percent"])
+        self.assertIsNotNone(current["performance_percent"])
+        self.assertIsNotNone(current["oee_percent"])
+        self.assertTrue(current["oee_percent"] > 0)
+
     def test_hourly_oee_is_unavailable_without_cycle_time_or_shift(self):
         data = self.get("hourly", station_id=self.winding.pk)
         nine = next(row for row in data["buckets"] if row["label"].startswith("09:"))
