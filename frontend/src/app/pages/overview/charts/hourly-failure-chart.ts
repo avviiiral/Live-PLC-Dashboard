@@ -4,9 +4,9 @@ import {
 import { HourlyBucket, HourlyFailureReason } from '../../../services/dashboard.service';
 import { formatCount, formatTick, niceTicks } from '../format';
 import { CHART_HEIGHT, clamp, columnPath, trackWidth } from './chart-utils';
+import { failureReasonColor } from './failure-reason-colors';
 
 const MARGIN = { top: 14, right: 8, bottom: 30, left: 42 };
-const PALETTE = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86', '#87919b'];
 
 interface FailureSegment {
   code: string;
@@ -124,10 +124,8 @@ export class HourlyFailureChart {
     const seen = new Map<string, HourlyFailureReason>();
     for (const bucket of this.buckets()) {
       for (const reason of bucket.failure_reasons ?? []) {
+        if (reason.code === '__unclassified__' || reason.name.toLowerCase() === 'unclassified') continue;
         if (!seen.has(reason.code)) seen.set(reason.code, reason);
-      }
-      if ((bucket.unclassified_failures ?? 0) > 0 && !seen.has('__unclassified__')) {
-        seen.set('__unclassified__', { code: '__unclassified__', name: 'Unclassified', count: 0 });
       }
     }
     return [...seen.values()];
@@ -137,8 +135,7 @@ export class HourlyFailureChart {
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
   protected readonly band = computed(() => Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / Math.max(1, this.buckets().length)));
   protected readonly maximum = computed(() => Math.max(1, ...this.buckets().map((bucket) =>
-    (bucket.failure_reasons ?? []).reduce((sum, reason) => sum + reason.count, 0) +
-    (bucket.unclassified_failures ?? 0))));
+    (bucket.failure_reasons ?? []).filter((reason) => reason.code !== '__unclassified__' && reason.name.toLowerCase() !== 'unclassified').reduce((sum, reason) => sum + reason.count, 0))));
   private readonly tickValues = computed(() => niceTicks(this.maximum(), 4, true));
   protected readonly ticks = computed(() => this.tickValues().map((value) => ({
     value, label: formatTick(value), y: this.y(value),
@@ -151,7 +148,7 @@ export class HourlyFailureChart {
       const bandX = MARGIN.left + index * band;
       const x = bandX + (band - barWidth) / 2;
       const values = this.reasons().map((reason, reasonIndex) => ({
-        code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code, bucket.unclassified_failures),
+        code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code),
         color: this.color(reasonIndex),
       })).filter((reason) => reason.count > 0);
       let accumulated = 0;
@@ -183,10 +180,10 @@ export class HourlyFailureChart {
 
   constructor() { trackWidth(inject(ElementRef), inject(DestroyRef), this.width); }
 
-  protected color(index: number): string { return PALETTE[index % PALETTE.length]; }
-  protected reasonCount(reasons: HourlyFailureReason[] | undefined, code: string, unclassified = 0): number {
-    if (code === '__unclassified__') return unclassified;
-    return reasons?.find((reason) => reason.code === code)?.count ?? 0;
+  protected color(code: string): string { return failureReasonColor(code); }
+  protected reasonCount(reasons: HourlyFailureReason[] | undefined, code: string): number {
+    if (code === '__unclassified__') return 0;
+    return reasons?.find((reason) => reason.code === code && reason.name.toLowerCase() !== 'unclassified')?.count ?? 0;
   }
   private y(value: number): number {
     return MARGIN.top + this.plotHeight() - (value / this.maximum()) * this.plotHeight();
