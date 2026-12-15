@@ -376,8 +376,6 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             "performance_percent": round(performance, 3) if performance is not None else None,
             "quality_percent": round(quality, 3) if quality is not None else None,
             "oee_percent": round(value, 3) if value is not None else None,
-            # Report actual elapsed eligible time for current hour, but preserve
-            # full scheduled seconds as a distinct informational field's basis.
             "scheduled_seconds": round(scheduled, 3),
             "maintenance_excluded_seconds": round(part["_maintenance"], 3),
             "idle_seconds": round(part["_idle"], 3),
