@@ -522,6 +522,8 @@ export class Overview {
     this.expandedEvent.set(this.expandedEvent() === uuid ? null : uuid);
   }
 
+  failureColor(code: string): string { return failureReasonColor(code); }
+
   setActiveFailureReason(code: string): void { this.activeFailureReasonCode.set(code); }
   clearActiveFailureReason(): void { this.activeFailureReasonCode.set(null); }
 
