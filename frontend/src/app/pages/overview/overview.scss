@@ -122,12 +122,13 @@ code { font-size:11.5px; background:#f1f4ef; padding:1px 5px; border-radius:4px;
 .monthly-totals b { color:#29352e; font-size:16px; margin-right:4px; font-variant-numeric:tabular-nums; }
 @media (max-width:640px) { .monthly-heading { flex-direction:column; } }
 
-.hourly-oee-table-wrap { width:100%; overflow-x:auto; }
-.hourly-oee-table { width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap; }
-.hourly-oee-table th, .hourly-oee-table td { padding:9px 10px; border-bottom:1px solid #edf0eb; text-align:right; font-variant-numeric:tabular-nums; }
-.hourly-oee-table thead th { color:#5d685f; font-size:11px; font-weight:650; background:#fafbf9; }
-.hourly-oee-table th:first-child, .hourly-oee-table td:first-child { text-align:left; }
-.hourly-oee-table tbody tr.current { background:#f2f5ef; }
-.hourly-oee-table tbody tr.future { color:#9aa49a; }
-.hourly-oee-table .oee-value { font-weight:750; color:#2f6c50; }
-.hourly-oee-table .oee-reason td { text-align:left; white-space:normal; color:#79602c; font-size:11px; padding-top:2px; }
+.hourly-oee-bars { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:16px 18px; align-items:end; }
+.hourly-oee-bar-row { min-width:0; display:grid; gap:6px; }
+.hourly-oee-bar-heading { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:11.5px; color:#5d685f; font-variant-numeric:tabular-nums; }
+.hourly-oee-bar-heading strong { color:#2f6c50; font-size:13px; font-weight:750; }
+.hourly-oee-bar-track { height:14px; border-radius:4px; overflow:hidden; background:#edf1eb; }
+.hourly-oee-bar-fill { height:100%; min-width:0; border-radius:4px; background:linear-gradient(90deg, #6da88b, #2f7654); transition:width .25s ease; }
+.hourly-oee-bar-row.current .hourly-oee-bar-track { outline:1px dashed #8da995; outline-offset:2px; }
+.hourly-oee-bar-row.future .hourly-oee-bar-heading { color:#9aa49a; }
+.hourly-oee-bar-row.future .hourly-oee-bar-fill { opacity:.35; }
+.hourly-oee-bar-row small { color:#79602c; font-size:10.5px; line-height:1.35; }
