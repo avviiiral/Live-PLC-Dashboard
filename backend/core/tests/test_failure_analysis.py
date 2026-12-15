@@ -16,9 +16,13 @@ class FailureReasonAnalysisTests(APITestCase):
             ("Pull_In", "MW422", "measurement"),
             ("Coil_Resistance_MW426", "MW426", "measurement"),
         ))
-        PLCTag.objects.filter(
-            plc__station=self.station, role=PLCTag.TagRole.MEASUREMENT
-        ).update(state_mapping={"0": "NOT_TESTED", "1": "PASS", "2": "FAIL"})
+        self.station.event_detection_config = {
+            **self.station.event_detection_config,
+            "measurement_result_mapping": {
+                "0": "NOT_TESTED", "1": "PASS", "2": "FAIL",
+            },
+        }
+        self.station.save(update_fields=["event_detection_config"])
         # Diode Test is a diagnostic measurement, not a production failure reason.
         PLCTag.objects.filter(
             plc__station=self.station, name="Diode_Test_MW5026"
@@ -43,6 +47,11 @@ class FailureReasonAnalysisTests(APITestCase):
             if isinstance(station_config, dict)
             else {}
         )
+        event.failure_tag_config_snapshot["_meta"] = {
+            "measurement_result_mapping": station_config.get(
+                "measurement_result_mapping", {}
+            )
+        }
         for tag in PLCTag.objects.filter(
             plc=event.plc,
             role__in=(PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT),
@@ -60,7 +69,7 @@ class FailureReasonAnalysisTests(APITestCase):
             event.failure_tag_config_snapshot[tag.name] = {
                 "role": tag.role,
                 "include": tag.include_in_failure_analysis,
-                "state_mapping": mapping,
+                "state_mapping": mapping if tag.role == PLCTag.TagRole.RESULT else {},
             }
         event.save(update_fields=["failure_tag_config_snapshot"])
         return event
@@ -168,6 +177,54 @@ class FailureReasonAnalysisTests(APITestCase):
                 {"dynamic-result-name": 2, "dynamic-measurement-name": 1}, config
             ),
             [],
+        )
+
+    def test_station_level_mapping_is_shared_by_all_measurement_tags(self):
+        config = {
+            "_meta": {"measurement_result_mapping": {
+                "0": "NOT_TESTED", "1": "PASS", "2": "FAIL"
+            }},
+            "dynamic-result": {
+                "role": PLCTag.TagRole.RESULT, "include": False,
+                "state_mapping": {"1": "PASS", "2": "FAIL"},
+            },
+            "measurement-one": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {},
+            },
+            "measurement-two": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {},
+            },
+            "excluded-measurement": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": False,
+                "state_mapping": {},
+            },
+        }
+        self.assertEqual(
+            _failure_reasons({
+                "dynamic-result": 2, "measurement-one": 2,
+                "measurement-two": 1, "excluded-measurement": 2,
+            }, config),
+            [{"code": "measurement-one", "name": "measurement-one"}],
+        )
+
+    def test_legacy_per_tag_snapshots_remain_supported(self):
+        legacy = {
+            "dynamic-result": {
+                "role": PLCTag.TagRole.RESULT, "include": False,
+                "state_mapping": {"2": "FAIL"},
+            },
+            "legacy-measurement": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {"8": "FAIL"},
+            },
+        }
+        self.assertEqual(
+            _failure_reasons(
+                {"dynamic-result": 2, "legacy-measurement": 8}, legacy
+            ),
+            [{"code": "legacy-measurement", "name": "legacy-measurement"}],
         )
 
     def test_value_mappings_are_independent_per_plc_tag(self):

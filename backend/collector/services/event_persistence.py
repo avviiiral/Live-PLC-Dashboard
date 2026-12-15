@@ -42,12 +42,17 @@ def _resolve_hierarchy(event):
 def _failure_tag_config_snapshot(plc):
     """Capture result and measurement metadata from the emitting PLC."""
     station_config = plc.station.event_detection_config
-    configured_result_mapping = (
-        station_config.get("result_mapping", {})
-        if isinstance(station_config, dict)
-        else {}
-    )
-    snapshot = {}
+    station_config = station_config if isinstance(station_config, dict) else {}
+    configured_result_mapping = station_config.get("result_mapping", {})
+    measurement_result_mapping = station_config.get("measurement_result_mapping", {})
+    snapshot = {
+        "_meta": {
+            "measurement_result_mapping": (
+                measurement_result_mapping
+                if isinstance(measurement_result_mapping, dict)
+                else {}
+            )
+        },}
     tags = PLCTag.objects.filter(
         plc=plc,
         is_active=True,
@@ -66,7 +71,7 @@ def _failure_tag_config_snapshot(plc):
         snapshot[name] = {
             "role": role,
             "include": include if role == PLCTag.TagRole.MEASUREMENT else False,
-            "state_mapping": tag_mapping,
+            "state_mapping": tag_mapping if role == PLCTag.TagRole.RESULT else {},
         }
     return snapshot
 

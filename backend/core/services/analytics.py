@@ -303,17 +303,25 @@ def _production(row: dict | None) -> dict:
 
 
 def _normalise_tag_config_snapshot(snapshot):
-    """Validate the immutable per-event PLC tag configuration."""
+    """Validate event-time tag metadata and the station-level measurement map."""
     if not isinstance(snapshot, dict):
-        return {}
+        return {}, None
+    metadata = snapshot.get("_meta")
+    measurement_mapping = (
+        metadata.get("measurement_result_mapping")
+        if isinstance(metadata, dict)
+        else None
+    )
+    if not isinstance(measurement_mapping, dict):
+        measurement_mapping = None
+
     normalised = {}
     for name, config in snapshot.items():
-        if not isinstance(name, str) or not name or not isinstance(config, dict):
+        if name == "_meta" or not isinstance(name, str) or not name:
+            continue
+        if not isinstance(config, dict):
             continue
         role = config.get("role")
-        # Older event snapshots stored measurement tags only; they remain
-        # readable for historical compatibility but cannot satisfy the new
-        # master-result gate.
         if role not in {PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT}:
             continue
         mapping = config.get("state_mapping")
@@ -322,13 +330,15 @@ def _normalise_tag_config_snapshot(snapshot):
             "include": config.get("include") is True,
             "state_mapping": mapping if isinstance(mapping, dict) else {},
         }
-    return normalised
+    return normalised, measurement_mapping
 
 
 def _failure_reasons(tag_values, tag_config_snapshot):
-    """Return measurement failures only when the configured master result is FAIL."""
+    """Return included measurement failures when the master result is FAIL."""
     values = tag_values if isinstance(tag_values, dict) else {}
-    configured = _normalise_tag_config_snapshot(tag_config_snapshot)
+    configured, station_measurement_mapping = _normalise_tag_config_snapshot(
+        tag_config_snapshot
+    )
     result_tags = {
         name: config for name, config in configured.items()
         if config["role"] == PLCTag.TagRole.RESULT
@@ -350,7 +360,12 @@ def _failure_reasons(tag_values, tag_config_snapshot):
         raw_value = values.get(name)
         if name not in values or isinstance(raw_value, bool):
             continue
-        label = config["state_mapping"].get(str(raw_value))
+        mapping = (
+            station_measurement_mapping
+            if station_measurement_mapping is not None
+            else config["state_mapping"]
+        )
+        label = mapping.get(str(raw_value))
         if isinstance(label, str) and label.strip().casefold() == "fail":
             reasons.append({"code": name, "name": name})
     return sorted(reasons, key=lambda item: item["code"])
@@ -362,78 +377,13 @@ def _failure_metadata(events):
     for snapshot in events.filter(result=FAIL).values_list(
         "failure_tag_config_snapshot", flat=True
     ).iterator(chunk_size=500):
-        configured = _normalise_tag_config_snapshot(snapshot)
+        configured, _ = _normalise_tag_config_snapshot(snapshot)
         names.update(
             name for name, config in configured.items()
             if config["role"] == PLCTag.TagRole.MEASUREMENT and config["include"]
         )
     return {name: 0 for name in names}
 
-
-def failure_analysis(events) -> dict:
-    """Aggregate measurement failures gated by their event's master result tag."""
-    counts = _failure_metadata(events)
-    failed_events = classified_events = multiple_reason_events = 0
-    failed_test_occurrences = 0
-    rows = events.filter(result=FAIL).values_list(
-        "tag_values", "failure_tag_config_snapshot"
-    ).iterator(chunk_size=500)
-    for tag_values, snapshot in rows:
-        failed_events += 1
-        reasons = _failure_reasons(tag_values, snapshot)
-        if reasons:
-            classified_events += 1
-        if len(reasons) > 1:
-            multiple_reason_events += 1
-        failed_test_occurrences += len(reasons)
-        for reason in reasons:
-            code = reason["code"]
-            counts[code] = counts.get(code, 0) + 1
-    return {
-        "failed_events": failed_events,
-        "failed_test_occurrences": failed_test_occurrences,
-        "classified_failed_events": classified_events,
-        "unclassified_failed_events": failed_events - classified_events,
-        "multiple_reason_events": multiple_reason_events,
-        "percentage_basis": "failed_test_occurrences",
-        "reasons": [
-            {"code": name, "name": name, "count": count,
-             "percentage": round(count * 100 / failed_test_occurrences, 2)
-             if failed_test_occurrences else 0.0}
-            for name, count in sorted(counts.items())
-        ],
-    }
-
-
-def hourly_failure_reasons(events) -> dict:
-    """Count configured measurement failures by reporting-hour bucket."""
-    counts_by_hour = {}
-    unclassified_by_hour = {}
-    rows = events.filter(result=FAIL, hour_bucket_start__isnull=False).values_list(
-        "hour_bucket_start", "tag_values", "failure_tag_config_snapshot"
-    ).iterator(chunk_size=500)
-    for hour_start, tag_values, snapshot in rows:
-        reasons = _failure_reasons(tag_values, snapshot)
-        counts = counts_by_hour.setdefault(hour_start, {})
-        for reason in reasons:
-            name = reason["code"]
-            counts[name] = counts.get(name, 0) + 1
-        if not reasons:
-            unclassified_by_hour[hour_start] = unclassified_by_hour.get(hour_start, 0) + 1
-    result = {
-        hour: [{"code": name, "name": name, "count": count}
-               for name, count in sorted(counts.items())]
-        for hour, counts in counts_by_hour.items()
-    }
-    for hour in unclassified_by_hour:
-        result.setdefault(hour, [])
-    return {
-        hour: {
-            "failure_reasons": result.get(hour, []),
-            "unclassified_failures": unclassified_by_hour.get(hour, 0),
-        }
-        for hour in set(result) | set(unclassified_by_hour)
-    }
 
 
 def _ideal(value: Decimal | None) -> float | None:

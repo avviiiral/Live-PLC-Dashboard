@@ -113,6 +113,9 @@ class EventPersistenceTests(EventFixture):
         self.station.event_detection_config = {
             "trigger_tag": "Result_MW3112",
             "result_mapping": {"1": "PASS", "2": "FAIL"},
+            "measurement_result_mapping": {
+                "0": "NOT_TESTED", "1": "PASS", "2": "FAIL",
+            },
         }
         self.station.save(update_fields=["event_detection_config"])
         measurement = PLCTag.objects.create(
@@ -121,7 +124,7 @@ class EventPersistenceTests(EventFixture):
             address="MW3008",
             role=PLCTag.TagRole.MEASUREMENT,
             include_in_failure_analysis=True,
-            state_mapping={"4": "FAIL"},
+            state_mapping={},
         )
         excluded = PLCTag.objects.create(
             plc=self.plc,
@@ -129,7 +132,7 @@ class EventPersistenceTests(EventFixture):
             address="MW3010",
             role=PLCTag.TagRole.MEASUREMENT,
             include_in_failure_analysis=False,
-            state_mapping={"1": "FAIL"},
+            state_mapping={},
         )
         saved, created = save_production_event(self.make_event(
             result="FAIL",
@@ -137,25 +140,30 @@ class EventPersistenceTests(EventFixture):
         ))
         self.assertTrue(created)
         self.assertEqual(saved.failure_tag_config_snapshot, {
+            "_meta": {
+                "measurement_result_mapping": {
+                    "0": "NOT_TESTED", "1": "PASS", "2": "FAIL",
+                }
+            },
             "Result_MW3112": {
                 "role": PLCTag.TagRole.RESULT, "include": False,
                 "state_mapping": {"1": "PASS", "2": "FAIL"},
             },
             "Measurement_One": {
                 "role": PLCTag.TagRole.MEASUREMENT,
-                "include": True, "state_mapping": {"4": "FAIL"},
+                "include": True, "state_mapping": {},
             },
             "Diagnostic_Only": {
                 "role": PLCTag.TagRole.MEASUREMENT,
-                "include": False, "state_mapping": {"1": "FAIL"},
+                "include": False, "state_mapping": {},
             },
         })
         measurement.state_mapping = {"4": "PASS"}
         measurement.save(update_fields=["state_mapping"])
         saved.refresh_from_db()
         self.assertEqual(
-            saved.failure_tag_config_snapshot["Measurement_One"]["state_mapping"]["4"],
-            "FAIL",
+            saved.failure_tag_config_snapshot["Measurement_One"]["state_mapping"],
+            {},
         )
 
     def test_unknown_plc_is_rejected(self):
