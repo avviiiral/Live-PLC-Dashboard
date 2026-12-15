@@ -14,6 +14,7 @@ import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
 import { DistributionChart } from './charts/distribution-chart';
 import { HourlyChart } from './charts/hourly-chart';
+import { failureReasonColor } from './charts/failure-reason-colors';
 import { HourlyOeeChart } from './charts/hourly-oee-chart';
 import { HourlyFailureChart } from './charts/hourly-failure-chart';
 import { MachineStateChart } from './charts/machine-state-chart';
@@ -155,12 +156,11 @@ export class Overview {
     const reasons = this.failureReasons();
     const total = this.failureReasonTotal();
     if (!total) return 'conic-gradient(#e8ece7 0% 100%)';
-    const palette = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86'];
     let cursor = 0;
     const slices = reasons.map((reason, index) => {
       const start = cursor;
       cursor += (reason.count / total) * 100;
-      return `${palette[index % palette.length]} ${start}% ${cursor}%`;
+      return `${failureReasonColor(reason.code)} ${start}% ${cursor}%`;
     });
     return `conic-gradient(${slices.join(', ')})`;
   });
@@ -200,9 +200,7 @@ export class Overview {
   }));
   readonly failureReasons = computed<FailureReason[]>(() => {
     const bucket = this.currentHourBucket();
-    const reasons = [...(bucket?.failure_reasons ?? [])];
-    const unclassified = bucket?.unclassified_failures ?? 0;
-    if (unclassified > 0) reasons.push({ code: '__unclassified__', name: 'Unclassified', count: unclassified });
+    const reasons = [...(bucket?.failure_reasons ?? [])].filter((reason) => reason.code !== '__unclassified__' && reason.name.toLowerCase() !== 'unclassified');
     const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
     return reasons.filter((reason) => reason.count > 0).map((reason) => ({
       ...reason, percentage: total ? (reason.count * 100) / total : 0,
