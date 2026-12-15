@@ -77,7 +77,7 @@ interface OeeBar {
         </svg>
         @if (activeBar(); as bar) {
           <div class="viz-tooltip" [style.left.px]="tooltipLeft()" [class.flip]="tooltipFlip()">
-            <div class="viz-tooltip-title">{{ bar.bucket.label }}{{ bar.bucket.is_current ? ' (current hour)' : '' }}</div>
+            <div class="viz-tooltip-title">{{ bar.bucket.label }}{{ bar.bucket.is_current ? ' · LIVE' : '' }}</div>
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.oee_percent) }}</strong><span>OEE</span></div>
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.availability_percent) }}</strong><span>Availability</span></div>
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.performance_percent) }}</strong><span>Performance</span></div>
@@ -146,7 +146,7 @@ export class HourlyOeeChart {
   protected readonly tooltipFlip = computed(() => this.tooltipLeft() > this.width() - 190);
   protected readonly ariaLabel = computed(() => {
     const available = this.buckets().filter((bucket) => bucket.oee.oee_percent !== null);
-    return `Hourly OEE, ${available.length} hours with completed OEE measurements. Use arrow keys to read each hour, or switch to the table view.`;
+    return `Hourly OEE, ${available.length} hours with available OEE measurements. The highlighted current-hour bar updates live. Use arrow keys to read each hour, or switch to the table view.`;
   });
 
   constructor() {
