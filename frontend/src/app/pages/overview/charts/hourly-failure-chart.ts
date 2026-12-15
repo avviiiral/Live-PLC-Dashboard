@@ -32,8 +32,8 @@ interface FailureBar {
   template: `
     <div class="viz-toolbar">
       <div class="viz-legend" aria-label="Failure reason legend">
-        @for (reason of reasons(); track reason.code; let i = $index) {
-          <span><i class="reason-swatch" [style.background]="color(i)"></i>{{ reason.name }}</span>
+        @for (reason of reasons(); track reason.code) {
+          <span><i class="reason-swatch" [style.background]="color(reason.code)"></i>{{ reason.name }}</span>
         }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
@@ -56,7 +56,7 @@ interface FailureBar {
               <tr [class.muted]="!bar.bucket.fail">
                 <th scope="row">{{ bar.bucket.label }}</th><td>{{ count(bar.bucket.fail) }}</td>
                 @for (reason of reasons(); track reason.code) {
-                  <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code, bar.bucket.unclassified_failures)) }}</td>
+                  <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code)) }}</td>
                 }
               </tr>
             }
@@ -147,9 +147,9 @@ export class HourlyFailureChart {
     return this.buckets().map((bucket, index) => {
       const bandX = MARGIN.left + index * band;
       const x = bandX + (band - barWidth) / 2;
-      const values = this.reasons().map((reason, reasonIndex) => ({
+      const values = this.reasons().map((reason) => ({
         code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code),
-        color: this.color(reasonIndex),
+        color: this.color(reason.code),
       })).filter((reason) => reason.count > 0);
       let accumulated = 0;
       const segments = values.map((value, segmentIndex) => {
