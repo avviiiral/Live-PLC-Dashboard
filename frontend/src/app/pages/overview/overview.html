@@ -372,27 +372,7 @@
           <h2>Hourly OEE · Overall Equipment Effectiveness</h2>
           <p>Availability × Performance × Quality · {{ day(s.period.date_from) }} ({{ timezone() }}) · Based on station schedules and production results</p>
         </header>
-        @if (!hourlyOeeBuckets().length) {
-          <div class="viz-empty compact"><strong>No shift hours in this period</strong><span>Hourly OEE is displayed only for hours covered by an active station shift schedule.</span></div>
-        } @else {
-          <div class="hourly-oee-bars" role="list" aria-label="Hourly Overall Equipment Effectiveness">
-            @for (bucket of hourlyOeeBuckets(); track bucket.hour_start) {
-              <div class="hourly-oee-bar-row" role="listitem" [class.current]="bucket.is_current" [class.future]="bucket.is_future"
-                   [attr.title]="bucket.oee.reason || (bucket.label + ': ' + percent(bucket.oee.oee_percent))">
-                <div class="hourly-oee-bar-heading">
-                  <span>{{ bucket.label }}</span>
-                  <strong>{{ percent(bucket.oee.oee_percent) }}</strong>
-                </div>
-                <div class="hourly-oee-bar-track" [attr.aria-label]="bucket.label + ' OEE ' + percent(bucket.oee.oee_percent)">
-                  <div class="hourly-oee-bar-fill" [style.width.%]="bucket.oee.oee_percent ?? 0"></div>
-                </div>
-                @if (bucket.oee.reason) {
-                  <small>{{ bucket.oee.reason }}</small>
-                }
-              </div>
-            }
-          </div>
-        }
+        <app-hourly-oee-chart [buckets]="hourlyOeeBuckets()" />
       </section>
 
       <section class="panel span-12">
