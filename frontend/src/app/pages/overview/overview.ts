@@ -217,6 +217,10 @@ export class Overview {
   );
   readonly failureReasonTotal = computed(() => this.failureReasons().reduce((sum, reason) => sum + reason.count, 0));
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
+  /** Show OEE bars only for reporting hours that overlap an active station shift. */
+  readonly hourlyOeeBuckets = computed(() =>
+    (this.hourly()?.buckets ?? []).filter((bucket) => (bucket.oee?.scheduled_seconds ?? 0) > 0)
+  );
   readonly live = computed(() => this.snapshot()?.live ?? null);
   readonly machine = computed(() => this.snapshot()?.machine ?? null);
   /** Durations are only meaningful once something was actually observed; zero is not shown as a measurement. */
