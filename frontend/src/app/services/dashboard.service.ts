@@ -107,6 +107,21 @@ export interface Summary {
   generated_at: string;
 }
 export interface HourlyFailureReason { code: string; name: string; count: number; }
+export interface HourlyOee {
+  availability_percent: number | null;
+  performance_percent: number | null;
+  quality_percent: number | null;
+  oee_percent: number | null;
+  scheduled_seconds: number | null;
+  maintenance_excluded_seconds: number | null;
+  idle_seconds: number | null;
+  operating_seconds: number | null;
+  ideal_output_seconds?: number | null;
+  total: number;
+  pass: number;
+  station_count: number;
+  reason: string | null;
+}
 export interface HourlyBucket extends ProductionFigures {
   hour_start: string;
   hour_end: string;
@@ -119,6 +134,7 @@ export interface HourlyBucket extends ProductionFigures {
   idle_time_seconds?: number;
   idle_gap_count?: number;
   max_idle_time_seconds?: number;
+  oee: HourlyOee;
 }
 export interface Hourly {
   scope: ScopeInfo;
