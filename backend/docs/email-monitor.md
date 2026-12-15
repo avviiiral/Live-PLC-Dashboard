@@ -8,7 +8,7 @@ python manage.py runserver_with_email_monitor
 ```
 
 The command starts the email monitor only when at least one of
-`STATION_IDLE_EMAIL_ENABLED` or `PLC_DISCONNECTION_EMAIL_ENABLED` is enabled.
+`STATION_IDLE_EMAIL_ENABLED`, `PLC_DISCONNECTION_EMAIL_ENABLED`, or `CALIBRATION_PER_PIECE_EMAIL_ENABLED` is enabled.
 It starts Django's development server as a separate child process and stops both
 processes when the command is interrupted or either child exits.
 
