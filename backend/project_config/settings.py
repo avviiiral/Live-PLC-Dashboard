@@ -194,6 +194,10 @@ STATION_IDLE_EMAIL_THRESHOLD_3_SECONDS = int(
 STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS = int(
     env_positive_number("STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS", 3600)
 )
+CALIBRATION_PER_PIECE_EMAIL_ENABLED = env_bool("CALIBRATION_PER_PIECE_EMAIL_ENABLED", False)
+CALIBRATION_PER_PIECE_EMAIL_THRESHOLD = env_positive_number(
+    "CALIBRATION_PER_PIECE_EMAIL_THRESHOLD", 1.5
+)
 PLC_DISCONNECTION_EMAIL_ENABLED = env_bool("PLC_DISCONNECTION_EMAIL_ENABLED", False)
 PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS = int(
     env_positive_number("PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS", 1800)
@@ -212,7 +216,7 @@ if any(first >= second for first, second in zip(_station_idle_thresholds, _stati
     raise RuntimeError("Station idle email thresholds must be strictly increasing.")
 if (
     EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
-    and (STATION_IDLE_EMAIL_ENABLED or PLC_DISCONNECTION_EMAIL_ENABLED)
+    and (STATION_IDLE_EMAIL_ENABLED or PLC_DISCONNECTION_EMAIL_ENABLED or CALIBRATION_PER_PIECE_EMAIL_ENABLED)
     and (not EMAIL_HOST or not DEFAULT_FROM_EMAIL)
 ):
     raise RuntimeError(
