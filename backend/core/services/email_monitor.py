@@ -15,7 +15,8 @@ from core.models import (
 from core.services.email_delivery import (
     deliver_locked_log, line_head_recipients, station_idle_recipients, superuser_recipients,
 )
-from core.services.time_buckets import local_today\nfrom core.services.production_schedule import (
+from core.services.time_buckets import local_today
+from core.services.production_schedule import (
     active_seconds, evaluate_station, maintenance_windows, moment_after, resolve_config, schedule_prefetch,
 )
 
@@ -546,13 +547,13 @@ def dispatch_calibration_per_piece_emails(now=None):
             f"({calibration_per_piece:.2f})"
         )
         body = (
-            f"Plant: {line.plant.name}\\n"
-            f"Production line: {line.name}\\n"
-            f"Production date: {production_date.isoformat()}\\n"
-            f"Avg. Calibration Per Piece: {calibration_per_piece:.2f}\\n"
-            f"Threshold: greater than {threshold:.2f}\\n"
-            f"Total cycles: {total_cycles}\\n"
-            f"PASS cycles: {passed_cycles}\\n\\n"
+            f"Plant: {line.plant.name}\n"
+            f"Production line: {line.name}\n"
+            f"Production date: {production_date.isoformat()}\n"
+            f"Avg. Calibration Per Piece: {calibration_per_piece:.2f}\n"
+            f"Threshold: greater than {threshold:.2f}\n"
+            f"Total cycles: {total_cycles}\n"
+            f"PASS cycles: {passed_cycles}\n\n"
             "Please review the line's production performance and investigate the "
             "elevated calibration-per-piece value."
         )
