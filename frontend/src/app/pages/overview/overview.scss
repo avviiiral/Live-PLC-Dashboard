@@ -121,3 +121,13 @@ code { font-size:11.5px; background:#f1f4ef; padding:1px 5px; border-radius:4px;
 .monthly-totals { display:flex; flex-wrap:wrap; gap:10px 24px; padding:8px 0 14px; color:#5d685f; font-size:12px; }
 .monthly-totals b { color:#29352e; font-size:16px; margin-right:4px; font-variant-numeric:tabular-nums; }
 @media (max-width:640px) { .monthly-heading { flex-direction:column; } }
+
+.hourly-oee-table-wrap { width:100%; overflow-x:auto; }
+.hourly-oee-table { width:100%; border-collapse:collapse; font-size:12px; white-space:nowrap; }
+.hourly-oee-table th, .hourly-oee-table td { padding:9px 10px; border-bottom:1px solid #edf0eb; text-align:right; font-variant-numeric:tabular-nums; }
+.hourly-oee-table thead th { color:#5d685f; font-size:11px; font-weight:650; background:#fafbf9; }
+.hourly-oee-table th:first-child, .hourly-oee-table td:first-child { text-align:left; }
+.hourly-oee-table tbody tr.current { background:#f2f5ef; }
+.hourly-oee-table tbody tr.future { color:#9aa49a; }
+.hourly-oee-table .oee-value { font-weight:750; color:#2f6c50; }
+.hourly-oee-table .oee-reason td { text-align:left; white-space:normal; color:#79602c; font-size:11px; padding-top:2px; }
