@@ -15,7 +15,7 @@ from core.models import (
 from core.services.email_delivery import (
     deliver_locked_log, line_head_recipients, station_idle_recipients, superuser_recipients,
 )
-from core.services.time_buckets import local_today
+from core.services.time_buckets import reporting_timezone
 from core.services.production_schedule import (
     active_seconds, evaluate_station, maintenance_windows, moment_after, resolve_config, schedule_prefetch,
 )
@@ -508,7 +508,7 @@ def dispatch_calibration_per_piece_emails(now=None):
         return {"lines_checked": 0, "deliveries": 0}
 
     now = now or timezone.now()
-    production_date = local_today()
+    production_date = now.astimezone(reporting_timezone()).date()
     threshold = float(settings.CALIBRATION_PER_PIECE_EMAIL_THRESHOLD)
     checked = deliveries = 0
 
