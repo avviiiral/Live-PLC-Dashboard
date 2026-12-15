@@ -192,19 +192,29 @@ class FailureReasonAnalysisTests(APITestCase):
 
     def test_value_mappings_are_independent_per_plc_tag(self):
         config = {
-            "measurement-x": {"include": True, "state_mapping": {"8": "FAIL"}},
-            "measurement-y": {"include": True, "state_mapping": {"3": "FAIL"}},
+            "configured-result": {
+                "role": PLCTag.TagRole.RESULT, "include": False,
+                "state_mapping": {"2": "FAIL"},
+            },
+            "measurement-x": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {"8": "FAIL"},
+            },
+            "measurement-y": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {"3": "FAIL"},
+            },
         }
         self.assertEqual(
             _failure_reasons(
-                {"measurement-x": 8, "measurement-y": 1},
+                {"configured-result": 2, "measurement-x": 8, "measurement-y": 1},
                 config,
             ),
             [{"code": "measurement-x", "name": "measurement-x"}],
         )
         self.assertEqual(
             _failure_reasons(
-                {"measurement-x": 1, "measurement-y": 3},
+                {"configured-result": 2, "measurement-x": 1, "measurement-y": 3},
                 config,
             ),
             [{"code": "measurement-y", "name": "measurement-y"}],
@@ -212,13 +222,27 @@ class FailureReasonAnalysisTests(APITestCase):
 
     def test_unmapped_or_non_fail_values_remain_unclassified(self):
         config = {
-            "measurement-a": {"include": True, "state_mapping": {"1": "PASS"}},
-            "measurement-b": {"include": False, "state_mapping": {"2": "FAIL"}},
-            "measurement-c": {"include": True, "state_mapping": {}},
+            "configured-result": {
+                "role": PLCTag.TagRole.RESULT, "include": False,
+                "state_mapping": {"2": "FAIL"},
+            },
+            "measurement-a": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {"1": "PASS"},
+            },
+            "measurement-b": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": False,
+                "state_mapping": {"2": "FAIL"},
+            },
+            "measurement-c": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {},
+            },
         }
         self.assertEqual(
             _failure_reasons(
-                {"measurement-a": 1, "measurement-b": 2, "measurement-c": 2},
+                {"configured-result": 2, "measurement-a": 1,
+                 "measurement-b": 2, "measurement-c": 2},
                 config,
             ),
             [],
@@ -228,7 +252,7 @@ class FailureReasonAnalysisTests(APITestCase):
         event = self._make_event_with_snapshot(
             ist(2026, 12, 2, 9, 40),
             "FAIL",
-            {"Coil_Short_MW3008": 2},
+            {"Result_MW3112": 2, "Coil_Short_MW3008": 2},
         )
         tag = PLCTag.objects.get(plc=event.plc, name="Coil_Short_MW3008")
         self.assertEqual(
