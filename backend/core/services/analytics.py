@@ -252,7 +252,7 @@ def _hourly_idle_by_station(scope: Scope, period: Period) -> dict:
 
 
 def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: datetime) -> None:
-    """Attach schedule-aware hourly OEE; aggregate component inputs, never percentages."""
+    """Attach schedule-aware hourly OEE from elapsed scheduled time and production."""
     from core.services.production_schedule import (
         active_seconds, maintenance_windows, resolve_config, schedule_prefetch,
     )
@@ -284,7 +284,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
     }
     for bucket in buckets:
         bucket["oee"] = _empty_hourly_oee(
-            "Hour is not complete." if bucket["is_current"] or bucket["is_future"] else None
+            "Hour is in the future." if bucket["is_future"] else None
         )
 
     for station in stations:
@@ -294,8 +294,11 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
         maintenance = maintenance_windows(station, open_end=now)
         for hour_start, bucket in by_start.items():
             hour_end = hour_start + timedelta(hours=1)
-            complete = hour_end <= now
             measured_end = min(hour_end, now)
+            # A future hour has no elapsed time. The current hour is measured
+            # only through now; completed hours retain their full-hour bounds.
+            if hour_start >= now:
+                continue
             row = production.get((station.pk, hour_start), {})
             total = int(row.get("total") or 0)
             passed = int(row.get("passed") or 0)
@@ -318,8 +321,11 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             part["_ideal_output"] += (ideal or 0.0) * total
             part["_pass"] += passed
             part["_total"] += total
+            # Invalid historical stations invalidate the aggregate. For the
+            # current hour, absent production is normal until the first result.
             part["_invalid"] = part["_invalid"] or (
-                complete and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None)
+                (not bucket["is_current"] or total > 0)
+                and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None)
             )
             part["_station_count"] += 1
             part["_scheduled_raw"] += scheduled
@@ -328,23 +334,21 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
 
     for bucket in buckets:
         part = bucket["oee"]
-        if bucket["is_current"] or bucket["is_future"]:
-            # Keep incomplete shift-hour buckets public and filterable by
-            # scheduled_seconds without exposing the internal aggregation state.
+        if bucket["is_future"]:
             bucket["oee"] = {
                 "availability_percent": None,
                 "performance_percent": None,
                 "quality_percent": None,
                 "oee_percent": None,
-                "scheduled_seconds": round(part["_scheduled_raw"], 3),
-                "maintenance_excluded_seconds": round(part["_maintenance"], 3),
-                "idle_seconds": round(part["_idle"], 3),
+                "scheduled_seconds": 0.0,
+                "maintenance_excluded_seconds": 0.0,
+                "idle_seconds": 0.0,
                 "operating_seconds": None,
                 "ideal_output_seconds": None,
-                "total": part["_total"],
-                "pass": part["_pass"],
+                "total": 0,
+                "pass": 0,
                 "station_count": part["_station_count"],
-                "reason": "Hour is not complete.",
+                "reason": "Hour is in the future.",
             }
             continue
         scheduled = part["_scheduled"]
@@ -362,7 +366,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             availability = performance = quality = value = None
         reason = (
             "Required OEE inputs are incomplete for one or more stations." if part["_invalid"]
-            else "No scheduled operating time in this hour." if scheduled <= 0
+            else "No scheduled operating time has elapsed in this hour." if scheduled <= 0
             else "No completed production events in this hour." if total <= 0
             else "No operating time remains after scheduled idle deduction." if operating <= 0
             else None
@@ -372,7 +376,9 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             "performance_percent": round(performance, 3) if performance is not None else None,
             "quality_percent": round(quality, 3) if quality is not None else None,
             "oee_percent": round(value, 3) if value is not None else None,
-            "scheduled_seconds": round(part["_scheduled_raw"], 3),
+            # Report actual elapsed eligible time for current hour, but preserve
+            # full scheduled seconds as a distinct informational field's basis.
+            "scheduled_seconds": round(scheduled, 3),
             "maintenance_excluded_seconds": round(part["_maintenance"], 3),
             "idle_seconds": round(part["_idle"], 3),
             "operating_seconds": round(operating, 3) if not part["_invalid"] else None,
@@ -382,7 +388,6 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             "station_count": part["_station_count"],
             "reason": reason,
         }
-
 
 def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
     """Calculate cycle samples and excess idle gaps between completed products.
