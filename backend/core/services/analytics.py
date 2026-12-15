@@ -211,33 +211,37 @@ def _empty_hourly_oee(reason: str | None) -> dict:
     }
 
 
-def _hourly_idle_by_station(scope: Scope, period: Period) -> dict:
-    """Distribute inferred excess inter-cycle gaps over their reporting-hour intervals."""
+def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None = None) -> dict:
+    """Infer station idle only between consecutive results across all its PLCs.
+
+    A station is productive when any attached PLC records a result. Summing
+    independent PLC gaps double-counts overlapping time and can exceed the
+    station's scheduled time, so intervals are evaluated at station level.
+    """
     from core.services.time_buckets import reporting_timezone
 
     threshold = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
     tz = reporting_timezone()
-    previous_by_plc = {}
+    previous_by_station = {}
     idle_by_station_hour = {}
     events = (
         ProductionEvent.objects.filter(
             scope.event_filter(),
             occurred_at__gte=period.start - timedelta(seconds=threshold),
-            occurred_at__lt=period.end,
+            occurred_at__lt=min(period.end, now) if now is not None else period.end,
         )
-        .order_by("station_id", "plc_id", "occurred_at", "id")
-        .values_list("station_id", "plc_id", "occurred_at")
+        .order_by("station_id", "occurred_at", "id")
+        .values_list("station_id", "occurred_at")
     )
-    for station_id, plc_id, occurred_at in events.iterator(chunk_size=1000):
-        key = (station_id, plc_id)
-        previous = previous_by_plc.get(key)
+    for station_id, occurred_at in events.iterator(chunk_size=1000):
+        previous = previous_by_station.get(station_id)
         if previous is not None and previous.astimezone(tz).date() != occurred_at.astimezone(tz).date():
             previous = None
         if previous is not None:
             gap = (occurred_at - previous).total_seconds()
             if gap > threshold:
                 cursor = max(previous + timedelta(seconds=threshold), period.start)
-                stop = min(occurred_at, period.end)
+                stop = min(occurred_at, period.end, now) if now is not None else min(occurred_at, period.end)
                 while cursor < stop:
                     local = cursor.astimezone(tz)
                     hour_start = local.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
@@ -247,9 +251,8 @@ def _hourly_idle_by_station(scope: Scope, period: Period) -> dict:
                         key_hour = (station_id, hour_start)
                         idle_by_station_hour[key_hour] = idle_by_station_hour.get(key_hour, 0.0) + seconds
                     cursor = hour_end
-        previous_by_plc[(station_id, plc_id)] = occurred_at
+        previous_by_station[station_id] = occurred_at
     return idle_by_station_hour
-
 
 def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: datetime) -> None:
     """Attach schedule-aware hourly OEE from elapsed scheduled time and production."""
@@ -277,7 +280,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
         (row["station_id"], row["hour_bucket_start"]): row
         for row in event_rows
     }
-    idle = _hourly_idle_by_station(scope, period)
+    idle = _hourly_idle_by_station(scope, period, now)
     by_start = {
         datetime.fromisoformat(bucket["hour_start"]).astimezone(UTC): bucket
         for bucket in buckets
