@@ -40,21 +40,35 @@ def _resolve_hierarchy(event):
 
 
 def _failure_tag_config_snapshot(plc):
-    """Capture result and measurement tag metadata from the emitting PLC."""
-    return {
-        name: {
+    """Capture result and measurement metadata from the emitting PLC."""
+    station_config = plc.station.event_detection_config
+    configured_result_mapping = (
+        station_config.get("result_mapping", {})
+        if isinstance(station_config, dict)
+        else {}
+    )
+    snapshot = {}
+    tags = PLCTag.objects.filter(
+        plc=plc,
+        is_active=True,
+        role__in=(PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT),
+    ).order_by("id").values_list(
+        "name", "role", "include_in_failure_analysis", "state_mapping"
+    )
+    for name, role, include, mapping in tags:
+        tag_mapping = mapping if isinstance(mapping, dict) else {}
+        if role == PLCTag.TagRole.RESULT and not tag_mapping:
+            tag_mapping = (
+                configured_result_mapping
+                if isinstance(configured_result_mapping, dict)
+                else {}
+            )
+        snapshot[name] = {
             "role": role,
             "include": include if role == PLCTag.TagRole.MEASUREMENT else False,
-            "state_mapping": mapping if isinstance(mapping, dict) else {},
+            "state_mapping": tag_mapping,
         }
-        for name, role, include, mapping in PLCTag.objects.filter(
-            plc=plc,
-            is_active=True,
-            role__in=(PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT),
-        ).order_by("id").values_list(
-            "name", "role", "include_in_failure_analysis", "state_mapping"
-        )
-    }
+    return snapshot
 
 
 def save_production_event(event):
