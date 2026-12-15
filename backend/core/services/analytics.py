@@ -311,6 +311,9 @@ def _normalise_tag_config_snapshot(snapshot):
         if not isinstance(name, str) or not name or not isinstance(config, dict):
             continue
         role = config.get("role")
+        # Older event snapshots stored measurement tags only; they remain
+        # readable for historical compatibility but cannot satisfy the new
+        # master-result gate.
         if role not in {PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT}:
             continue
         mapping = config.get("state_mapping")
