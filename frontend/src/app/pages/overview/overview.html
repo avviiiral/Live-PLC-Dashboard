@@ -227,6 +227,42 @@
       </section>
 
 
+      <section class="panel span-12 hourly-oee-panel">
+        <header>
+          <h2>Hourly OEE · Overall Equipment Effectiveness</h2>
+          <p>Availability × Performance × Quality · {{ day(s.period.date_from) }} ({{ timezone() }}) · Based on station schedules and production results</p>
+        </header>
+        <div class="hourly-oee-table-wrap">
+          <table class="hourly-oee-table">
+            <thead><tr>
+              <th scope="col">Hour</th><th scope="col">OEE</th><th scope="col">Availability</th>
+              <th scope="col">Performance</th><th scope="col">Quality</th><th scope="col">Scheduled</th>
+              <th scope="col">Maintenance</th><th scope="col">Idle</th><th scope="col">Operating</th>
+              <th scope="col">Output</th>
+            </tr></thead>
+            <tbody>
+              @for (bucket of hourly()?.buckets ?? []; track bucket.hour_start) {
+                <tr [class.current]="bucket.is_current" [class.future]="bucket.is_future">
+                  <th scope="row">{{ bucket.label }}</th>
+                  <td class="oee-value">{{ percent(bucket.oee.oee_percent) }}</td>
+                  <td>{{ percent(bucket.oee.availability_percent) }}</td>
+                  <td>{{ percent(bucket.oee.performance_percent) }}</td>
+                  <td>{{ percent(bucket.oee.quality_percent) }}</td>
+                  <td>{{ duration(bucket.oee.scheduled_seconds) }}</td>
+                  <td>{{ duration(bucket.oee.maintenance_excluded_seconds) }}</td>
+                  <td>{{ duration(bucket.oee.idle_seconds) }}</td>
+                  <td>{{ duration(bucket.oee.operating_seconds) }}</td>
+                  <td>{{ count(bucket.oee.total) }}</td>
+                </tr>
+                @if (bucket.oee.reason) {
+                  <tr class="oee-reason"><td colspan="10">{{ bucket.oee.reason }}</td></tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="panel span-4">
         <header><h2>PASS / FAIL split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }})</p></header>
         <app-distribution-chart [production]="currentHourProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
