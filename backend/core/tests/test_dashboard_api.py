@@ -276,9 +276,13 @@ class DashboardAPITests(APITestCase):
         self.assertEqual(ten["scheduled_seconds"], 3600.0)
         self.assertEqual(ten["total"], 1)
 
-        self.assertIsNone(by_hour["12:00"]["oee"]["oee_percent"])
-        self.assertEqual(by_hour["12:00"]["oee"]["reason"], "Hour is not complete.")
+        current = by_hour["12:00"]["oee"]
+        self.assertEqual(current["scheduled_seconds"], 0.0)
+        self.assertEqual(current["total"], 0)
+        self.assertIsNone(current["oee_percent"])
+        self.assertEqual(current["reason"], "No scheduled operating time has elapsed in this hour.")
         self.assertIsNone(by_hour["13:00"]["oee"]["oee_percent"])
+        self.assertEqual(by_hour["13:00"]["oee"]["reason"], "Hour is in the future.")
 
     def test_hourly_oee_is_unavailable_without_cycle_time_or_shift(self):
         data = self.get("hourly", station_id=self.winding.pk)
