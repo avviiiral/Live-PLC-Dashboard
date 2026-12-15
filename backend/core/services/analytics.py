@@ -271,8 +271,10 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
         .prefetch_related(*schedule_prefetch())
         .order_by("pk")
     )
+    # OEE for the live bucket must include only results that have actually
+    # arrived by the evaluation instant. Historical buckets remain complete.
     event_rows = (
-        _events(scope, period).exclude(hour_bucket_start__isnull=True)
+        _events(scope, period).filter(occurred_at__lte=now).exclude(hour_bucket_start__isnull=True)
         .values("station_id", "hour_bucket_start")
         .annotate(**PRODUCTION_AGGREGATES)
     )
