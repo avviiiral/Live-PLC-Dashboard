@@ -110,6 +110,11 @@ class EventPersistenceTests(EventFixture):
         self.assertEqual(saved.result, "FAIL")
 
     def test_failure_tag_configuration_is_snapshotted_from_emitting_plc(self):
+        self.station.event_detection_config = {
+            "trigger_tag": "Result_MW3112",
+            "result_mapping": {"1": "PASS", "2": "FAIL"},
+        }
+        self.station.save(update_fields=["event_detection_config"])
         measurement = PLCTag.objects.create(
             plc=self.plc,
             name="Measurement_One",
@@ -133,7 +138,8 @@ class EventPersistenceTests(EventFixture):
         self.assertTrue(created)
         self.assertEqual(saved.failure_tag_config_snapshot, {
             "Result_MW3112": {
-                "role": PLCTag.TagRole.RESULT, "include": False, "state_mapping": {},
+                "role": PLCTag.TagRole.RESULT, "include": False,
+                "state_mapping": {"1": "PASS", "2": "FAIL"},
             },
             "Measurement_One": {
                 "role": PLCTag.TagRole.MEASUREMENT,
