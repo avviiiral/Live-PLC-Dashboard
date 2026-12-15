@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, signal,
 } from '@angular/core';
 import { HourlyBucket } from '../../../services/dashboard.service';
-import { formatCount, formatPercent, formatTick, niceTicks } from '../format';
+import { formatCount, formatPercent, formatTick } from '../format';
 import { CHART_HEIGHT, clamp, columnPath, trackWidth } from './chart-utils';
 
 const MARGIN = { top: 14, right: 8, bottom: 30, left: 44 };
