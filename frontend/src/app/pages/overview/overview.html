@@ -251,7 +251,7 @@
               (pointermove)="onFailurePiePointer($event)"
               (pointerleave)="clearActiveFailureReason()">
               <div class="failure-pie-hole">
-                <strong>{{ count(s.failure_analysis.failed_test_occurrences) }}</strong>
+                <strong>{{ count(failureReasonTotal()) }}</strong>
                 <span>Test failures</span>
               </div>
             </div>
