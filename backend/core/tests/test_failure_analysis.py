@@ -155,6 +155,41 @@ class FailureReasonAnalysisTests(APITestCase):
             [],
         )
 
+    def test_master_result_gates_configured_measurement_failure_reasons(self):
+        config = {
+            "dynamic-result-name": {
+                "role": PLCTag.TagRole.RESULT, "include": False,
+                "state_mapping": {"1": "PASS", "2": "FAIL"},
+            },
+            "dynamic-measurement-name": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": True,
+                "state_mapping": {"1": "PASS", "2": "FAIL"},
+            },
+            "excluded-measurement": {
+                "role": PLCTag.TagRole.MEASUREMENT, "include": False,
+                "state_mapping": {"2": "FAIL"},
+            },
+        }
+        self.assertEqual(
+            _failure_reasons(
+                {"dynamic-result-name": 1, "dynamic-measurement-name": 2}, config
+            ),
+            [],
+        )
+        self.assertEqual(
+            _failure_reasons(
+                {"dynamic-result-name": 2, "dynamic-measurement-name": 2,
+                 "excluded-measurement": 2}, config
+            ),
+            [{"code": "dynamic-measurement-name", "name": "dynamic-measurement-name"}],
+        )
+        self.assertEqual(
+            _failure_reasons(
+                {"dynamic-result-name": 2, "dynamic-measurement-name": 1}, config
+            ),
+            [],
+        )
+
     def test_value_mappings_are_independent_per_plc_tag(self):
         config = {
             "measurement-x": {"include": True, "state_mapping": {"8": "FAIL"}},
