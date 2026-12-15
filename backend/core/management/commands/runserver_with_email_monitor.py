@@ -42,11 +42,6 @@ class Command(BaseCommand):
             action="store_true",
             help="Disable Django runserver's autoreloader.",
         )
-        parser.add_argument(
-            "--skip-checks",
-            action="store_true",
-            help="Skip Django system checks for runserver.",
-        )
 
     def handle(self, *args, **options):
         if options["monitor_interval"] is not None and options["monitor_interval"] < 1:
