@@ -303,48 +303,72 @@ def _production(row: dict | None) -> dict:
 
 
 def _normalise_tag_config_snapshot(snapshot):
-    """Validate the immutable per-event failure-analysis configuration."""
+    """Validate the immutable per-event PLC tag configuration."""
     if not isinstance(snapshot, dict):
         return {}
     normalised = {}
     for name, config in snapshot.items():
         if not isinstance(name, str) or not name or not isinstance(config, dict):
             continue
-        if config.get("include") is not True:
+        role = config.get("role")
+        if role not in {PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT}:
             continue
         mapping = config.get("state_mapping")
-        if isinstance(mapping, dict):
-            normalised[name] = mapping
+        normalised[name] = {
+            "role": role,
+            "include": config.get("include") is True,
+            "state_mapping": mapping if isinstance(mapping, dict) else {},
+        }
     return normalised
 
 
 def _failure_reasons(tag_values, tag_config_snapshot):
-    """Return included measurement tags whose event-time value maps to FAIL."""
+    """Return measurement failures only when the configured master result is FAIL."""
     values = tag_values if isinstance(tag_values, dict) else {}
     configured = _normalise_tag_config_snapshot(tag_config_snapshot)
+    result_tags = {
+        name: config for name, config in configured.items()
+        if config["role"] == PLCTag.TagRole.RESULT
+    }
+    if len(result_tags) != 1:
+        return []
+    result_name, result_config = next(iter(result_tags.items()))
+    raw_result = values.get(result_name)
+    if result_name not in values or isinstance(raw_result, bool):
+        return []
+    result_label = result_config["state_mapping"].get(str(raw_result))
+    if not isinstance(result_label, str) or result_label.strip().casefold() != "fail":
+        return []
+
     reasons = []
-    for name, mapping in configured.items():
+    for name, config in configured.items():
+        if config["role"] != PLCTag.TagRole.MEASUREMENT or not config["include"]:
+            continue
         raw_value = values.get(name)
         if name not in values or isinstance(raw_value, bool):
             continue
-        label = mapping.get(str(raw_value))
+        label = config["state_mapping"].get(str(raw_value))
         if isinstance(label, str) and label.strip().casefold() == "fail":
             reasons.append({"code": name, "name": name})
     return sorted(reasons, key=lambda item: item["code"])
 
 
 def _failure_metadata(events):
-    """Collect reason names from event snapshots, not mutable live configuration."""
+    """Collect included measurement names from event snapshots."""
     names = set()
     for snapshot in events.filter(result=FAIL).values_list(
         "failure_tag_config_snapshot", flat=True
     ).iterator(chunk_size=500):
-        names.update(_normalise_tag_config_snapshot(snapshot))
+        configured = _normalise_tag_config_snapshot(snapshot)
+        names.update(
+            name for name, config in configured.items()
+            if config["role"] == PLCTag.TagRole.MEASUREMENT and config["include"]
+        )
     return {name: 0 for name in names}
 
 
 def failure_analysis(events) -> dict:
-    """Aggregate test failure occurrences using each event's captured PLC-tag mapping."""
+    """Aggregate measurement failures gated by their event's master result tag."""
     counts = _failure_metadata(events)
     failed_events = classified_events = multiple_reason_events = 0
     failed_test_occurrences = 0
@@ -379,7 +403,7 @@ def failure_analysis(events) -> dict:
 
 
 def hourly_failure_reasons(events) -> dict:
-    """Count event-time configured failed tests by reporting-hour bucket."""
+    """Count configured measurement failures by reporting-hour bucket."""
     counts_by_hour = {}
     unclassified_by_hour = {}
     rows = events.filter(result=FAIL, hour_bucket_start__isnull=False).values_list(
