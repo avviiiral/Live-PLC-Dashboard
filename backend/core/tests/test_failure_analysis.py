@@ -36,17 +36,32 @@ class FailureReasonAnalysisTests(APITestCase):
         event = make_event(
             self.station, occurred_at, result=result, tag_values=tag_values
         )
-        event.failure_tag_config_snapshot = {
-            tag.name: {
+        event.failure_tag_config_snapshot = {}
+        station_config = event.station.event_detection_config
+        configured_result_mapping = (
+            station_config.get("result_mapping", {})
+            if isinstance(station_config, dict)
+            else {}
+        )
+        for tag in PLCTag.objects.filter(
+            plc=event.plc,
+            role__in=(PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT),
+        ):
+            mapping = tag.state_mapping
+            # Match collector persistence: the station-level result mapping is
+            # the fallback when the dynamically identified result tag has no
+            # tag-specific mapping.
+            if tag.role == PLCTag.TagRole.RESULT and not mapping:
+                mapping = (
+                    configured_result_mapping
+                    if isinstance(configured_result_mapping, dict)
+                    else {}
+                )
+            event.failure_tag_config_snapshot[tag.name] = {
                 "role": tag.role,
                 "include": tag.include_in_failure_analysis,
-                "state_mapping": tag.state_mapping,
+                "state_mapping": mapping,
             }
-            for tag in PLCTag.objects.filter(
-                plc=event.plc,
-                role__in=(PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT),
-            )
-        }
         event.save(update_fields=["failure_tag_config_snapshot"])
         return event
 
