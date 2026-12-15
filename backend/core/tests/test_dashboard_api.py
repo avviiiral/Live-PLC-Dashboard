@@ -273,7 +273,8 @@ class DashboardAPITests(APITestCase):
         self.assertIsNotNone(nine["oee_percent"])
 
         ten = by_hour["10:00"]["oee"]
-        self.assertEqual(ten["scheduled_seconds"], 3600.0)
+        # The 10:00–10:15 configured break is excluded from scheduled time.
+        self.assertEqual(ten["scheduled_seconds"], 2700.0)
         self.assertEqual(ten["total"], 1)
 
         current = by_hour["12:00"]["oee"]
