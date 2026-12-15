@@ -14,6 +14,7 @@ import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
 import { DistributionChart } from './charts/distribution-chart';
 import { HourlyChart } from './charts/hourly-chart';
+import { HourlyOeeChart } from './charts/hourly-oee-chart';
 import { HourlyFailureChart } from './charts/hourly-failure-chart';
 import { MachineStateChart } from './charts/machine-state-chart';
 import { MonthlyProductionChart } from './charts/monthly-production-chart';
@@ -65,7 +66,7 @@ function pageVisible(): boolean {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
+    RouterLink, HourlyChart, HourlyOeeChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
     MachineStateChart, MachineAlerts, ProductionInactivityStatusComponent,
   ],
   templateUrl: './overview.html',
