@@ -252,6 +252,23 @@ def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None =
                         idle_by_station_hour[key_hour] = idle_by_station_hour.get(key_hour, 0.0) + seconds
                     cursor = hour_end
         previous_by_station[station_id] = occurred_at
+
+    # The final result has no following event to close its idle interval.
+    # For the live bucket (and elapsed hours after the last result), count
+    # the elapsed tail after the same grace threshold up to now.
+    if now is not None:
+        stop = min(period.end, now)
+        for station_id, previous in previous_by_station.items():
+            cursor = max(previous + timedelta(seconds=threshold), period.start)
+            while cursor < stop:
+                local = cursor.astimezone(tz)
+                hour_start = local.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+                hour_end = min(hour_start + timedelta(hours=1), stop)
+                seconds = max(0.0, (hour_end - cursor).total_seconds())
+                if seconds:
+                    key_hour = (station_id, hour_start)
+                    idle_by_station_hour[key_hour] = idle_by_station_hour.get(key_hour, 0.0) + seconds
+                cursor = hour_end
     return idle_by_station_hour
 
 def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: datetime) -> None:
