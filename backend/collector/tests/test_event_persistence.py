@@ -132,7 +132,17 @@ class EventPersistenceTests(EventFixture):
         ))
         self.assertTrue(created)
         self.assertEqual(saved.failure_tag_config_snapshot, {
-            "Measurement_One": {"include": True, "state_mapping": {"4": "FAIL"}},
+            "Result_MW3112": {
+                "role": PLCTag.TagRole.RESULT, "include": False, "state_mapping": {},
+            },
+            "Measurement_One": {
+                "role": PLCTag.TagRole.MEASUREMENT,
+                "include": True, "state_mapping": {"4": "FAIL"},
+            },
+            "Diagnostic_Only": {
+                "role": PLCTag.TagRole.MEASUREMENT,
+                "include": False, "state_mapping": {"1": "FAIL"},
+            },
         })
         measurement.state_mapping = {"4": "PASS"}
         measurement.save(update_fields=["state_mapping"])
