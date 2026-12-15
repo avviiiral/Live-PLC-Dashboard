@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal, overload
 
@@ -197,6 +197,174 @@ PRODUCTION_AGGREGATES = {
     "avg_cycle_time": Avg("cycle_time_seconds"),
     "cycle_time_samples": Count("cycle_time_seconds"),
 }
+
+
+def _empty_hourly_oee(reason: str | None) -> dict:
+    return {
+        "availability_percent": None, "performance_percent": None, "quality_percent": None,
+        "oee_percent": None, "scheduled_seconds": None, "maintenance_excluded_seconds": None,
+        "idle_seconds": None, "operating_seconds": None, "ideal_output_seconds": None,
+        "total": 0, "pass": 0, "station_count": 0, "reason": reason,
+        "_scheduled": 0.0, "_operating": 0.0, "_ideal_output": 0.0,
+        "_pass": 0, "_total": 0, "_invalid": False, "_scheduled_raw": 0.0,
+        "_maintenance": 0.0, "_idle": 0.0, "_station_count": 0,
+    }
+
+
+def _hourly_idle_by_station(scope: Scope, period: Period) -> dict:
+    """Distribute inferred excess inter-cycle gaps over their reporting-hour intervals."""
+    from core.services.time_buckets import reporting_timezone
+
+    threshold = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
+    tz = reporting_timezone()
+    previous_by_plc = {}
+    idle_by_station_hour = {}
+    events = (
+        ProductionEvent.objects.filter(
+            scope.event_filter(),
+            occurred_at__gte=period.start - timedelta(seconds=threshold),
+            occurred_at__lt=period.end,
+        )
+        .order_by("station_id", "plc_id", "occurred_at", "id")
+        .values_list("station_id", "plc_id", "occurred_at")
+    )
+    for station_id, plc_id, occurred_at in events.iterator(chunk_size=1000):
+        key = (station_id, plc_id)
+        previous = previous_by_plc.get(key)
+        if previous is not None and previous.astimezone(tz).date() != occurred_at.astimezone(tz).date():
+            previous = None
+        if previous is not None:
+            gap = (occurred_at - previous).total_seconds()
+            if gap > threshold:
+                cursor = max(previous + timedelta(seconds=threshold), period.start)
+                stop = min(occurred_at, period.end)
+                while cursor < stop:
+                    local = cursor.astimezone(tz)
+                    hour_start = local.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+                    hour_end = min(hour_start + timedelta(hours=1), stop)
+                    seconds = max(0.0, (hour_end - cursor).total_seconds())
+                    if seconds:
+                        key_hour = (station_id, hour_start)
+                        idle_by_station_hour[key_hour] = idle_by_station_hour.get(key_hour, 0.0) + seconds
+                    cursor = hour_end
+        previous_by_plc[(station_id, plc_id)] = occurred_at
+    return idle_by_station_hour
+
+
+def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: datetime) -> None:
+    """Attach schedule-aware hourly OEE; aggregate component inputs, never percentages."""
+    from core.services.production_schedule import (
+        active_seconds, maintenance_windows, resolve_config, schedule_prefetch,
+    )
+
+    event_station_ids = _events(scope, period).values("station_id")
+    stations = list(
+        Station.objects.filter(scope.station_filter())
+        .filter(
+            Q(is_active=True, production_line__is_active=True, production_line__plant__is_active=True)
+            | Q(pk__in=event_station_ids)
+        )
+        .select_related("production_line__plant")
+        .prefetch_related(*schedule_prefetch())
+        .order_by("pk")
+    )
+    event_rows = (
+        _events(scope, period).exclude(hour_bucket_start__isnull=True)
+        .values("station_id", "hour_bucket_start")
+        .annotate(**PRODUCTION_AGGREGATES)
+    )
+    production = {
+        (row["station_id"], row["hour_bucket_start"]): row
+        for row in event_rows
+    }
+    idle = _hourly_idle_by_station(scope, period)
+    by_start = {
+        datetime.fromisoformat(bucket["hour_start"]).astimezone(UTC): bucket
+        for bucket in buckets
+    }
+    for bucket in buckets:
+        bucket["oee"] = _empty_hourly_oee(
+            "Hour is not complete." if bucket["is_current"] or bucket["is_future"] else None
+        )
+
+    for station in stations:
+        raw_ideal = station.effective_ideal_cycle_time_seconds
+        ideal = float(raw_ideal) if raw_ideal is not None else None
+        config = resolve_config(station)
+        maintenance = maintenance_windows(station, open_end=now)
+        for hour_start, bucket in by_start.items():
+            hour_end = hour_start + timedelta(hours=1)
+            complete = hour_end <= now
+            measured_end = min(hour_end, now)
+            row = production.get((station.pk, hour_start), {})
+            total = int(row.get("total") or 0)
+            passed = int(row.get("passed") or 0)
+            scheduled = active_seconds(config.shifts, config.timezone, hour_start, hour_end)
+            net_scheduled = active_seconds(
+                config.shifts, config.timezone, hour_start, measured_end, exclusions=maintenance,
+            )
+            maintenance_excluded = max(0.0, scheduled - net_scheduled)
+            idle_seconds = min(net_scheduled, idle.get((station.pk, hour_start), 0.0))
+            operating = max(0.0, net_scheduled - idle_seconds)
+            availability = operating / net_scheduled * 100 if net_scheduled > 0 else None
+            performance = ideal * total / operating * 100 if ideal is not None and operating > 0 else None
+            quality = passed / total * 100 if total > 0 else None
+            oee = availability * performance * quality / 10000 if all(
+                x is not None for x in (availability, performance, quality)
+            ) else None
+            part = bucket["oee"]
+            part["_scheduled"] += max(0.0, net_scheduled)
+            part["_operating"] += operating
+            part["_ideal_output"] += (ideal or 0.0) * total
+            part["_pass"] += passed
+            part["_total"] += total
+            part["_invalid"] = part["_invalid"] or (
+                complete and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None)
+            )
+            part["_station_count"] += 1
+            part["_scheduled_raw"] += scheduled
+            part["_maintenance"] += maintenance_excluded
+            part["_idle"] += idle_seconds
+
+    for bucket in buckets:
+        part = bucket["oee"]
+        if bucket["is_current"] or bucket["is_future"]:
+            continue
+        scheduled = part["_scheduled"]
+        operating = part["_operating"]
+        total = part["_total"]
+        passed = part["_pass"]
+        ideal_output = part["_ideal_output"]
+        availability = operating / scheduled * 100 if scheduled > 0 else None
+        performance = ideal_output / operating * 100 if operating > 0 else None
+        quality = passed / total * 100 if total > 0 else None
+        value = availability * performance * quality / 10000 if all(
+            x is not None for x in (availability, performance, quality)
+        ) else None
+        if part["_invalid"]:
+            availability = performance = quality = value = None
+        reason = (
+            "Required OEE inputs are incomplete for one or more stations." if part["_invalid"]
+            else "No scheduled operating time in this hour." if scheduled <= 0
+            else "No completed production events in this hour." if total <= 0
+            else "No operating time remains after scheduled idle deduction." if operating <= 0
+            else None
+        )
+        bucket["oee"] = {
+            "availability_percent": round(availability, 3) if availability is not None else None,
+            "performance_percent": round(performance, 3) if performance is not None else None,
+            "quality_percent": round(quality, 3) if quality is not None else None,
+            "oee_percent": round(value, 3) if value is not None else None,
+            "scheduled_seconds": round(part["_scheduled_raw"], 3),
+            "maintenance_excluded_seconds": round(part["_maintenance"], 3),
+            "idle_seconds": round(part["_idle"], 3),
+            "operating_seconds": round(operating, 3) if not part["_invalid"] else None,
+            "ideal_output_seconds": round(ideal_output, 3),
+            "total": total,
+            "pass": passed,
+            "station_count": part["_station_count"],
+            "reason": reason,
+        }
 
 
 def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
@@ -753,6 +921,7 @@ def hourly(scope: Scope, period: Period) -> dict:
             "max_idle_time_seconds": cycle_metrics.get(start, {}).get("max_idle_time_seconds", 0.0),
             **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
+    _hourly_station_oee(scope, period, buckets, now)
     ideal = scope.station.effective_ideal_cycle_time_seconds if scope.station else None
     target_stations = Station.objects.filter(
         scope.station_filter(), is_active=True,
