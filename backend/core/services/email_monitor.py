@@ -589,7 +589,7 @@ def dispatch_all_email_notifications(now=None):
     for name, function in (
         ("station_idle", dispatch_station_idle_emails),
         ("plc_connection", dispatch_plc_connection_emails),
-        ("calibration_per_piece", dispatch_calibration_per_piece_emails),\n        ("calibration_per_piece", dispatch_calibration_per_piece_emails),
+        ("calibration_per_piece", dispatch_calibration_per_piece_emails),
     ):
         try:
             result[name] = function(now=now)
