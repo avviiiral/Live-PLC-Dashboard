@@ -243,6 +243,49 @@ class DashboardAPITests(APITestCase):
         self.assertEqual(data["target_units_per_hour"], 300.0)
         self.assertFalse(data["mixed_stations"])
 
+    def test_hourly_oee_uses_station_schedule_breaks_and_ideal_cycle_time(self):
+        from datetime import time
+        from core.models import ProductionShift, ShiftBreak
+
+        shift = ProductionShift.objects.create(
+            production_line=self.line,
+            name="Day",
+            start_time=time(8, 0),
+            end_time=time(12, 0),
+            working_days=127,
+            is_enabled=True,
+        )
+        ShiftBreak.objects.create(
+            shift=shift,
+            name="Tea",
+            start_time=time(10, 0),
+            end_time=time(10, 15),
+            is_enabled=True,
+        )
+        data = self.get("hourly", station_id=self.middle.pk)
+        by_hour = {row["label"][:5]: row for row in data["buckets"]}
+
+        nine = by_hour["09:00"]["oee"]
+        self.assertEqual(nine["scheduled_seconds"], 3600.0)
+        self.assertEqual(nine["total"], 2)
+        self.assertEqual(nine["pass"], 2)
+        self.assertEqual(nine["quality_percent"], 100.0)
+        self.assertIsNotNone(nine["oee_percent"])
+
+        ten = by_hour["10:00"]["oee"]
+        self.assertEqual(ten["scheduled_seconds"], 3600.0)
+        self.assertEqual(ten["total"], 1)
+
+        self.assertIsNone(by_hour["12:00"]["oee"]["oee_percent"])
+        self.assertEqual(by_hour["12:00"]["oee"]["reason"], "Hour is not complete.")
+        self.assertIsNone(by_hour["13:00"]["oee"]["oee_percent"])
+
+    def test_hourly_oee_is_unavailable_without_cycle_time_or_shift(self):
+        data = self.get("hourly", station_id=self.winding.pk)
+        nine = next(row for row in data["buckets"] if row["label"].startswith("09:"))
+        self.assertIsNone(nine["oee"]["oee_percent"])
+        self.assertIsNotNone(nine["oee"]["reason"])
+
     def test_hourly_cycle_time_falls_back_to_same_plc_production_interval(self):
         plc = self.middle.plcs.get(plc_id="PLC_01")
         make_event(self.middle, ist(2026, 12, 2, 8, 10), result="PASS", plc_code=plc.plc_id, cycle_time=None)
