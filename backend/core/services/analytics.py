@@ -386,6 +386,79 @@ def _failure_metadata(events):
 
 
 
+
+def failure_analysis(events) -> dict:
+    """Aggregate measurement failures gated by their event's master result tag."""
+    counts = _failure_metadata(events)
+    failed_events = classified_events = multiple_reason_events = 0
+    failed_test_occurrences = 0
+    rows = events.filter(result=FAIL).values_list(
+        "tag_values", "failure_tag_config_snapshot"
+    ).iterator(chunk_size=500)
+    for tag_values, snapshot in rows:
+        failed_events += 1
+        reasons = _failure_reasons(tag_values, snapshot)
+        if reasons:
+            classified_events += 1
+        if len(reasons) > 1:
+            multiple_reason_events += 1
+        failed_test_occurrences += len(reasons)
+        for reason in reasons:
+            code = reason["code"]
+            counts[code] = counts.get(code, 0) + 1
+    return {
+        "failed_events": failed_events,
+        "failed_test_occurrences": failed_test_occurrences,
+        "classified_failed_events": classified_events,
+        "unclassified_failed_events": failed_events - classified_events,
+        "multiple_reason_events": multiple_reason_events,
+        "percentage_basis": "failed_test_occurrences",
+        "reasons": [
+            {
+                "code": name,
+                "name": name,
+                "count": count,
+                "percentage": round(count * 100 / failed_test_occurrences, 2)
+                if failed_test_occurrences else 0.0,
+            }
+            for name, count in sorted(counts.items())
+        ],
+    }
+
+
+def hourly_failure_reasons(events) -> dict:
+    """Count configured measurement failures by reporting-hour bucket."""
+    counts_by_hour = {}
+    unclassified_by_hour = {}
+    rows = events.filter(
+        result=FAIL, hour_bucket_start__isnull=False
+    ).values_list(
+        "hour_bucket_start", "tag_values", "failure_tag_config_snapshot"
+    ).iterator(chunk_size=500)
+    for hour_start, tag_values, snapshot in rows:
+        reasons = _failure_reasons(tag_values, snapshot)
+        counts = counts_by_hour.setdefault(hour_start, {})
+        for reason in reasons:
+            name = reason["code"]
+            counts[name] = counts.get(name, 0) + 1
+        if not reasons:
+            unclassified_by_hour[hour_start] = (
+                unclassified_by_hour.get(hour_start, 0) + 1
+            )
+
+    hours = set(counts_by_hour) | set(unclassified_by_hour)
+    return {
+        hour: {
+            "failure_reasons": [
+                {"code": name, "name": name, "count": count}
+                for name, count in sorted(counts_by_hour.get(hour, {}).items())
+            ],
+            "unclassified_failures": unclassified_by_hour.get(hour, 0),
+        }
+        for hour in hours
+    }
+
+
 def _ideal(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
