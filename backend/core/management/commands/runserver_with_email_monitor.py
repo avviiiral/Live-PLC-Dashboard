@@ -57,6 +57,7 @@ class Command(BaseCommand):
             and (
                 getattr(settings, "STATION_IDLE_EMAIL_ENABLED", False)
                 or getattr(settings, "PLC_DISCONNECTION_EMAIL_ENABLED", False)
+                or getattr(settings, "CALIBRATION_PER_PIECE_EMAIL_ENABLED", False)
             )
         )
 
