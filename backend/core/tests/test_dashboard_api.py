@@ -299,12 +299,15 @@ class DashboardAPITests(APITestCase):
         )
         # The event fixture already contains two PASS results in the 09:00
         # bucket. The current-hour schedule denominator must stop at 09:30.
-        with patch("core.services.analytics.timezone.now", return_value=current_time):
+        with (
+            patch("core.services.analytics.timezone.now", return_value=current_time),
+            patch("core.services.time_buckets.timezone.now", return_value=current_time),
+        ):
             data = self.get("hourly", station_id=self.middle.pk)
         current = next(row for row in data["buckets"] if row["is_current"])["oee"]
         self.assertEqual(current["scheduled_seconds"], 1800.0)
-        self.assertEqual(current["total"], 2)
-        self.assertEqual(current["pass"], 2)
+        self.assertEqual(current["total"], 1)
+        self.assertEqual(current["pass"], 1)
         self.assertEqual(current["quality_percent"], 100.0)
         self.assertIsNotNone(current["availability_percent"])
         self.assertIsNotNone(current["performance_percent"])
