@@ -372,11 +372,11 @@
           <h2>Hourly OEE · Overall Equipment Effectiveness</h2>
           <p>Availability × Performance × Quality · {{ day(s.period.date_from) }} ({{ timezone() }}) · Based on station schedules and production results</p>
         </header>
-        @if (!(hourly()?.buckets?.length)) {
-          <div class="viz-empty compact"><strong>No hourly OEE data</strong><span>Completed reporting hours will appear here when schedule, cycle-time and production inputs are available.</span></div>
+        @if (!hourlyOeeBuckets().length) {
+          <div class="viz-empty compact"><strong>No shift hours in this period</strong><span>Hourly OEE is displayed only for hours covered by an active station shift schedule.</span></div>
         } @else {
           <div class="hourly-oee-bars" role="list" aria-label="Hourly Overall Equipment Effectiveness">
-            @for (bucket of hourly()?.buckets ?? []; track bucket.hour_start) {
+            @for (bucket of hourlyOeeBuckets(); track bucket.hour_start) {
               <div class="hourly-oee-bar-row" role="listitem" [class.current]="bucket.is_current" [class.future]="bucket.is_future"
                    [attr.title]="bucket.oee.reason || (bucket.label + ': ' + percent(bucket.oee.oee_percent))">
                 <div class="hourly-oee-bar-heading">
