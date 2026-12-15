@@ -93,3 +93,41 @@ class PLCConnectionEmailLog(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=["connection_episode", "recipient"], name="unique_plc_email_recipient")]
         indexes = [models.Index(fields=["delivery_status", "next_retry_at"], name="plc_email_retry_idx")]
+
+
+class LineCalibrationEmailLog(models.Model):
+    """One threshold alert per line, production date and assigned line-head recipient."""
+
+    class Delivery(models.TextChoices):
+        PENDING = "PENDING", "Pending"
+        SENT = "SENT", "Sent"
+        FAILED = "FAILED", "Failed"
+
+    production_line = models.ForeignKey(
+        "core.ProductionLine", on_delete=models.CASCADE, related_name="calibration_email_logs",
+    )
+    production_date = models.DateField()
+    recipient = models.EmailField()
+    calibration_per_piece = models.FloatField()
+    total_cycles = models.PositiveIntegerField()
+    passed_cycles = models.PositiveIntegerField()
+    threshold = models.FloatField(default=1.5)
+    delivery_status = models.CharField(
+        max_length=12, choices=Delivery.choices, default=Delivery.PENDING,
+    )
+    sent_at = models.DateTimeField(null=True, blank=True)
+    error_message = models.TextField(blank=True)
+    attempt_count = models.PositiveSmallIntegerField(default=0)
+    next_retry_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["production_line", "production_date", "recipient"],
+                name="unique_line_calibration_email_day",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["delivery_status", "next_retry_at"], name="calib_email_retry_idx"),
+        ]
