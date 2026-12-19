@@ -88,6 +88,7 @@ export class Overview {
   readonly authRequired = signal(false);
   readonly now = signal(Date.now());
   readonly expandedEvent = signal<string | null>(null);
+  readonly selectedChart = signal<string | null>(null);
   readonly monthlyData = signal<MonthlyProduction | null>(null);
   readonly stationStatus = signal<StationStatusResponse | null>(null);
 
@@ -538,6 +539,10 @@ export class Overview {
     if (!plantId || !line) return;
     this.applyFilters({ plantId, lineId: line.id, stationId: null, date: this.filters().date });
   }
+
+  openChart(chart: string): void { this.selectedChart.set(chart); }
+
+  closeChart(): void { this.selectedChart.set(null); }
 
   toggleEvent(uuid: string): void {
     this.expandedEvent.set(this.expandedEvent() === uuid ? null : uuid);
