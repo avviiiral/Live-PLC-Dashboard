@@ -34,7 +34,7 @@ describe('HourlyChart', () => {
 
   it('shows the hour readout on hover and has a table view', () => {
     const fixture = render(HourlyChart, { buckets });
-    all(fixture, 'rect.viz-hit')[1].dispatchEvent(new Event('pointerenter'));
+    all(fixture, 'rect.viz-hit')[0].dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
     expect(text(fixture)).toContain('09:00–10:00');
     expect(text(fixture)).toContain('42');
@@ -129,6 +129,8 @@ describe('HourlyFailureChart', () => {
     expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['1', '1', '1', '1']);
 
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    legends[1].click();
     fixture.detectChanges();
     const activeLegend = all(fixture, '.reason-legend').find((button) =>
       button.getAttribute('aria-pressed') === 'true',
