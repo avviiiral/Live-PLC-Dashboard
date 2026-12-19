@@ -30,7 +30,7 @@ interface HourBar {
       <div class="viz-legend" aria-label="Legend">
         <span><i class="viz-swatch pass"></i>PASS</span>
         <span><i class="viz-swatch fail"></i>FAIL</span>
-        @if (target() !== null && target()! > 0) { <span><i class="viz-swatch target"></i>Target / hour</span> }
+        @if (hasProduction() && target() !== null && target()! > 0) { <span><i class="viz-swatch target"></i>Target / hour</span> }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
         {{ showTable() ? 'Chart view' : 'Table view' }}
