@@ -219,6 +219,46 @@
       </section>
     }
 
+    @if (s.scope.level === 'station') {
+      <section class="chart-launcher" aria-label="Station charts">
+        <strong>View station charts</strong>
+        <div class="chart-launcher-buttons">
+          <button type="button" (click)="openChart('hourly')">Hourly production</button>
+          <button type="button" (click)="openChart('split')">PASS / FAIL split</button>
+          <button type="button" (click)="openChart('failures')">Hourly failures by reason</button>
+          <button type="button" (click)="openChart('cycle')">Cycle time</button>
+          <button type="button" (click)="openChart('oee')">Hourly OEE</button>
+        </div>
+      </section>
+      @if (selectedChart(); as chart) {
+        <div class="chart-modal-backdrop" role="presentation" (click)="closeChart()">
+          <section class="chart-modal" role="dialog" aria-modal="true"
+            [attr.aria-label]="chart === 'hourly' ? 'Hourly production chart' : chart === 'split' ? 'PASS and FAIL split chart' : chart === 'failures' ? 'Hourly failures by reason chart' : chart === 'cycle' ? 'Cycle time chart' : 'Hourly OEE chart'"
+            (click)="$event.stopPropagation()">
+            <header class="chart-modal-header">
+              <div>
+                <span class="eyebrow">STATION ANALYTICS</span>
+                <h2>{{ chart === 'hourly' ? 'Hourly production' : chart === 'split' ? 'PASS / FAIL split' : chart === 'failures' ? 'Hourly failures by reason' : chart === 'cycle' ? 'Cycle time' : 'Hourly OEE' }}</h2>
+              </div>
+              <button type="button" class="chart-modal-close" aria-label="Close chart" (click)="closeChart()">×</button>
+            </header>
+            @if (chart === 'hourly') {
+              <app-hourly-chart [buckets]="hourly()?.buckets ?? []" [target]="hourly()?.target_units_per_hour ?? null"
+                [emptyMessage]="isHistorical() ? 'No completed cycles were recorded on this date.' : 'PASS and FAIL results appear here as the collector records completed cycles today.'" />
+            } @else if (chart === 'split') {
+              <app-distribution-chart [production]="displayedProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
+            } @else if (chart === 'failures') {
+              <app-hourly-failure-chart [buckets]="hourly()?.buckets ?? []" />
+            } @else if (chart === 'cycle') {
+              <app-cycle-time-chart [buckets]="hourly()?.buckets ?? []" [ideal]="s.ideal.ideal_cycle_time_seconds" />
+            } @else if (chart === 'oee') {
+              <app-hourly-oee-chart [buckets]="hourlyOeeBuckets()" />
+            }
+          </section>
+        </div>
+      }
+    }
+
     <div class="grid">
       <section class="panel span-8">
         <header><h2>Hourly production</h2><p>PASS and FAIL units for hours with recorded results, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
