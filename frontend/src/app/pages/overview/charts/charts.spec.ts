@@ -175,11 +175,11 @@ describe('CycleTimeChart', () => {
   });
 
   it('shows only hours with measured cycle-time or idle-gap data in the chart and table', () => {
-    const idleOnly = bucket(9);
+    const idleOnly = bucket(10);
     idleOnly.idle_gap_count = 1;
     idleOnly.idle_time_seconds = 75;
     const fixture = render(CycleTimeChart, {
-      buckets: [bucket(8), bucket(9, 5, 0, 12), bucket(10), idleOnly, bucket(11, 4, 0, 14)], ideal: 12,
+      buckets: [bucket(8), bucket(9, 5, 0, 12), idleOnly, bucket(11, 4, 0, 14)], ideal: 12,
     });
 
     expect(all(fixture, 'circle.viz-marker').length).toBe(2);
