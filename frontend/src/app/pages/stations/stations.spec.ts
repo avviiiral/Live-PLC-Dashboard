@@ -34,10 +34,6 @@ describe('StationsPage station-level production configuration', () => {
   let fixture: ComponentFixture<StationsPage>;
   let page: StationsPage;
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
-  const buttons = (label: string) =>
-    Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
-      .filter((button) => button.textContent?.trim() === label);
-
   async function render() {
     fixture.detectChanges();
     await fixture.whenStable();
