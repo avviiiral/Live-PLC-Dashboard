@@ -198,11 +198,26 @@ export class Overview {
   readonly currentHourProduction = computed<ProductionFigures>(() => this.currentHourBucket() ?? ({
     total: 0, pass: 0, fail: 0, pass_rate: null, avg_cycle_time_seconds: null, cycle_time_samples: 0,
   }));
+  /** Historical date selections show whole-day totals; today's live view stays on the current hour. */
+  readonly displayedProduction = computed<ProductionFigures>(() =>
+    this.isHistorical() ? (this.summary()?.production ?? this.currentHourProduction()) : this.currentHourProduction()
+  );
   readonly failureReasons = computed<FailureReason[]>(() => {
-    const bucket = this.currentHourBucket();
-    const reasons = [...(bucket?.failure_reasons ?? [])].filter((reason) => reason.code !== '__unclassified__' && reason.name.toLowerCase() !== 'unclassified');
+    const buckets = this.isHistorical()
+      ? (this.hourly()?.buckets ?? [])
+      : [this.currentHourBucket()].filter((bucket): bucket is HourlyBucket => bucket !== null);
+    const totals = new Map<string, { code: string; name: string; count: number }>();
+    for (const bucket of buckets) {
+      for (const reason of bucket.failure_reasons ?? []) {
+        if (reason.code === '__unclassified__' || reason.name.toLowerCase() === 'unclassified' || reason.count <= 0) continue;
+        const existing = totals.get(reason.code);
+        if (existing) existing.count += reason.count;
+        else totals.set(reason.code, { code: reason.code, name: reason.name, count: reason.count });
+      }
+    }
+    const reasons = [...totals.values()];
     const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
-    return reasons.filter((reason) => reason.count > 0).map((reason) => ({
+    return reasons.map((reason) => ({
       ...reason, percentage: total ? (reason.count * 100) / total : 0,
     }));
   });
