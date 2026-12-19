@@ -101,6 +101,44 @@ describe('HourlyFailureChart', () => {
     expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['3', '2']);
   });
 
+  it('filters chart and table to the clicked failure-reason legend', () => {
+    const first = bucket(9, 0, 3);
+    first.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 2 },
+      { code: 'continuity_on', name: 'Continuity ON', count: 1 },
+    ];
+    const second = bucket(10, 0, 2);
+    second.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 1 },
+      { code: 'continuity_on', name: 'Continuity ON', count: 1 },
+    ];
+    const fixture = render(HourlyFailureChart, { buckets: [first, second] });
+    const legends = all(fixture, '.reason-legend') as HTMLButtonElement[];
+    expect(legends.length).toBe(2);
+
+    legends[1].click();
+    fixture.detectChanges();
+    expect(legends[1].getAttribute('aria-pressed')).toBe('true');
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(2);
+    expect(text(fixture)).toContain('Showing only Continuity ON failures');
+    expect(text(fixture)).not.toContain('Coil Short');
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(all(fixture, 'thead th').map((cell) => cell.textContent?.trim())).toEqual([
+      'Hour', 'Failed products', 'Continuity ON',
+    ]);
+    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['3', '1', '2', '1']);
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const activeLegend = all(fixture, '.reason-legend').find((button) =>
+      button.getAttribute('aria-pressed') === 'true',
+    );
+    expect(activeLegend).toBeUndefined();
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(4);
+  });
+
   it('explains when failures exist but no classified reason data is available', () => {
     const data = bucket(9, 0, 1);
     data.failure_reasons = [];
