@@ -124,9 +124,9 @@ describe('HourlyFailureChart', () => {
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(all(fixture, 'thead th').map((cell) => cell.textContent?.trim())).toEqual([
-      'Hour', 'Failed products', 'Continuity ON',
+      'Hour', 'Reason occurrences', 'Continuity ON',
     ]);
-    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['3', '1', '2', '1']);
+    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['1', '1', '1', '1']);
 
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
