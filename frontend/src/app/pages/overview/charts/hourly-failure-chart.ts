@@ -53,13 +53,13 @@ interface FailureBar {
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Failed products</th>
+          <thead><tr><th scope="col">Hour</th><th scope="col">{{ selectedReason() ? 'Reason occurrences' : 'Failed products' }}</th>
             @for (reason of visibleReasons(); track reason.code) { <th scope="col">{{ reason.name }}</th> }
           </tr></thead>
           <tbody>
             @for (bar of bars(); track bar.bucket.hour_start) {
               <tr [class.muted]="!bar.bucket.fail">
-                <th scope="row">{{ bar.bucket.label }}</th><td>{{ count(bar.bucket.fail) }}</td>
+                <th scope="row">{{ bar.bucket.label }}</th><td>{{ count(displayedTotal(bar.bucket)) }}</td>
                 @for (reason of visibleReasons(); track reason.code) {
                   <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code)) }}</td>
                 }
@@ -97,7 +97,7 @@ interface FailureBar {
           <div class="viz-tooltip" [style.left.px]="activeBar()?.center ?? 0" [class.flip]="(activeBar()?.center ?? 0) > width() - 190">
             <div class="viz-tooltip-title">{{ activeBar()?.bucket?.label }}</div>
             <div class="viz-tooltip-row"><strong>{{ count(segment.count) }}</strong><span>{{ segment.name }}</span></div>
-            <div class="viz-tooltip-row"><strong>{{ count(activeBar()?.bucket?.fail ?? 0) }}</strong><span>Failed products this hour</span></div>
+            <div class="viz-tooltip-row"><strong>{{ count(displayedTotal(activeBar()?.bucket)) }}</strong><span>{{ selectedReason() ? 'Occurrences for selected reason' : 'Failed products this hour' }}</span></div>
             <p class="tooltip-note">A product with multiple NG tests is counted under each applicable reason.</p>
           </div>
         }
@@ -213,6 +213,11 @@ export class HourlyFailureChart {
   }
   protected reasonName(code: string): string {
     return this.reasons().find((reason) => reason.code === code)?.name ?? code;
+  }
+  protected displayedTotal(bucket?: HourlyBucket): number {
+    if (!bucket) return 0;
+    const selected = this.selectedReason();
+    return selected ? this.reasonCount(bucket.failure_reasons, selected) : bucket.fail;
   }
   protected reasonCount(reasons: HourlyFailureReason[] | undefined, code: string): number {
     if (code === '__unclassified__') return 0;
