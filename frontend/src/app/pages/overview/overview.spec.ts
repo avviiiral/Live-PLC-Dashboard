@@ -180,7 +180,7 @@ describe('Overview dashboard', () => {
   it('renders charts from the API response', () => {
     start();
     respond('all');
-    expect(element().querySelectorAll('app-hourly-chart rect.viz-hit').length).toBe(24);
+    expect(element().querySelectorAll('app-hourly-chart rect.viz-hit').length).toBe(3);
     expect(element().querySelectorAll('app-hourly-chart path.viz-fail[d^="M"]').length).toBe(1);
     expect(
       element().querySelector('app-cycle-time-chart path.viz-line')?.getAttribute('d'),
@@ -358,7 +358,7 @@ describe('Overview dashboard', () => {
     start();
     respond('all', false);
     expect(text()).toContain('No production in this period');
-    expect(text()).toContain('No actual cycle-time samples in this period');
+    expect(text()).toContain('No cycle-time or idle-gap measurements in this period');
     expect(text()).toContain('No cycles recorded yet');
     expect(element().querySelector('app-hourly-chart svg')).toBeNull();
   });

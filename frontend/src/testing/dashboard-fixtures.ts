@@ -56,6 +56,11 @@ export function bucket(hour: number, pass = 0, fail = 0, avg: number | null = nu
     avg_cycle_time_seconds: avg, cycle_time_samples: avg === null ? 0 : total,
     failure_reasons: fail ? [{ code: 'coil_short', name: 'Coil Short', count: fail }] : [],
     unclassified_failures: 0,
+    oee: {
+      availability_percent: null, performance_percent: null, quality_percent: null, oee_percent: null,
+      scheduled_seconds: null, maintenance_excluded_seconds: null, idle_seconds: null, operating_seconds: null,
+      ideal_output_seconds: null, total: 0, pass: 0, station_count: 0, reason: null,
+    },
   };
 }
 

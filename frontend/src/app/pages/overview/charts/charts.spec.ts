@@ -34,7 +34,7 @@ describe('HourlyChart', () => {
 
   it('shows the hour readout on hover and has a table view', () => {
     const fixture = render(HourlyChart, { buckets });
-    all(fixture, 'rect.viz-hit')[1].dispatchEvent(new Event('pointerenter'));
+    all(fixture, 'rect.viz-hit')[0].dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
     expect(text(fixture)).toContain('09:00–10:00');
     expect(text(fixture)).toContain('42');
@@ -130,6 +130,8 @@ describe('HourlyFailureChart', () => {
 
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
+    legends[1].click();
+    fixture.detectChanges();
     const activeLegend = all(fixture, '.reason-legend').find((button) =>
       button.getAttribute('aria-pressed') === 'true',
     );
@@ -173,11 +175,11 @@ describe('CycleTimeChart', () => {
   });
 
   it('shows only hours with measured cycle-time or idle-gap data in the chart and table', () => {
-    const idleOnly = bucket(9);
+    const idleOnly = bucket(10);
     idleOnly.idle_gap_count = 1;
     idleOnly.idle_time_seconds = 75;
     const fixture = render(CycleTimeChart, {
-      buckets: [bucket(8), bucket(9, 5, 0, 12), bucket(10), idleOnly, bucket(11, 4, 0, 14)], ideal: 12,
+      buckets: [bucket(8), bucket(9, 5, 0, 12), idleOnly, bucket(11, 4, 0, 14)], ideal: 12,
     });
 
     expect(all(fixture, 'circle.viz-marker').length).toBe(2);
