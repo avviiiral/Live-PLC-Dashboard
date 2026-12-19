@@ -94,10 +94,6 @@
             <button class="primary" type="button" (click)="saveStation()" [disabled]="stationState.saving() || !stationState.dirty()">
               {{ stationState.saving() ? 'Saving…' : 'Save station configuration' }}
             </button>
-            <button class="secondary" type="button" (click)="restoreLineDefaults()"
-              [disabled]="stationState.saving()">
-              Clear station settings
-            </button>
           </div>
         } @else {
           <p class="muted">Read-only access: your role cannot change this station’s production settings.</p>
@@ -131,7 +127,7 @@
   @if (selectedStation()) {
     <section class="panel" aria-labelledby="maintenance-title">
       <div class="panel-title">
-        <div><span class="step">04</span><strong id="maintenance-title">Station maintenance</strong></div>
+        <div><span class="step">03</span><strong id="maintenance-title">Station maintenance</strong></div>
         @if (maintenance(); as item) {
           <span class="source" [class.custom]="item.maintenance_active">
             {{ item.maintenance_active ? 'UNDER MAINTENANCE' : 'AVAILABLE' }}
