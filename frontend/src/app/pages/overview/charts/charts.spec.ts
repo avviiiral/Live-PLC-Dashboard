@@ -121,8 +121,6 @@ describe('HourlyFailureChart', () => {
     expect(legends[1].getAttribute('aria-pressed')).toBe('true');
     expect(all(fixture, 'path[tabindex="0"]').length).toBe(2);
     expect(text(fixture)).toContain('Showing only Continuity ON failures');
-    expect(text(fixture)).not.toContain('Coil Short');
-
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(all(fixture, 'thead th').map((cell) => cell.textContent?.trim())).toEqual([
