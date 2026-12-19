@@ -26,7 +26,7 @@ describe('HourlyChart', () => {
     const fixture = render(HourlyChart, { buckets });
     const pass = all(fixture, 'path.viz-pass').filter((path) => path.getAttribute('d'));
     const fail = all(fixture, 'path.viz-fail').filter((path) => path.getAttribute('d'));
-    expect(all(fixture, 'rect.viz-hit').length).toBe(4);
+    expect(all(fixture, 'rect.viz-hit').length).toBe(2);
     expect(pass.length).toBe(1);
     expect(fail.length).toBe(2);
     expect(text(fixture)).toContain('PASS');
@@ -34,13 +34,13 @@ describe('HourlyChart', () => {
 
   it('shows the hour readout on hover and has a table view', () => {
     const fixture = render(HourlyChart, { buckets });
-    all(fixture, 'rect.viz-hit')[1].dispatchEvent(new Event('pointerenter'));
+    all(fixture, 'rect.viz-hit')[0].dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
     expect(text(fixture)).toContain('09:00–10:00');
     expect(text(fixture)).toContain('42');
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(all(fixture, 'tbody tr').length).toBe(4);
+    expect(all(fixture, 'tbody tr').length).toBe(2);
   });
 
   it('supports keyboard reading', () => {
@@ -49,11 +49,11 @@ describe('HourlyChart', () => {
     plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.viz-tooltip-title').textContent).toContain('09:00');
+    expect(fixture.nativeElement.querySelector('.viz-tooltip-title').textContent).toContain('10:00');
   });
 
   it('shows an empty state instead of an empty chart', () => {
-    const fixture = render(HourlyChart, { buckets: [bucket(8), bucket(9)], emptyMessage: 'Nothing today.' });
+    const fixture = render(HourlyChart, { buckets: [bucket(8), bucket(9)], target: 120, emptyMessage: 'Nothing today.' });
     expect(fixture.nativeElement.querySelector('svg')).toBeNull();
     expect(text(fixture)).toContain('No production in this period');
     expect(text(fixture)).toContain('Nothing today.');
@@ -80,24 +80,74 @@ describe('HourlyFailureChart', () => {
     expect(all(fixture, 'tbody tr').length).toBe(1);
   });
 
-  it('includes Unclassified failures in the chart, legend, tooltip and table', () => {
+  it('plots only classified failure reasons and excludes Unclassified from the chart and table', () => {
     const data = bucket(9, 0, 3);
     data.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
     data.unclassified_failures = 1;
-    const fixture = render(HourlyFailureChart, { buckets: [data] });
+    const fixture = render(HourlyFailureChart, { buckets: [bucket(8), data, bucket(10)] });
 
-    expect(text(fixture)).toContain('Unclassified');
-    expect(all(fixture, 'path[tabindex="0"]').length).toBe(2);
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(1);
     all(fixture, 'path[tabindex="0"]')[0].dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
     expect(text(fixture)).toContain('Coil Short');
-    expect(text(fixture)).toContain('Unclassified');
+    expect(text(fixture)).toContain('09:00–10:00');
 
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(text(fixture)).toContain('Unclassified');
-    expect(all(fixture, 'thead th').length).toBe(4);
-    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['3', '2', '1']);
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'thead th').length).toBe(3);
+    expect(all(fixture, 'tbody tr').length).toBe(1);
+    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['3', '2']);
+  });
+
+  it('filters chart and table to the clicked failure-reason legend', () => {
+    const first = bucket(9, 0, 3);
+    first.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 2 },
+      { code: 'continuity_on', name: 'Continuity ON', count: 1 },
+    ];
+    const second = bucket(10, 0, 2);
+    second.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 1 },
+      { code: 'continuity_on', name: 'Continuity ON', count: 1 },
+    ];
+    const fixture = render(HourlyFailureChart, { buckets: [first, second] });
+    const legends = all(fixture, '.reason-legend') as HTMLButtonElement[];
+    expect(legends.length).toBe(2);
+
+    legends[1].click();
+    fixture.detectChanges();
+    expect(legends[1].getAttribute('aria-pressed')).toBe('true');
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(2);
+    expect(text(fixture)).toContain('Showing only Continuity ON failures');
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(all(fixture, 'thead th').map((cell) => cell.textContent?.trim())).toEqual([
+      'Hour', 'Reason occurrences', 'Continuity ON',
+    ]);
+    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['1', '1', '1', '1']);
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    legends[1].click();
+    fixture.detectChanges();
+    const activeLegend = all(fixture, '.reason-legend').find((button) =>
+      button.getAttribute('aria-pressed') === 'true',
+    );
+    expect(activeLegend).toBeUndefined();
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(4);
+  });
+
+  it('explains when failures exist but no classified reason data is available', () => {
+    const data = bucket(9, 0, 1);
+    data.failure_reasons = [];
+    data.unclassified_failures = 1;
+    const fixture = render(HourlyFailureChart, { buckets: [bucket(8), data, bucket(10)] });
+
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(fixture)).toContain('No classified failure reasons in this period');
+    expect(text(fixture)).toContain('no configured failure reason is available');
   });
 
   it('shows an empty state when there are no failures', () => {
@@ -124,13 +174,35 @@ describe('CycleTimeChart', () => {
     expect(text(fixture)).toContain('Samples / total');
   });
 
+  it('shows only hours with measured cycle-time or idle-gap data in the chart and table', () => {
+    const idleOnly = bucket(10);
+    idleOnly.idle_gap_count = 1;
+    idleOnly.idle_time_seconds = 75;
+    const fixture = render(CycleTimeChart, {
+      buckets: [bucket(8), bucket(9, 5, 0, 12), idleOnly, bucket(11, 4, 0, 14)], ideal: 12,
+    });
+
+    expect(all(fixture, 'circle.viz-marker').length).toBe(2);
+    expect(all(fixture, '.viz-tick').map((node) => node.textContent?.trim()).join(' ')).toContain('09:00');
+    expect(all(fixture, '.viz-tick').map((node) => node.textContent?.trim()).join(' ')).not.toContain('08:00');
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(all(fixture, 'tbody tr').length).toBe(3);
+    expect(text(fixture)).toContain('1m 15s');
+  });
+
+  it('shows an empty state when only the ideal cycle time is configured', () => {
+    const fixture = render(CycleTimeChart, { buckets: [bucket(8), bucket(9)], ideal: 12 });
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(fixture)).toContain('No cycle-time or idle-gap measurements in this period');
+  });
+
   it('omits the ideal when none is configured and explains missing measurements', () => {
     const withoutIdeal = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, 12)], ideal: null });
     expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
     const configuredOnly = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
-    expect(configuredOnly.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
-    expect(text(configuredOnly)).toContain('No actual cycle-time samples in this period. Idle gaps, when present, are available in the table view.');
-    expect(configuredOnly.nativeElement.querySelector('path.viz-line').getAttribute('d')).toBe('');
+    expect(configuredOnly.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(configuredOnly)).toContain('No cycle-time or idle-gap measurements in this period');
   });
 });
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal, overload
 
@@ -199,6 +199,216 @@ PRODUCTION_AGGREGATES = {
 }
 
 
+def _empty_hourly_oee(reason: str | None) -> dict:
+    return {
+        "availability_percent": None, "performance_percent": None, "quality_percent": None,
+        "oee_percent": None, "scheduled_seconds": None, "maintenance_excluded_seconds": None,
+        "idle_seconds": None, "operating_seconds": None, "ideal_output_seconds": None,
+        "total": 0, "pass": 0, "station_count": 0, "reason": reason,
+        "_scheduled": 0.0, "_operating": 0.0, "_ideal_output": 0.0,
+        "_pass": 0, "_total": 0, "_invalid": False, "_scheduled_raw": 0.0,
+        "_maintenance": 0.0, "_idle": 0.0, "_station_count": 0,
+    }
+
+
+def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None = None) -> dict:
+    """Infer station idle only between consecutive results across all its PLCs.
+
+    A station is productive when any attached PLC records a result. Summing
+    independent PLC gaps double-counts overlapping time and can exceed the
+    station's scheduled time, so intervals are evaluated at station level.
+    """
+    from core.services.time_buckets import reporting_timezone
+
+    threshold = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
+    tz = reporting_timezone()
+    previous_by_station = {}
+    idle_by_station_hour = {}
+    events = (
+        ProductionEvent.objects.filter(
+            scope.event_filter(),
+            occurred_at__gte=period.start - timedelta(seconds=threshold),
+            occurred_at__lt=min(period.end, now) if now is not None else period.end,
+        )
+        .order_by("station_id", "occurred_at", "id")
+        .values_list("station_id", "occurred_at")
+    )
+    for station_id, occurred_at in events.iterator(chunk_size=1000):
+        previous = previous_by_station.get(station_id)
+        if previous is not None and previous.astimezone(tz).date() != occurred_at.astimezone(tz).date():
+            previous = None
+        if previous is not None:
+            gap = (occurred_at - previous).total_seconds()
+            if gap > threshold:
+                cursor = max(previous + timedelta(seconds=threshold), period.start)
+                stop = min(occurred_at, period.end, now) if now is not None else min(occurred_at, period.end)
+                while cursor < stop:
+                    local = cursor.astimezone(tz)
+                    hour_start = local.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+                    hour_end = min(hour_start + timedelta(hours=1), stop)
+                    seconds = max(0.0, (hour_end - cursor).total_seconds())
+                    if seconds:
+                        key_hour = (station_id, hour_start)
+                        idle_by_station_hour[key_hour] = idle_by_station_hour.get(key_hour, 0.0) + seconds
+                    cursor = hour_end
+        previous_by_station[station_id] = occurred_at
+
+    # The final result has no following event to close its idle interval.
+    # For the live bucket (and elapsed hours after the last result), count
+    # the elapsed tail after the same grace threshold up to now.
+    if now is not None:
+        stop = min(period.end, now)
+        for station_id, previous in previous_by_station.items():
+            cursor = max(previous + timedelta(seconds=threshold), period.start)
+            while cursor < stop:
+                local = cursor.astimezone(tz)
+                hour_start = local.replace(minute=0, second=0, microsecond=0).astimezone(UTC)
+                hour_end = min(hour_start + timedelta(hours=1), stop)
+                seconds = max(0.0, (hour_end - cursor).total_seconds())
+                if seconds:
+                    key_hour = (station_id, hour_start)
+                    idle_by_station_hour[key_hour] = idle_by_station_hour.get(key_hour, 0.0) + seconds
+                cursor = hour_end
+    return idle_by_station_hour
+
+def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: datetime) -> None:
+    """Attach schedule-aware hourly OEE from elapsed scheduled time and production."""
+    from core.services.production_schedule import (
+        active_seconds, maintenance_windows, resolve_config, schedule_prefetch,
+    )
+
+    event_station_ids = _events(scope, period).values("station_id")
+    stations = list(
+        Station.objects.filter(scope.station_filter())
+        .filter(
+            Q(is_active=True, production_line__is_active=True, production_line__plant__is_active=True)
+            | Q(pk__in=event_station_ids)
+        )
+        .select_related("production_line__plant")
+        .prefetch_related(*schedule_prefetch())
+        .order_by("pk")
+    )
+    # OEE for the live bucket must include only results that have actually
+    # arrived by the evaluation instant. Historical buckets remain complete.
+    event_rows = (
+        _events(scope, period).filter(occurred_at__lte=now).exclude(hour_bucket_start__isnull=True)
+        .values("station_id", "hour_bucket_start")
+        .annotate(**PRODUCTION_AGGREGATES)
+    )
+    production = {
+        (row["station_id"], row["hour_bucket_start"]): row
+        for row in event_rows
+    }
+    idle = _hourly_idle_by_station(scope, period, now)
+    by_start = {
+        datetime.fromisoformat(bucket["hour_start"]).astimezone(UTC): bucket
+        for bucket in buckets
+    }
+    for bucket in buckets:
+        bucket["oee"] = _empty_hourly_oee(
+            "Hour is in the future." if bucket["is_future"] else None
+        )
+
+    for station in stations:
+        raw_ideal = station.effective_ideal_cycle_time_seconds
+        ideal = float(raw_ideal) if raw_ideal is not None else None
+        config = resolve_config(station)
+        maintenance = maintenance_windows(station, open_end=now)
+        for hour_start, bucket in by_start.items():
+            hour_end = hour_start + timedelta(hours=1)
+            measured_end = min(hour_end, now)
+            # A future hour has no elapsed time. The current hour is measured
+            # only through now; completed hours retain their full-hour bounds.
+            if hour_start >= now:
+                continue
+            row = production.get((station.pk, hour_start), {})
+            total = int(row.get("total") or 0)
+            passed = int(row.get("passed") or 0)
+            scheduled = active_seconds(config.shifts, config.timezone, hour_start, measured_end)
+            net_scheduled = active_seconds(
+                config.shifts, config.timezone, hour_start, measured_end, exclusions=maintenance,
+            )
+            maintenance_excluded = max(0.0, scheduled - net_scheduled)
+            idle_seconds = min(net_scheduled, idle.get((station.pk, hour_start), 0.0))
+            operating = max(0.0, net_scheduled - idle_seconds)
+            availability = operating / net_scheduled * 100 if net_scheduled > 0 else None
+            performance = ideal * total / operating * 100 if ideal is not None and operating > 0 else None
+            quality = passed / total * 100 if total > 0 else None
+            oee = availability * performance * quality / 10000 if all(
+                x is not None for x in (availability, performance, quality)
+            ) else None
+            part = bucket["oee"]
+            part["_scheduled"] += max(0.0, net_scheduled)
+            part["_operating"] += operating
+            part["_ideal_output"] += (ideal or 0.0) * total
+            part["_pass"] += passed
+            part["_total"] += total
+            # Invalid historical stations invalidate the aggregate. For the
+            # current hour, absent production is normal until the first result.
+            part["_invalid"] = part["_invalid"] or (
+                (not bucket["is_current"] or total > 0)
+                and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None)
+            )
+            part["_station_count"] += 1
+            part["_scheduled_raw"] += scheduled
+            part["_maintenance"] += maintenance_excluded
+            part["_idle"] += idle_seconds
+
+    for bucket in buckets:
+        part = bucket["oee"]
+        if bucket["is_future"]:
+            bucket["oee"] = {
+                "availability_percent": None,
+                "performance_percent": None,
+                "quality_percent": None,
+                "oee_percent": None,
+                "scheduled_seconds": 0.0,
+                "maintenance_excluded_seconds": 0.0,
+                "idle_seconds": 0.0,
+                "operating_seconds": None,
+                "ideal_output_seconds": None,
+                "total": 0,
+                "pass": 0,
+                "station_count": part["_station_count"],
+                "reason": "Hour is in the future.",
+            }
+            continue
+        scheduled = part["_scheduled"]
+        operating = part["_operating"]
+        total = part["_total"]
+        passed = part["_pass"]
+        ideal_output = part["_ideal_output"]
+        availability = operating / scheduled * 100 if scheduled > 0 else None
+        performance = ideal_output / operating * 100 if operating > 0 else None
+        quality = passed / total * 100 if total > 0 else None
+        value = availability * performance * quality / 10000 if all(
+            x is not None for x in (availability, performance, quality)
+        ) else None
+        if part["_invalid"]:
+            availability = performance = quality = value = None
+        reason = (
+            "Required OEE inputs are incomplete for one or more stations." if part["_invalid"]
+            else "No scheduled operating time has elapsed in this hour." if scheduled <= 0
+            else "No completed production events in this hour." if total <= 0
+            else "No operating time remains after scheduled idle deduction." if operating <= 0
+            else None
+        )
+        bucket["oee"] = {
+            "availability_percent": round(availability, 3) if availability is not None else None,
+            "performance_percent": round(performance, 3) if performance is not None else None,
+            "quality_percent": round(quality, 3) if quality is not None else None,
+            "oee_percent": round(value, 3) if value is not None else None,
+            "scheduled_seconds": round(scheduled, 3),
+            "maintenance_excluded_seconds": round(part["_maintenance"], 3),
+            "idle_seconds": round(part["_idle"], 3),
+            "operating_seconds": round(operating, 3) if not part["_invalid"] else None,
+            "ideal_output_seconds": round(ideal_output, 3),
+            "total": total,
+            "pass": passed,
+            "station_count": part["_station_count"],
+            "reason": reason,
+        }
+
 def _cycle_time_metrics(scope: Scope, period: Period) -> dict:
     """Calculate cycle samples and excess idle gaps between completed products.
 
@@ -303,30 +513,68 @@ def _production(row: dict | None) -> dict:
 
 
 def _normalise_tag_config_snapshot(snapshot):
-    """Validate the immutable per-event failure-analysis configuration."""
+    """Validate event-time tag metadata and the station-level measurement map."""
     if not isinstance(snapshot, dict):
-        return {}
+        return {}, None
+    metadata = snapshot.get("_meta")
+    measurement_mapping = (
+        metadata.get("measurement_result_mapping")
+        if isinstance(metadata, dict)
+        else None
+    )
+    if not isinstance(measurement_mapping, dict):
+        measurement_mapping = None
+
     normalised = {}
     for name, config in snapshot.items():
-        if not isinstance(name, str) or not name or not isinstance(config, dict):
+        if name == "_meta" or not isinstance(name, str) or not name:
             continue
-        if config.get("include") is not True:
+        if not isinstance(config, dict):
+            continue
+        role = config.get("role")
+        if role not in {PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT}:
             continue
         mapping = config.get("state_mapping")
-        if isinstance(mapping, dict):
-            normalised[name] = mapping
-    return normalised
+        normalised[name] = {
+            "role": role,
+            "include": config.get("include") is True,
+            "state_mapping": mapping if isinstance(mapping, dict) else {},
+        }
+    return normalised, measurement_mapping
 
 
 def _failure_reasons(tag_values, tag_config_snapshot):
-    """Return included measurement tags whose event-time value maps to FAIL."""
+    """Return included measurement failures when the master result is FAIL."""
     values = tag_values if isinstance(tag_values, dict) else {}
-    configured = _normalise_tag_config_snapshot(tag_config_snapshot)
+    configured, station_measurement_mapping = _normalise_tag_config_snapshot(
+        tag_config_snapshot
+    )
+    result_tags = {
+        name: config for name, config in configured.items()
+        if config["role"] == PLCTag.TagRole.RESULT
+    }
+    if len(result_tags) != 1:
+        return []
+    result_name, result_config = next(iter(result_tags.items()))
+    raw_result = values.get(result_name)
+    if result_name not in values or isinstance(raw_result, bool):
+        return []
+    result_label = result_config["state_mapping"].get(str(raw_result))
+    if not isinstance(result_label, str) or result_label.strip().casefold() != "fail":
+        return []
+
     reasons = []
-    for name, mapping in configured.items():
+    for name, config in configured.items():
+        if config["role"] != PLCTag.TagRole.MEASUREMENT or not config["include"]:
+            continue
         raw_value = values.get(name)
         if name not in values or isinstance(raw_value, bool):
             continue
+        mapping = (
+            station_measurement_mapping
+            if station_measurement_mapping is not None
+            else config["state_mapping"]
+        )
         label = mapping.get(str(raw_value))
         if isinstance(label, str) and label.strip().casefold() == "fail":
             reasons.append({"code": name, "name": name})
@@ -334,17 +582,23 @@ def _failure_reasons(tag_values, tag_config_snapshot):
 
 
 def _failure_metadata(events):
-    """Collect reason names from event snapshots, not mutable live configuration."""
+    """Collect included measurement names from event snapshots."""
     names = set()
     for snapshot in events.filter(result=FAIL).values_list(
         "failure_tag_config_snapshot", flat=True
     ).iterator(chunk_size=500):
-        names.update(_normalise_tag_config_snapshot(snapshot))
+        configured, _ = _normalise_tag_config_snapshot(snapshot)
+        names.update(
+            name for name, config in configured.items()
+            if config["role"] == PLCTag.TagRole.MEASUREMENT and config["include"]
+        )
     return {name: 0 for name in names}
 
 
+
+
 def failure_analysis(events) -> dict:
-    """Aggregate test failure occurrences using each event's captured PLC-tag mapping."""
+    """Aggregate measurement failures gated by their event's master result tag."""
     counts = _failure_metadata(events)
     failed_events = classified_events = multiple_reason_events = 0
     failed_test_occurrences = 0
@@ -370,19 +624,25 @@ def failure_analysis(events) -> dict:
         "multiple_reason_events": multiple_reason_events,
         "percentage_basis": "failed_test_occurrences",
         "reasons": [
-            {"code": name, "name": name, "count": count,
-             "percentage": round(count * 100 / failed_test_occurrences, 2)
-             if failed_test_occurrences else 0.0}
+            {
+                "code": name,
+                "name": name,
+                "count": count,
+                "percentage": round(count * 100 / failed_test_occurrences, 2)
+                if failed_test_occurrences else 0.0,
+            }
             for name, count in sorted(counts.items())
         ],
     }
 
 
 def hourly_failure_reasons(events) -> dict:
-    """Count event-time configured failed tests by reporting-hour bucket."""
+    """Count configured measurement failures by reporting-hour bucket."""
     counts_by_hour = {}
     unclassified_by_hour = {}
-    rows = events.filter(result=FAIL, hour_bucket_start__isnull=False).values_list(
+    rows = events.filter(
+        result=FAIL, hour_bucket_start__isnull=False
+    ).values_list(
         "hour_bucket_start", "tag_values", "failure_tag_config_snapshot"
     ).iterator(chunk_size=500)
     for hour_start, tag_values, snapshot in rows:
@@ -392,20 +652,20 @@ def hourly_failure_reasons(events) -> dict:
             name = reason["code"]
             counts[name] = counts.get(name, 0) + 1
         if not reasons:
-            unclassified_by_hour[hour_start] = unclassified_by_hour.get(hour_start, 0) + 1
-    result = {
-        hour: [{"code": name, "name": name, "count": count}
-               for name, count in sorted(counts.items())]
-        for hour, counts in counts_by_hour.items()
-    }
-    for hour in unclassified_by_hour:
-        result.setdefault(hour, [])
+            unclassified_by_hour[hour_start] = (
+                unclassified_by_hour.get(hour_start, 0) + 1
+            )
+
+    hours = set(counts_by_hour) | set(unclassified_by_hour)
     return {
         hour: {
-            "failure_reasons": result.get(hour, []),
+            "failure_reasons": [
+                {"code": name, "name": name, "count": count}
+                for name, count in sorted(counts_by_hour.get(hour, {}).items())
+            ],
             "unclassified_failures": unclassified_by_hour.get(hour, 0),
         }
-        for hour in set(result) | set(unclassified_by_hour)
+        for hour in hours
     }
 
 
@@ -703,6 +963,7 @@ def hourly(scope: Scope, period: Period) -> dict:
             "max_idle_time_seconds": cycle_metrics.get(start, {}).get("max_idle_time_seconds", 0.0),
             **reason_rows.get(start, {"failure_reasons": [], "unclassified_failures": 0}),
         })
+    _hourly_station_oee(scope, period, buckets, now)
     ideal = scope.station.effective_ideal_cycle_time_seconds if scope.station else None
     target_stations = Station.objects.filter(
         scope.station_filter(), is_active=True,

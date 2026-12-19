@@ -1,207 +1,235 @@
 # Commands Reference
 
-Commands are written for Windows PowerShell. Run each command from the directory shown immediately above it. Replace example IDs and station identifiers with values from your database.
+Windows PowerShell examples are used throughout. Run each command from the directory stated above it. Replace example IDs and station identifiers with values from the database.
 
-## Git and branch
+## Git and branch workflow
 
-Run from the repository directory:
+Run from the repository directory.
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `git clone https://github.com/avviiiral/Live-PLC-Dashboard.git` | Clones the repository. |
-| `git switch main` | Switches to the main integration branch. |
-| `git pull --ff-only origin main` | Fast-forwards the local main branch from origin without creating a merge commit. |
-| `git status --short --branch` | Shows the current branch and working-tree changes. |
-| `git branch --show-current` | Prints the current branch name. |
-| `git fetch origin` | Downloads remote branch and commit information without changing the working tree. |
-| `git log -5 --oneline` | Shows the five latest commits. |
-| `git diff --check` | Checks the current diff for whitespace errors. |
+| `git clone https://github.com/avviiiral/Live-PLC-Dashboard.git` | Clone the repository. |
+| `git fetch origin` | Download remote refs without changing the working tree. |
+| `git switch feature/auto-email-monitor-startup-2026-12-15` | Switch to the branch documented by this reference. |
+| `git pull --ff-only origin feature/auto-email-monitor-startup-2026-12-15` | Fast-forward this branch from its matching remote branch only. |
+| `git switch main` | Switch to the integration branch. |
+| `git pull --ff-only origin main` | Fast-forward local main from origin/main. |
+| `git status --short --branch` | Show current branch and working-tree changes. |
+| `git branch --show-current` | Print the current branch. |
+| `git log -5 --oneline` | Show the five latest commits. |
+| `git diff --check` | Check the current diff for whitespace errors. |
+| `git diff --name-only origin/main...HEAD` | List paths changed relative to main after fetching origin. |
+| `git diff origin/main...HEAD -- '*.md'` | Review only Markdown changes relative to main. |
+| `git diff --stat origin/main...HEAD` | Summarize the branch diff relative to main. |
+
+Do not run `git pull origin main` while on the feature branch as an everyday update operation. Update the feature branch from its own remote ref. Review and merge into `main` only after inspecting and validating the changes.
 
 ## Check installed versions
 
 Run from any PowerShell directory:
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `py -0p` | Lists Python versions registered with the Windows Python launcher and their paths. |
-| `python --version` | Shows the Python version selected by `python` on PATH. |
-| `py --version` | Shows the Python launcher version. |
-| `python -m pip --version` | Shows pip's version and the Python installation it belongs to. |
-| `node --version` | Shows the installed Node.js version. |
-| `npm --version` | Shows the installed npm version. |
+| `py -0p` | List Python versions registered with the Windows Python launcher. |
+| `python --version` | Show the Python version selected on PATH. |
+| `py --version` | Show the Python launcher version. |
+| `python -m pip --version` | Show pip version and the Python environment it belongs to. |
+| `node --version` | Show Node.js version. |
+| `npm --version` | Show npm version. |
 
-Run from the repository directory to inspect backend and frontend dependencies:
+Run from the repository root to inspect installed dependencies:
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `python -m pip show Django djangorestframework django-cors-headers python-dotenv python-snap7 psycopg openpyxl pywebpush` | Shows installed versions and metadata for the main Python dependencies in the active Python environment. |
-| `npm list --depth=0` | Lists the frontend's installed top-level npm packages and versions. |
-| `npm ls @angular/core @angular/cli typescript rxjs vitest` | Shows the installed versions of Angular, TypeScript, RxJS and Vitest packages. |
+| `python -m pip show Django djangorestframework django-cors-headers python-dotenv python-snap7 psycopg openpyxl pywebpush` | Show installed metadata for the main backend dependencies. |
+| `npm list --depth=0` | List installed frontend top-level packages. |
+| `npm ls @angular/core @angular/cli typescript rxjs vitest` | Show installed Angular, TypeScript, RxJS and Vitest versions. |
 
 ## Create the local environment
 
-Run from the repository directory:
+Run from the repository root:
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `py -3.12 -m venv .venv` | Creates a virtual environment using Python 3.12. Use an installed Python version that satisfies the project's Python requirement. |
-| `.\\.venv\\Scripts\\Activate.ps1` | Activates the virtual environment in PowerShell. |
-| `deactivate` | Leaves the active Python virtual environment. |
-| `if (-not (Test-Path .env)) { Copy-Item .env.example .env }` | Creates the root `.env` from the example without overwriting an existing local environment file. |
-| `python -m pip install --upgrade pip` | Updates pip in the active virtual environment. |
-| `pip install -r backend\\requirements.txt` | Installs the backend dependencies listed in the repository. |
-| `python scripts/generate_secrets.py` | Generates the Django secret and Web Push VAPID key pair, updates the root `.env`, and writes `backend/vapid_private.pem`. Run from the repository directory. |
+| `py -3.12 -m venv .venv` | Create a Python 3.12 virtual environment. Use another installed compatible version if needed. |
+| `.\.venv\Scripts\Activate.ps1` | Activate it in the current PowerShell session. |
+| `deactivate` | Exit the active virtual environment. |
+| `if (-not (Test-Path .env)) { Copy-Item .env.example .env }` | Create root .env without overwriting an existing one. |
+| `python -m pip install --upgrade pip` | Upgrade pip. |
+| `pip install -r backend\requirements.txt` | Install backend requirements. |
+| `python scripts/generate_secrets.py` | Generate the Django secret and browser-push VAPID keys; run from the repository root. |
 
-Keep `.env`, `backend/vapid_private.pem`, and private PLC configuration out of Git. Do not regenerate VAPID keys after browsers subscribe unless those browsers can subscribe again.
+Do not commit `.env`, `backend/vapid_private.pem`, or private PLC configuration. Do not regenerate VAPID keys after browsers subscribe unless users can subscribe again.
 
 ## Backend — Django
 
-First run `cd backend` from the repository directory. Run the remaining commands in this section from `backend`:
+First run `cd backend` from the repository root. Run the remaining backend commands from `backend`.
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `cd backend` | Moves into the Django project directory from the repository root. |
-| `python manage.py check` | Runs Django's system checks. |
-| `python manage.py makemigrations --check --dry-run` | Checks whether model changes need migrations without creating migration files. |
-| `python manage.py showmigrations` | Lists migrations and shows which ones are applied. |
-| `python manage.py migrate` | Applies all pending database migrations. |
-| `python manage.py createsuperuser` | Creates the initial Django administrator account. |
-| `python manage.py runserver 127.0.0.1:8000` | Starts Django on port 8000. The custom command starts the in-process PLC collector only when `COLLECTION_ENABLED=true`. |
-| `python manage.py test` | Runs the complete backend test suite, including dashboard analytics and OEE tests. |
-| `python manage.py test collector.tests.test_station_runner` | Runs the collector station-runner tests only. |
-| `python manage.py test core.tests.test_station_status` | Runs the station-status API/service tests only. |
-| `python manage.py test core.tests.test_dashboard_api` | Runs dashboard API tests, including station-level OEE calculation coverage. |
-| `python manage.py test core.tests.test_user_hierarchy_permissions` | Runs the user hierarchy and access-control tests only. |
-| `python manage.py test core.tests.test_failure_analysis` | Runs per-PLC tag-mapping and failure analytics tests. |
-| `python manage.py test core.tests.test_plc_excel` | Runs PLC Excel import validation and state-mapping tests. |
-| `python manage.py test collector.tests.test_event_persistence` | Runs production-event persistence and configuration-snapshot tests. |
-| `python manage.py shell` | Opens the Django interactive Python shell with project settings loaded. |
+| `cd backend` | Move into the Django project directory. |
+| `python manage.py check` | Run Django system checks. |
+| `python manage.py makemigrations --check --dry-run` | Check for model changes not represented by migrations. |
+| `python manage.py showmigrations` | List migrations and applied status. |
+| `python manage.py migrate` | Apply pending database migrations. |
+| `python manage.py createsuperuser` | Create a Django administrator account. |
+| `python manage.py runserver 127.0.0.1:8000` | Start custom runserver. Starts collector if COLLECTION_ENABLED=true and email monitor if any email feature flag is enabled. |
+| `python manage.py runserver 127.0.0.1:8000 --no-email-monitor` | Start the server without its automatic email-monitor child. Collector behavior is unchanged. |
+| `python manage.py runserver 127.0.0.1:8000 --email-monitor-interval 15` | Override automatic email monitor polling for this server run; minimum is one second. |
+| `python manage.py test` | Run the full backend test suite. |
+| `python manage.py shell` | Open the Django shell. |
+
+### Focused backend tests
+
+Run from `backend`:
+
+| Command | Coverage |
+|---|---|
+| `python manage.py test collector.tests.test_station_runner` | Independent PLC runner behavior and event detector lifecycle. |
+| `python manage.py test collector.tests.test_event_persistence` | Central and per-station persistence and event-time snapshots. |
+| `python manage.py test core.tests.test_dashboard_api` | Dashboard API, analytics and OEE behavior. |
+| `python manage.py test core.tests.test_email_notifications` | Station idle, PLC outage, calibration alert and email-history behavior. |
+| `python manage.py test core.tests.test_failure_analysis` | Failure classification from event snapshots. |
+| `python manage.py test core.tests.test_plc_excel` | Workbook parsing, column validation and tag mappings. |
+| `python manage.py test core.tests.test_production_schedule` | Shift, break, timezone and schedule-aware elapsed time. |
+| `python manage.py test core.tests.test_station_status` | Station Status API/service behavior. |
+| `python manage.py test core.tests.test_user_hierarchy_permissions` | Role hierarchy, data scope and permissions. |
 
 ## PLC configuration and station tables
 
-Run from the `backend` directory:
+Run from `backend`:
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `python manage.py sync_plc_config --dry-run` | Validates and simulates importing the private `config/plc_config.json` hierarchy and PLC configuration; database changes are rolled back. |
-| `python manage.py sync_plc_config` | Imports the private JSON hierarchy and PLC configuration into the database. |
-| `python manage.py sync_station_tables` | Creates or extends physical production tables for active stations. It is safe to run again. |
-| `python manage.py sync_station_tables --station-id 1` | Synchronizes the physical production table for the station with database primary key `1` only. |
-| `python manage.py sync_station_tables --include-inactive` | Also synchronizes tables for inactive stations. It does not delete tables. |
-| `python manage.py sync_station_tables --backfill` | Copies existing central production-event ledger rows into station tables; duplicate events are skipped. |
-| `python manage.py sync_station_tables --station-id 1 --backfill` | Synchronizes and backfills one station's table. |
-| `python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --limit 100` | Read-only diagnostic of recent failed events against the configured per-PLC-tag state mappings. The station ID is its configured identifier, not its database primary key. |
+| `python manage.py sync_plc_config --dry-run` | Validate and simulate importing the private `config/plc_config.json`; transaction is rolled back. |
+| `python manage.py sync_plc_config` | Import the private JSON hierarchy and PLC configuration into the database. |
+| `python manage.py sync_station_tables` | Create or extend physical production tables for configured stations. Safe to repeat. |
+| `python manage.py sync_station_tables --station-id 1` | Synchronize the station whose database primary key is 1. |
+| `python manage.py sync_station_tables --include-inactive` | Also synchronize inactive station tables; no table is deleted. |
+| `python manage.py sync_station_tables --backfill` | Copy existing central ledger events to their station tables; event UUIDs prevent duplicates. |
+| `python manage.py sync_station_tables --station-id 1 --backfill` | Synchronize and backfill one station's table. |
 
-## Station status browser-push dispatcher
+### Failure-reason diagnostic
 
-Run from the `backend` directory in a separate terminal from Django:
+Run from `backend`:
 
-| Command | What it does |
+```powershell
+python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --limit 100
+```
+
+The station argument is its configured `station_id`, not the Django database primary key. The command is read-only. It inspects recent failed events and their stored event-time PLC/tag configuration snapshots. It does not invent or backfill mappings.
+
+## Station Status browser-push dispatcher
+
+Run from `backend`, in a separate terminal from Django:
+
+| Command | Purpose |
 |---|---|
-| `python manage.py send_station_status_push` | Continuously checks for due station IDLE browser push notifications every 5 seconds by default. |
-| `python manage.py send_station_status_push --interval 10` | Runs the dispatcher with a 10-second check interval. The minimum accepted interval is 1 second. |
-| `python manage.py send_station_status_push --once` | Performs one dispatch pass and exits. |
+| `python manage.py send_station_status_push` | Continuously dispatch due schedule-aware Station Status push notifications; default check interval is 5 seconds. |
+| `python manage.py send_station_status_push --interval 10` | Check every 10 seconds. |
+| `python manage.py send_station_status_push --once` | Run one dispatch pass and exit. |
 
-Run only one dispatcher process per database. The dispatcher is separate from the Django web server and from the PLC collector.
+The dispatcher is not started automatically by `runserver`. Run one dispatcher process per database. It uses VAPID keys and persisted browser subscriptions/checkpoints.
 
 ## PLC signal diagnostic
 
-Run from the `backend` directory, only when diagnosing a configured physical Siemens S7 station:
+Use only for diagnosing a configured physical Siemens S7 station. Run from `backend` and stop the normal collector first to avoid a duplicate PLC session.
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `python manage.py monitor_cycle_signals --station-id MIDDLE-TESTING` | Reads configured PLC result signals for the selected station for 5 minutes using the default 0.2-second interval. |
-| `python manage.py monitor_cycle_signals --station-id MIDDLE-TESTING --duration 300 --interval 0.2` | Reads configured PLC result signals for 300 seconds at 0.2-second intervals. |
+| `python manage.py monitor_cycle_signals --station-id MIDDLE-TESTING` | Read configured PLC result signals for the default diagnostic duration and interval. |
+| `python manage.py monitor_cycle_signals --station-id MIDDLE-TESTING --duration 300 --interval 0.2` | Read the result signal for 300 seconds at a 0.2-second cadence. |
 
-This diagnostic reads PLC memory only; it does not write to the PLC. Stop the normal collector first to avoid opening duplicate Siemens sessions. PLC IPs, rack/slot values and tags are read from the active database configuration.
+The diagnostic reads configured PLC memory. It does not write to the PLC. IPs, rack/slot and the result tag address come from active database configuration. The command also has a diagnostic-only optional lookup for an MW438 start-time signal or tags named start_time/start_time_mw438; this is not part of normal collector event detection.
+
+## Automated email notification monitor
+
+The custom `runserver` command starts `run_email_monitor` automatically when at least one of these flags is enabled:
+
+- `STATION_IDLE_EMAIL_ENABLED`
+- `PLC_DISCONNECTION_EMAIL_ENABLED`
+- `CALIBRATION_PER_PIECE_EMAIL_ENABLED`
+
+When using the normal `runserver` command with an email flag enabled, do **not** start another monitor manually.
+
+For a standalone monitor, run from `backend`:
+
+| Command | Purpose |
+|---|---|
+| `python manage.py run_email_monitor` | Run station-idle, PLC-disconnection and calibration-per-piece monitoring continuously. |
+| `python manage.py run_email_monitor --interval 15` | Override the monitor loop interval to 15 seconds; minimum one second. |
+| `python manage.py run_email_monitor --once` | Run one monitoring pass and exit. |
+| `Ctrl+C` | Stop the foreground standalone monitor cleanly. |
+
+The default loop interval is the smaller of `STATION_IDLE_EMAIL_MONITOR_INTERVAL_SECONDS` and `PLC_DISCONNECTION_MONITOR_INTERVAL_SECONDS` (both default to 30 seconds). There is no separate calibration interval. The standalone command acquires a local lock for this checkout on this computer; it is not a distributed lock across machines sharing a database.
+
+### Email notification checks
+
+Run from `backend`:
+
+| Command | Purpose |
+|---|---|
+| `python manage.py test core.tests.test_email_notifications` | Test email monitor rules and history API with the test email backend. |
+| `python manage.py check` | Validate Django settings and app checks. |
+| `python manage.py makemigrations --check --dry-run` | Verify model/migration consistency. |
+| `python manage.py migrate` | Apply notification and other pending migrations. |
+
+Email history is read-only at `GET /api/v1/notifications/email/history/`. It returns at most 200 records (100 by default) for station-idle and PLC-disconnection messages. The current history API does not include calibration-per-piece email log rows.
+
+### SMTP settings and email diagnosis
+
+Use the root `.env` and a provider-approved App Password or organizational relay. Never put credentials into Git or issue reports.
+
+| Command | Purpose |
+|---|---|
+| `python -c "import socket; s=socket.create_connection(('smtp.gmail.com',587),timeout=15); print('CONNECTED'); s.close()"` | Test TCP reachability to Gmail port 587 only. It does not test TLS, SMTP authentication or delivery. |
+| `Test-NetConnection smtp.gmail.com -Port 587` | PowerShell connectivity test for Gmail STARTTLS port. |
+| `Test-NetConnection smtp.gmail.com -Port 465` | PowerShell connectivity test for Gmail implicit SSL port. |
+
+Gmail STARTTLS normally uses port 587 with `EMAIL_USE_TLS=true` and `EMAIL_USE_SSL=false`. Implicit SSL normally uses port 465 with `EMAIL_USE_TLS=false` and `EMAIL_USE_SSL=true`. Do not enable both. A TCP connection is not proof that SMTP login or email delivery succeeds.
 
 ## Frontend — Angular
 
-First run `cd frontend` from the repository directory. Run the remaining commands in this section from `frontend`:
+First run `cd frontend` from the repository root. Run the remaining commands in `frontend`.
 
-| Command | What it does |
+| Command | Purpose |
 |---|---|
-| `cd frontend` | Moves into the Angular project directory from the repository root. |
-| `npm install` | Installs frontend packages using the package manifest and lock file. |
-| `npm ci` | Performs a clean install matching `package-lock.json`; useful for repeatable builds. |
-| `npm start` | Starts the Angular development server (normally at `http://localhost:4200`). |
-| `npm run build` | Builds the Angular application using the configured production build. |
-| `npm run watch` | Runs the development build in watch mode. |
-| `npm test -- --watch=false` | Runs the Angular unit tests without watch mode. |
+| `cd frontend` | Move into the Angular project directory. |
+| `npm install` | Install dependencies. |
+| `npm ci` | Clean install matching `package-lock.json`; preferred for repeatable validation. |
+| `npm start` | Start Angular development server, normally at `http://localhost:4200`. |
+| `npm run build` | Run the configured frontend build. |
+| `npm run watch` | Rebuild development output when files change. |
+| `npm test -- --watch=false` | Run frontend unit tests without watch mode. |
 
 ## Typical validation sequence
 
 Run backend checks from `backend`, then frontend checks from `frontend`:
 
-| Command | What it does |
-|---|---|
-| `python manage.py check` | Validates Django configuration and registered application checks. |
-| `python manage.py makemigrations --check --dry-run` | Detects model changes that are not represented by migrations. |
-| `python manage.py test` | Runs backend automated tests. |
-| `npm test -- --watch=false` | Runs frontend automated tests once. |
-| `npm run build` | Confirms the frontend compiles for production. |
+```powershell
+# Backend
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test
 
-
-
-## Automated email notification monitor
-
-Before enabling notifications, configure SMTP credentials and recipient email addresses in the repository-root `.env`. Keep both email feature flags false until the local SMTP setup and role recipients have been verified.
-
-Run from the `backend` directory in a dedicated PowerShell terminal:
-
-| Command | What it does |
-|---|---|
-| `python manage.py run_email_monitor` | Starts continuous station-idle and PLC-disconnection email monitoring. Polls every 30 seconds by default. |
-| `python manage.py run_email_monitor --interval 15` | Checks both monitors every 15 seconds. The interval must be at least one second. |
-| `python manage.py run_email_monitor --once` | Executes one monitoring pass and exits; useful for local diagnosis. |
-| `Ctrl+C` | Stops the foreground monitor cleanly and releases its local process lock. |
-
-The monitor acquires a local process lock to prevent a second copy from running for the same checkout on the same computer. Keep it in a separate terminal from Django and Angular. It continues while the dashboard browser is closed. Do not run multiple monitor processes against a shared database from different machines.
-
-### Email notification checks
-
-Run from the `backend` directory:
-
-| Command | What it does |
-|---|---|
-| `python manage.py test core.tests.test_email_notifications` | Runs the station email escalation, PLC disconnection and email-history API tests using Django's in-memory email backend. |
-| `python manage.py check` | Runs Django system checks. |
-| `python manage.py makemigrations --check --dry-run` | Checks that model definitions and committed migrations match. |
-| `python manage.py migrate` | Applies the new email notification persistence migration and any other pending migrations. |
-
-The read-only email notification history endpoint is `GET /api/v1/notifications/email/history/`. It returns up to 100 newest records by default; use `?limit=200` for the maximum. Super Users can see recipient addresses and delivery errors. Other authenticated users only receive records inside their assigned line scope, and recipient addresses are hidden.
-
-Station escalation defaults are 900 / 1800 / 2700 / 3600 seconds (15 / 30 / 45 / 60 minutes). They can be changed with `STATION_IDLE_EMAIL_THRESHOLD_1_SECONDS` through `STATION_IDLE_EMAIL_THRESHOLD_4_SECONDS` in the repository-root `.env`; values must be strictly increasing. PLC disconnection defaults to 1800 eligible shift seconds (30 minutes) via `PLC_DISCONNECTION_EMAIL_THRESHOLD_SECONDS`. Monitor intervals default to 30 seconds.
-
-
-## Per-PLC tag failure mappings
-
-Configure a tag's raw-value-to-reason dictionary in the PLC Excel import workbook's optional `State_Mapping_JSON` column. The import parser validates that the cell contains a JSON object. Example value:
-
-```json
-{"0": "PASS", "1": "Open Circuit", "2": "Short Circuit"}
+# Frontend (from the frontend directory)
+npm ci
+npm test -- --watch=false
+npm run build
 ```
 
-The mapping belongs to that specific PLC tag. New production events retain an event-time snapshot of eligible tag configuration and mappings. Historical events created before the snapshot field was introduced are not backfilled with assumed current mappings.
+## Local branch review and integration
 
-Run from the `backend` directory:
+For a documentation-only review before integrating this branch:
 
-| Command | What it does |
-|---|---|
-| `python manage.py test core.tests.test_failure_analysis` | Tests per-PLC tag failure-reason analysis. |
-| `python manage.py test core.tests.test_plc_excel` | Tests workbook parsing and mapping validation. |
-| `python manage.py test collector.tests.test_event_persistence` | Tests event persistence and tag configuration snapshots. |
-| `python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --limit 100` | Inspects recent failures that could not be classified from their stored event-time snapshot. |
+```powershell
+git fetch origin
+git switch feature/auto-email-monitor-startup-2026-12-15
+git pull --ff-only origin feature/auto-email-monitor-startup-2026-12-15
+git status --short --branch
+git diff --name-only origin/main...HEAD
+git diff origin/main...HEAD -- '*.md'
+git diff --check
+```
 
-## SMTP settings and email diagnosis
-
-Run these commands from `backend`:
-
-| Command | What it does |
-|---|---|
-| `python manage.py shell` | Opens Django shell for checking effective settings or running the Django mail test. |
-| `python -c "import socket; s=socket.create_connection(('smtp.gmail.com',587),timeout=15); print('CONNECTED'); s.close()"` | Tests TCP reachability to Gmail port 587 only; it does not test TLS, SMTP authentication or message delivery. |
-| `Test-NetConnection smtp.gmail.com -Port 587` | PowerShell TCP connectivity test for Gmail STARTTLS port. |
-| `Test-NetConnection smtp.gmail.com -Port 465` | PowerShell TCP connectivity test for Gmail implicit SSL port. |
-
-Use a provider-approved App Password or your organization's authorized SMTP relay. A TCP connectivity success does not establish that SMTP login or delivery works. Never paste credentials into issue reports or commit them to Git.
+Confirm that only the intended Markdown files differ. Review the complete rendered Markdown files on GitHub before merging. This reference does not create or require a pull request; integrate the branch only when the documentation review is complete.

@@ -186,7 +186,7 @@
         <span class="label">Top Not OK Reason</span>
         @if (topNotOkReason(); as reason) {
           <span class="value reason-value">{{ reason.name }}</span>
-          <span class="sub">{{ count(reason.count) }} occurrence(s) this hour</span>
+          <span class="sub">{{ count(reason.count) }} occurrence(s) {{ isHistorical() ? 'this day' : 'this hour' }}</span>
         } @else {
           <span class="value">—</span>
           <span class="sub">No classified failure reason</span>
@@ -221,15 +221,15 @@
 
     <div class="grid">
       <section class="panel span-8">
-        <header><h2>Hourly production</h2><p>PASS and FAIL units per hour, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <header><h2>Hourly production</h2><p>PASS and FAIL units for hours with recorded results, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
         <app-hourly-chart [buckets]="hourly()?.buckets ?? []" [target]="hourly()?.target_units_per_hour ?? null"
           [emptyMessage]="isHistorical() ? 'No completed cycles were recorded on this date.' : 'PASS and FAIL results appear here as the collector records completed cycles today.'" />
       </section>
 
 
       <section class="panel span-4">
-        <header><h2>PASS / FAIL split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }})</p></header>
-        <app-distribution-chart [production]="currentHourProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
+        <header><h2>PASS / FAIL split</h2><p>{{ isHistorical() ? 'Selected day' : 'Current hour · ' + (currentHourBucket()?.label ?? 'No current-hour bucket') }} ({{ timezone() }})</p></header>
+        <app-distribution-chart [production]="displayedProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
       </section>
 
       @if (s.scope.level !== 'station' && machine(); as m) {
@@ -240,18 +240,18 @@
       }
 
       <section class="panel span-4 failure-panel">
-        <header><h2>Failure reason split</h2><p>Current hour · {{ currentHourBucket()?.label ?? 'No current-hour bucket' }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} failed test occurrence(s) including unclassified</p></header>
+        <header><h2>Failure reason split</h2><p>{{ isHistorical() ? 'Selected day' : 'Current hour · ' + (currentHourBucket()?.label ?? 'No current-hour bucket') }} ({{ timezone() }}) · {{ count(failureReasonTotal()) }} classified failed test occurrence(s)</p></header>
         @if (!failureReasonTotal()) {
-          <div class="viz-empty compact"><strong>No failed test occurrences this hour</strong><span>Classified reasons and failed tests without a mapped reason are included here.</span></div>
+          <div class="viz-empty compact"><strong>No classified failed test occurrences {{ isHistorical() ? 'on this date' : 'this hour' }}</strong><span>Only classified failure reasons are shown.</span></div>
         } @else {
           <div class="failure-pie-layout">
             <div class="failure-pie" role="img"
               [style.background]="failurePieBackground()"
-              [attr.aria-label]="'Distribution of ' + count(s.failure_analysis.failed_test_occurrences) + ' failed test occurrences. A product may have multiple failed tests.'"
+              [attr.aria-label]="'Distribution of ' + count(failureReasonTotal()) + ' classified failed test occurrences. A product may have multiple failed tests.'"
               (pointermove)="onFailurePiePointer($event)"
               (pointerleave)="clearActiveFailureReason()">
               <div class="failure-pie-hole">
-                <strong>{{ count(s.failure_analysis.failed_test_occurrences) }}</strong>
+                <strong>{{ count(failureReasonTotal()) }}</strong>
                 <span>Test failures</span>
               </div>
             </div>
@@ -261,7 +261,7 @@
                     [attr.title]="reason.name + ': ' + count(reason.count) + ' failed test occurrence(s)'"
                     (pointerenter)="setActiveFailureReason(reason.code)" (pointerleave)="clearActiveFailureReason()"
                     (focusin)="setActiveFailureReason(reason.code)" (focusout)="clearActiveFailureReason()">
-                  <i class="failure-dot" [attr.data-index]="i"></i>
+                  <i class="failure-dot" [style.background]="failureColor(reason.code)"></i>
                   <span class="failure-name">{{ reason.name }}</span><b>{{ count(reason.count) }}</b>
                 </li>
               }
@@ -278,7 +278,7 @@
       </section>
 
       <section class="panel span-8">
-        <header><h2>Hourly failures by reason</h2><p>NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <header><h2>Hourly failures by reason</h2><p>Classified NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
         <app-hourly-failure-chart [buckets]="hourly()?.buckets ?? []" />
       </section>
 
@@ -367,17 +367,40 @@
         </section>
       }
 
-      <section class="panel span-12">
+      <section class="panel span-12 hourly-oee-panel">
         <header>
-          <h2>{{ s.scope.level === 'station' ? 'Output by PLC' : 'Station comparison' }}</h2>
-          <p>{{ s.scope.level === 'station' ? 'Units recorded by each PLC at this station' : 'Output, PASS rate and average cycle time against each station’s ideal' }}</p>
+          <h2>Hourly OEE · Overall Equipment Effectiveness</h2>
+          <p>Availability × Performance × Quality · {{ day(s.period.date_from) }} ({{ timezone() }}) · Based on station schedules and production results</p>
         </header>
-        <app-comparison-chart [rows]="comparisonRows()" [itemLabel]="s.scope.level === 'station' ? 'PLC' : 'Station'"
-          [showIdeal]="s.scope.level !== 'station'" (rowSelected)="openStation($event)" />
-        @if (s.scope.level !== 'station' && s.ideal.stations_missing_ideal) {
-          <p class="fine">{{ count(s.ideal.stations_missing_ideal) }} station(s) have no inputted cycle time configured.</p>
-        }
+        <app-hourly-oee-chart [buckets]="hourlyOeeBuckets()" />
       </section>
+
+      @if (s.scope.level === 'all') {
+        <section class="panel span-12">
+          <header>
+            <h2>Plant comparison</h2>
+            <p>Compare production output, PASS rate and average cycle time across all configured plants. Select a plant to view its production lines.</p>
+          </header>
+          @if (!plantComparisonRows().length) {
+            <div class="viz-empty compact">
+              <strong>No plants available for comparison</strong>
+              <span>Configured plants will appear here.</span>
+            </div>
+          } @else {
+            <app-comparison-chart [rows]="plantComparisonRows()" itemLabel="Plant"
+              [showIdeal]="false" (rowSelected)="openPlant($event)" />
+          }
+        </section>
+      } @else {
+        <section class="panel span-12">
+          <header>
+            <h2>Output by PLC</h2>
+            <p>Units recorded by each PLC at this station</p>
+          </header>
+          <app-comparison-chart [rows]="comparisonRows()" itemLabel="PLC"
+            [showIdeal]="false" />
+        </section>
+      }
 
       @if (s.scope.level !== 'station') {
       <section class="panel span-12">

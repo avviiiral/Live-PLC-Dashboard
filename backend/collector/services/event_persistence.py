@@ -40,19 +40,40 @@ def _resolve_hierarchy(event):
 
 
 def _failure_tag_config_snapshot(plc):
-    """Capture eligible measurement-tag mappings from the emitting PLC."""
-    return {
-        name: {
-            "include": True,
-            "state_mapping": mapping if isinstance(mapping, dict) else {},
+    """Capture result and measurement metadata from the emitting PLC."""
+    station_config = plc.station.event_detection_config
+    station_config = station_config if isinstance(station_config, dict) else {}
+    configured_result_mapping = station_config.get("result_mapping", {})
+    measurement_result_mapping = station_config.get("measurement_result_mapping", {})
+    snapshot = {
+        "_meta": {
+            "measurement_result_mapping": (
+                measurement_result_mapping
+                if isinstance(measurement_result_mapping, dict)
+                else {}
+            )
+        },}
+    tags = PLCTag.objects.filter(
+        plc=plc,
+        is_active=True,
+        role__in=(PLCTag.TagRole.RESULT, PLCTag.TagRole.MEASUREMENT),
+    ).order_by("id").values_list(
+        "name", "role", "include_in_failure_analysis", "state_mapping"
+    )
+    for name, role, include, mapping in tags:
+        tag_mapping = mapping if isinstance(mapping, dict) else {}
+        if role == PLCTag.TagRole.RESULT and not tag_mapping:
+            tag_mapping = (
+                configured_result_mapping
+                if isinstance(configured_result_mapping, dict)
+                else {}
+            )
+        snapshot[name] = {
+            "role": role,
+            "include": include if role == PLCTag.TagRole.MEASUREMENT else False,
+            "state_mapping": tag_mapping if role == PLCTag.TagRole.RESULT else {},
         }
-        for name, mapping in PLCTag.objects.filter(
-            plc=plc,
-            is_active=True,
-            include_in_failure_analysis=True,
-            role=PLCTag.TagRole.MEASUREMENT,
-        ).order_by("id").values_list("name", "state_mapping")
-    }
+    return snapshot
 
 
 def save_production_event(event):

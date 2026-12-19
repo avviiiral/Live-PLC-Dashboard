@@ -4,16 +4,18 @@ import time
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from core.models import (
-    PLCDevice, PLCLiveSnapshot, ProductionEvent, Station,
+    PLCDevice, PLCLiveSnapshot, ProductionEvent, ProductionLine, Station,
     StationIdleEmailLog, StationIdleEpisode, PLCConnectionEmailLog, PLCConnectionEpisode,
+    LineCalibrationEmailLog,
 )
 from core.services.email_delivery import (
-    deliver_locked_log, station_idle_recipients, superuser_recipients,
+    deliver_locked_log, line_head_recipients, station_idle_recipients, superuser_recipients,
 )
+from core.services.time_buckets import reporting_timezone
 from core.services.production_schedule import (
     active_seconds, evaluate_station, maintenance_windows, moment_after, resolve_config, schedule_prefetch,
 )
@@ -499,6 +501,87 @@ def dispatch_plc_connection_emails(now=None):
     return {"episodes_checked": checked, "deliveries": deliveries}
 
 
+
+def dispatch_calibration_per_piece_emails(now=None):
+    """Alert assigned Line Heads once per line/production day when total cycles / PASS > threshold."""
+    if not getattr(settings, "CALIBRATION_PER_PIECE_EMAIL_ENABLED", False):
+        return {"lines_checked": 0, "deliveries": 0}
+
+    now = now or timezone.now()
+    production_date = now.astimezone(reporting_timezone()).date()
+    threshold = float(settings.CALIBRATION_PER_PIECE_EMAIL_THRESHOLD)
+    checked = deliveries = 0
+
+    lines = ProductionLine.objects.filter(
+        is_active=True, plant__is_active=True,
+    ).select_related("plant").order_by("id")
+
+    for line in lines.iterator(chunk_size=200):
+        totals = ProductionEvent.objects.filter(
+            production_line=line,
+            production_date=production_date,
+        ).aggregate(
+            total=Count("id"),
+            passed=Count("id", filter=Q(result=ProductionEvent.Result.PASS)),
+        )
+        total_cycles = totals["total"] or 0
+        passed_cycles = totals["passed"] or 0
+        if passed_cycles <= 0:
+            continue
+
+        calibration_per_piece = total_cycles / passed_cycles
+        if calibration_per_piece <= threshold:
+            continue
+
+        checked += 1
+        recipients = line_head_recipients(line)
+        if not recipients:
+            logger.error(
+                "No active Line Head email recipients assigned to line %s for calibration alert.",
+                line.pk,
+            )
+            continue
+
+        subject = (
+            f"[IIoT 4.0] High Calibration Per Piece - {line.name} "
+            f"({calibration_per_piece:.2f})"
+        )
+        body = (
+            f"Plant: {line.plant.name}\n"
+            f"Production line: {line.name}\n"
+            f"Production date: {production_date.isoformat()}\n"
+            f"Avg. Calibration Per Piece: {calibration_per_piece:.2f}\n"
+            f"Threshold: greater than {threshold:.2f}\n"
+            f"Total cycles: {total_cycles}\n"
+            f"PASS cycles: {passed_cycles}\n\n"
+            "Please review the line's production performance and investigate the "
+            "elevated calibration-per-piece value."
+        )
+
+        for address in recipients:
+            log, _ = LineCalibrationEmailLog.objects.get_or_create(
+                production_line=line,
+                production_date=production_date,
+                recipient=address,
+                defaults={
+                    "calibration_per_piece": calibration_per_piece,
+                    "total_cycles": total_cycles,
+                    "passed_cycles": passed_cycles,
+                    "threshold": threshold,
+                    "next_retry_at": now,
+                },
+            )
+            if log.delivery_status == LineCalibrationEmailLog.Delivery.SENT:
+                continue
+            if log.next_retry_at > now:
+                continue
+            if deliver_locked_log(
+                LineCalibrationEmailLog, log.pk, subject, body, None, now=now,
+            ):
+                deliveries += 1
+
+    return {"lines_checked": checked, "deliveries": deliveries}
+
 def dispatch_all_email_notifications(now=None):
     """Run the two monitors independently so one exception cannot starve the other."""
     now = now or timezone.now()
@@ -506,6 +589,7 @@ def dispatch_all_email_notifications(now=None):
     for name, function in (
         ("station_idle", dispatch_station_idle_emails),
         ("plc_connection", dispatch_plc_connection_emails),
+        ("calibration_per_piece", dispatch_calibration_per_piece_emails),
     ):
         try:
             result[name] = function(now=now)

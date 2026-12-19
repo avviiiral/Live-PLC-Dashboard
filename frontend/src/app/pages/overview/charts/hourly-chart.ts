@@ -46,7 +46,7 @@ interface HourBar {
         <table class="viz-table">
           <thead><tr><th scope="col">Hour</th><th scope="col">Total</th><th scope="col">PASS</th><th scope="col">FAIL</th><th scope="col">PASS rate</th><th scope="col">Avg cycle</th><th scope="col">Target / hour</th></tr></thead>
           <tbody>
-            @for (bucket of buckets(); track bucket.hour_start) {
+            @for (bucket of availableBuckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.total">
                 <th scope="row">{{ bucket.label }}</th><td>{{ count(bucket.total) }}</td><td>{{ count(bucket.pass) }}</td>
                 <td>{{ count(bucket.fail) }}</td><td>{{ percent(bucket.pass_rate) }}</td><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td><td>{{ target() === null ? "—" : count(target()) }}</td>
@@ -116,15 +116,18 @@ export class HourlyChart {
   protected readonly percent = formatPercent;
   protected readonly seconds = formatSeconds;
 
-  protected readonly hasProduction = computed(() => this.buckets().some((bucket) => bucket.total > 0) || (this.target() !== null && this.target()! > 0));
+  /** Plot only reporting hours with recorded PASS or FAIL results. */
+  protected readonly availableBuckets = computed(() => this.buckets().filter((bucket) => bucket.total > 0));
+
+  protected readonly hasProduction = computed(() => this.availableBuckets().length > 0);
   protected readonly plotHeight = computed(() => CHART_HEIGHT - MARGIN.top - MARGIN.bottom);
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
   protected readonly band = computed(() => {
-    const count = Math.max(1, this.buckets().length);
+    const count = Math.max(1, this.availableBuckets().length);
     return Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / count);
   });
   private readonly tickValues = computed(() =>
-    niceTicks(Math.max(...this.buckets().map((bucket) => bucket.total), this.target() ?? 0, 1), 4, true));
+    niceTicks(Math.max(...this.availableBuckets().map((bucket) => bucket.total), this.target() ?? 0, 1), 4, true));
   private readonly yMax = computed(() => this.tickValues()[this.tickValues().length - 1]);
   protected readonly targetY = computed(() => this.target() === null ? this.baseline() : this.y(this.target()!));
   protected readonly ticks = computed(() => this.tickValues().map((value) => ({
@@ -136,7 +139,7 @@ export class HourlyChart {
     const barWidth = clamp(band * 0.62, 2, 24);
     const labelEvery = Math.max(1, Math.ceil(40 / band));
     const bottom = this.baseline();
-    return this.buckets().map((bucket, index) => {
+    return this.availableBuckets().map((bucket, index) => {
       const bandX = MARGIN.left + index * band;
       const x = bandX + (band - barWidth) / 2;
       const passHeight = bucket.pass ? Math.max(MIN_SEGMENT, bottom - this.y(bucket.pass)) : 0;
@@ -161,7 +164,7 @@ export class HourlyChart {
   protected readonly tooltipLeft = computed(() => this.activeBar()?.center ?? 0);
   protected readonly tooltipFlip = computed(() => this.tooltipLeft() > this.width() - 190);
   protected readonly ariaLabel = computed(() => {
-    const total = this.buckets().reduce((sum, bucket) => sum + bucket.total, 0);
+    const total = this.availableBuckets().reduce((sum, bucket) => sum + bucket.total, 0);
     return `Hourly production, ${total} units. Use the arrow keys to read each hour, or switch to the table view.`;
   });
 
@@ -174,7 +177,7 @@ export class HourlyChart {
   }
 
   protected onKey(event: KeyboardEvent): void {
-    const last = this.buckets().length - 1;
+    const last = this.availableBuckets().length - 1;
     if (last < 0) return;
     const current = this.active();
     if (event.key === 'ArrowRight') this.active.set(current === null ? 0 : Math.min(last, current + 1));

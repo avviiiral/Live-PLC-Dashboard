@@ -243,6 +243,84 @@ class DashboardAPITests(APITestCase):
         self.assertEqual(data["target_units_per_hour"], 300.0)
         self.assertFalse(data["mixed_stations"])
 
+    def test_hourly_oee_uses_station_schedule_breaks_and_ideal_cycle_time(self):
+        from datetime import time
+        from core.models import ProductionShift, ShiftBreak
+
+        shift = ProductionShift.objects.create(
+            production_line=self.line,
+            name="Day",
+            start_time=time(8, 0),
+            end_time=time(12, 0),
+            working_days=127,
+            is_enabled=True,
+        )
+        ShiftBreak.objects.create(
+            shift=shift,
+            name="Tea",
+            start_time=time(10, 0),
+            end_time=time(10, 15),
+            is_enabled=True,
+        )
+        data = self.get("hourly", station_id=self.middle.pk)
+        by_hour = {row["label"][:5]: row for row in data["buckets"]}
+
+        nine = by_hour["09:00"]["oee"]
+        self.assertEqual(nine["scheduled_seconds"], 3600.0)
+        self.assertEqual(nine["total"], 2)
+        self.assertEqual(nine["pass"], 2)
+        self.assertEqual(nine["quality_percent"], 100.0)
+        self.assertIsNotNone(nine["oee_percent"])
+
+        ten = by_hour["10:00"]["oee"]
+        # The 10:00–10:15 configured break is excluded from scheduled time.
+        self.assertEqual(ten["scheduled_seconds"], 2700.0)
+        self.assertEqual(ten["total"], 1)
+
+        current = by_hour["12:00"]["oee"]
+        self.assertEqual(current["scheduled_seconds"], 0.0)
+        self.assertEqual(current["total"], 0)
+        self.assertIsNone(current["oee_percent"])
+        self.assertEqual(current["reason"], "No scheduled operating time has elapsed in this hour.")
+        self.assertIsNone(by_hour["13:00"]["oee"]["oee_percent"])
+        self.assertEqual(by_hour["13:00"]["oee"]["reason"], "Hour is in the future.")
+
+    def test_current_hour_oee_uses_elapsed_shift_time_and_live_production(self):
+        from datetime import time
+        from core.models import ProductionShift
+
+        current_time = ist(2026, 12, 2, 9, 30)
+        shift = ProductionShift.objects.create(
+            production_line=self.line,
+            name="Day",
+            start_time=time(8, 0),
+            end_time=time(16, 0),
+            working_days=127,
+            is_enabled=True,
+        )
+        # The event fixture already contains two PASS results in the 09:00
+        # bucket. The current-hour schedule denominator must stop at 09:30.
+        with (
+            patch("core.services.analytics.timezone.now", return_value=current_time),
+            patch("core.services.time_buckets.timezone.now", return_value=current_time),
+        ):
+            data = self.get("hourly", station_id=self.middle.pk)
+        current = next(row for row in data["buckets"] if row["is_current"])["oee"]
+        self.assertEqual(current["scheduled_seconds"], 1800.0)
+        self.assertEqual(current["total"], 1)
+        self.assertEqual(current["pass"], 1)
+        self.assertEqual(current["quality_percent"], 100.0)
+        self.assertIsNotNone(current["availability_percent"])
+        self.assertIsNotNone(current["performance_percent"])
+        self.assertIsNotNone(current["oee_percent"])
+        self.assertTrue(current["oee_percent"] > 0)
+
+    def test_hourly_oee_is_unavailable_without_cycle_time_or_shift(self):
+        data = self.get("hourly", station_id=self.winding.pk)
+        nine = next(row for row in data["buckets"] if row["label"].startswith("09:"))
+        self.assertIsNone(nine["oee"]["oee_percent"])
+        self.assertIsNotNone(nine["oee"]["reason"])
+
     def test_hourly_cycle_time_falls_back_to_same_plc_production_interval(self):
         plc = self.middle.plcs.get(plc_id="PLC_01")
         make_event(self.middle, ist(2026, 12, 2, 8, 10), result="PASS", plc_code=plc.plc_id, cycle_time=None)

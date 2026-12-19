@@ -4,9 +4,9 @@ import {
 import { HourlyBucket, HourlyFailureReason } from '../../../services/dashboard.service';
 import { formatCount, formatTick, niceTicks } from '../format';
 import { CHART_HEIGHT, clamp, columnPath, trackWidth } from './chart-utils';
+import { failureReasonColor } from './failure-reason-colors';
 
 const MARGIN = { top: 14, right: 8, bottom: 30, left: 42 };
-const PALETTE = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86', '#87919b'];
 
 interface FailureSegment {
   code: string;
@@ -32,8 +32,13 @@ interface FailureBar {
   template: `
     <div class="viz-toolbar">
       <div class="viz-legend" aria-label="Failure reason legend">
-        @for (reason of reasons(); track reason.code; let i = $index) {
-          <span><i class="reason-swatch" [style.background]="color(i)"></i>{{ reason.name }}</span>
+        @for (reason of reasons(); track reason.code) {
+          <button type="button" class="reason-legend" [class.selected]="selectedReason() === reason.code"
+            [attr.aria-pressed]="selectedReason() === reason.code"
+            [attr.aria-label]="'Show only ' + reason.name + ' failures'"
+            (click)="toggleReason(reason.code)">
+            <i class="reason-swatch" [style.background]="color(reason.code)"></i>{{ reason.name }}
+          </button>
         }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
@@ -42,21 +47,21 @@ interface FailureBar {
     </div>
     @if (!hasFailures()) {
       <div class="viz-empty" role="status">
-        <strong>No failed products in this period</strong>
-        <span>Hourly failure reasons will appear when the PLC records NG results.</span>
+        <strong>{{ hasFailedProducts() ? 'No classified failure reasons in this period' : 'No failed products in this period' }}</strong>
+        <span>{{ hasFailedProducts() ? 'Failed products were recorded, but no configured failure reason is available for these hours.' : 'Hourly failure reasons will appear when the PLC records NG results.' }}</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">Failed products</th>
-            @for (reason of reasons(); track reason.code) { <th scope="col">{{ reason.name }}</th> }
+          <thead><tr><th scope="col">Hour</th><th scope="col">{{ selectedReason() ? 'Reason occurrences' : 'Failed products' }}</th>
+            @for (reason of visibleReasons(); track reason.code) { <th scope="col">{{ reason.name }}</th> }
           </tr></thead>
           <tbody>
             @for (bar of bars(); track bar.bucket.hour_start) {
               <tr [class.muted]="!bar.bucket.fail">
-                <th scope="row">{{ bar.bucket.label }}</th><td>{{ count(bar.bucket.fail) }}</td>
-                @for (reason of reasons(); track reason.code) {
-                  <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code, bar.bucket.unclassified_failures)) }}</td>
+                <th scope="row">{{ bar.bucket.label }}</th><td>{{ count(displayedTotal(bar.bucket)) }}</td>
+                @for (reason of visibleReasons(); track reason.code) {
+                  <td>{{ count(reasonCount(bar.bucket.failure_reasons, reason.code)) }}</td>
                 }
               </tr>
             }
@@ -92,16 +97,19 @@ interface FailureBar {
           <div class="viz-tooltip" [style.left.px]="activeBar()?.center ?? 0" [class.flip]="(activeBar()?.center ?? 0) > width() - 190">
             <div class="viz-tooltip-title">{{ activeBar()?.bucket?.label }}</div>
             <div class="viz-tooltip-row"><strong>{{ count(segment.count) }}</strong><span>{{ segment.name }}</span></div>
-            <div class="viz-tooltip-row"><strong>{{ count(activeBar()?.bucket?.fail ?? 0) }}</strong><span>Failed products this hour</span></div>
+            <div class="viz-tooltip-row"><strong>{{ count(displayedTotal(activeBar()?.bucket)) }}</strong><span>{{ selectedReason() ? 'Occurrences for selected reason' : 'Failed products this hour' }}</span></div>
             <p class="tooltip-note">A product with multiple NG tests is counted under each applicable reason.</p>
           </div>
         }
       </div>
     }
-    <p class="chart-note">Bars show NG reason occurrences per hour. Products with multiple failed tests appear in each applicable reason.</p>
+    <p class="chart-note">@if (selectedReason(); as selected) { Showing only {{ reasonName(selected) }} failures. Click the selected legend again to show all reasons. } @else { Click a legend to isolate that failure reason. Only hours with classified NG reason occurrences are plotted. }</p>
   `,
   styles: [`
     :host { display:block; min-width:0; }
+    .reason-legend { display:inline-flex; align-items:center; border:1px solid transparent; border-radius:5px; padding:3px 6px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+    .reason-legend.selected { border-color:currentColor; background:color-mix(in srgb, currentColor 9%, transparent); font-weight:600; }
+    .reason-legend:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
     .reason-swatch { display:inline-block; width:9px; height:9px; border-radius:2px; margin-right:6px; }
     .now-band { fill:#f2f5ef; }
     .dim { opacity:.28; }
@@ -118,27 +126,41 @@ export class HourlyFailureChart {
   protected readonly width = signal(720);
   protected readonly showTable = signal(false);
   protected readonly active = signal<{ hour: number; code: string } | null>(null);
+  protected readonly selectedReason = signal<string | null>(null);
   protected readonly count = formatCount;
+
+  /** Keep only hours with at least one classified NG test occurrence. */
+  protected readonly availableBuckets = computed(() => this.buckets().filter((bucket) =>
+    (bucket.failure_reasons ?? []).some((reason) => reason.count > 0 && reason.code !== '__unclassified__' && reason.name.toLowerCase() !== 'unclassified')
+  ));
+  protected readonly hasFailedProducts = computed(() => this.buckets().some((bucket) => bucket.fail > 0));
 
   protected readonly reasons = computed(() => {
     const seen = new Map<string, HourlyFailureReason>();
-    for (const bucket of this.buckets()) {
+    for (const bucket of this.availableBuckets()) {
       for (const reason of bucket.failure_reasons ?? []) {
+        if (reason.code === '__unclassified__' || reason.name.toLowerCase() === 'unclassified') continue;
         if (!seen.has(reason.code)) seen.set(reason.code, reason);
-      }
-      if ((bucket.unclassified_failures ?? 0) > 0 && !seen.has('__unclassified__')) {
-        seen.set('__unclassified__', { code: '__unclassified__', name: 'Unclassified', count: 0 });
       }
     }
     return [...seen.values()];
   });
-  protected readonly hasFailures = computed(() => this.buckets().some((bucket) => bucket.fail > 0));
+  protected readonly visibleReasons = computed(() => {
+    const selected = this.selectedReason();
+    return selected ? this.reasons().filter((reason) => reason.code === selected) : this.reasons();
+  });
+  protected readonly displayedBuckets = computed(() => {
+    const selected = this.selectedReason();
+    return selected
+      ? this.availableBuckets().filter((bucket) => this.reasonCount(bucket.failure_reasons, selected) > 0)
+      : this.availableBuckets();
+  });
+  protected readonly hasFailures = computed(() => this.displayedBuckets().length > 0);
   protected readonly plotHeight = computed(() => CHART_HEIGHT - MARGIN.top - MARGIN.bottom);
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
-  protected readonly band = computed(() => Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / Math.max(1, this.buckets().length)));
-  protected readonly maximum = computed(() => Math.max(1, ...this.buckets().map((bucket) =>
-    (bucket.failure_reasons ?? []).reduce((sum, reason) => sum + reason.count, 0) +
-    (bucket.unclassified_failures ?? 0))));
+  protected readonly band = computed(() => Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / Math.max(1, this.displayedBuckets().length)));
+  protected readonly maximum = computed(() => Math.max(1, ...this.displayedBuckets().map((bucket) =>
+    this.visibleReasons().reduce((sum, reason) => sum + this.reasonCount(bucket.failure_reasons, reason.code), 0))));
   private readonly tickValues = computed(() => niceTicks(this.maximum(), 4, true));
   protected readonly ticks = computed(() => this.tickValues().map((value) => ({
     value, label: formatTick(value), y: this.y(value),
@@ -147,12 +169,12 @@ export class HourlyFailureChart {
     const band = this.band();
     const barWidth = clamp(band * 0.62, 2, 24);
     const labelEvery = Math.max(1, Math.ceil(40 / band));
-    return this.buckets().map((bucket, index) => {
+    return this.displayedBuckets().map((bucket, index) => {
       const bandX = MARGIN.left + index * band;
       const x = bandX + (band - barWidth) / 2;
-      const values = this.reasons().map((reason, reasonIndex) => ({
-        code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code, bucket.unclassified_failures),
-        color: this.color(reasonIndex),
+      const values = this.visibleReasons().map((reason) => ({
+        code: reason.code, name: reason.name, count: this.reasonCount(bucket.failure_reasons, reason.code),
+        color: this.color(reason.code),
       })).filter((reason) => reason.count > 0);
       let accumulated = 0;
       const segments = values.map((value, segmentIndex) => {
@@ -177,22 +199,35 @@ export class HourlyFailureChart {
     return selection ? this.activeBar()?.segments.find((segment) => segment.code === selection.code) ?? null : null;
   });
   protected readonly ariaLabel = computed(() => {
-    const total = this.buckets().reduce((sum, bucket) => sum + bucket.fail, 0);
-    return `Hourly failures by reason, ${total} failed products. Focus a bar segment for its hour and reason.`;
+    const total = this.displayedBuckets().reduce((sum, bucket) =>
+      sum + this.visibleReasons().reduce((reasonTotal, reason) => reasonTotal + this.reasonCount(bucket.failure_reasons, reason.code), 0), 0);
+    return `Hourly failures by reason, ${total} classified test occurrences. Focus a bar segment for its hour and reason.`;
   });
 
   constructor() { trackWidth(inject(ElementRef), inject(DestroyRef), this.width); }
 
-  protected color(index: number): string { return PALETTE[index % PALETTE.length]; }
-  protected reasonCount(reasons: HourlyFailureReason[] | undefined, code: string, unclassified = 0): number {
-    if (code === '__unclassified__') return unclassified;
-    return reasons?.find((reason) => reason.code === code)?.count ?? 0;
+  protected color(code: string): string { return failureReasonColor(code); }
+  protected toggleReason(code: string): void {
+    this.selectedReason.update((current) => current === code ? null : code);
+    this.active.set(null);
+  }
+  protected reasonName(code: string): string {
+    return this.reasons().find((reason) => reason.code === code)?.name ?? code;
+  }
+  protected displayedTotal(bucket?: HourlyBucket): number {
+    if (!bucket) return 0;
+    const selected = this.selectedReason();
+    return selected ? this.reasonCount(bucket.failure_reasons, selected) : bucket.fail;
+  }
+  protected reasonCount(reasons: HourlyFailureReason[] | undefined, code: string): number {
+    if (code === '__unclassified__') return 0;
+    return reasons?.find((reason) => reason.code === code && reason.name.toLowerCase() !== 'unclassified')?.count ?? 0;
   }
   private y(value: number): number {
     return MARGIN.top + this.plotHeight() - (value / this.maximum()) * this.plotHeight();
   }
   protected onKey(event: KeyboardEvent): void {
-    const last = this.buckets().length - 1;
+    const last = this.displayedBuckets().length - 1;
     if (last < 0) return;
     const current = this.active();
     if (event.key === 'ArrowRight') {

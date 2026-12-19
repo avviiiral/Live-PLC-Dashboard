@@ -14,6 +14,8 @@ import { ComparisonChart, ComparisonRow } from './charts/comparison-chart';
 import { CycleTimeChart } from './charts/cycle-time-chart';
 import { DistributionChart } from './charts/distribution-chart';
 import { HourlyChart } from './charts/hourly-chart';
+import { failureReasonColor } from './charts/failure-reason-colors';
+import { HourlyOeeChart } from './charts/hourly-oee-chart';
 import { HourlyFailureChart } from './charts/hourly-failure-chart';
 import { MachineStateChart } from './charts/machine-state-chart';
 import { MonthlyProductionChart } from './charts/monthly-production-chart';
@@ -65,7 +67,7 @@ function pageVisible(): boolean {
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    RouterLink, HourlyChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
+    RouterLink, HourlyChart, HourlyOeeChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
     MachineStateChart, MachineAlerts, ProductionInactivityStatusComponent,
   ],
   templateUrl: './overview.html',
@@ -154,12 +156,11 @@ export class Overview {
     const reasons = this.failureReasons();
     const total = this.failureReasonTotal();
     if (!total) return 'conic-gradient(#e8ece7 0% 100%)';
-    const palette = ['#c65d45', '#d78b35', '#8b6fbd', '#3e8f88', '#5278a8', '#ad784e', '#78964b', '#b45f86'];
     let cursor = 0;
     const slices = reasons.map((reason, index) => {
       const start = cursor;
       cursor += (reason.count / total) * 100;
-      return `${palette[index % palette.length]} ${start}% ${cursor}%`;
+      return `${failureReasonColor(reason.code)} ${start}% ${cursor}%`;
     });
     return `conic-gradient(${slices.join(', ')})`;
   });
@@ -197,13 +198,26 @@ export class Overview {
   readonly currentHourProduction = computed<ProductionFigures>(() => this.currentHourBucket() ?? ({
     total: 0, pass: 0, fail: 0, pass_rate: null, avg_cycle_time_seconds: null, cycle_time_samples: 0,
   }));
+  /** Historical date selections show whole-day totals; today's live view stays on the current hour. */
+  readonly displayedProduction = computed<ProductionFigures>(() =>
+    this.isHistorical() ? (this.summary()?.production ?? this.currentHourProduction()) : this.currentHourProduction()
+  );
   readonly failureReasons = computed<FailureReason[]>(() => {
-    const bucket = this.currentHourBucket();
-    const reasons = [...(bucket?.failure_reasons ?? [])];
-    const unclassified = bucket?.unclassified_failures ?? 0;
-    if (unclassified > 0) reasons.push({ code: '__unclassified__', name: 'Unclassified', count: unclassified });
+    const buckets = this.isHistorical()
+      ? (this.hourly()?.buckets ?? [])
+      : [this.currentHourBucket()].filter((bucket): bucket is HourlyBucket => bucket !== null);
+    const totals = new Map<string, { code: string; name: string; count: number }>();
+    for (const bucket of buckets) {
+      for (const reason of bucket.failure_reasons ?? []) {
+        if (reason.code === '__unclassified__' || reason.name.toLowerCase() === 'unclassified' || reason.count <= 0) continue;
+        const existing = totals.get(reason.code);
+        if (existing) existing.count += reason.count;
+        else totals.set(reason.code, { code: reason.code, name: reason.name, count: reason.count });
+      }
+    }
+    const reasons = [...totals.values()];
     const total = reasons.reduce((sum, reason) => sum + reason.count, 0);
-    return reasons.filter((reason) => reason.count > 0).map((reason) => ({
+    return reasons.map((reason) => ({
       ...reason, percentage: total ? (reason.count * 100) / total : 0,
     }));
   });
@@ -217,6 +231,10 @@ export class Overview {
   );
   readonly failureReasonTotal = computed(() => this.failureReasons().reduce((sum, reason) => sum + reason.count, 0));
   readonly hourly = computed(() => this.snapshot()?.hourly ?? null);
+  /** Show OEE bars only for reporting hours that overlap an active station shift. */
+  readonly hourlyOeeBuckets = computed(() =>
+    (this.hourly()?.buckets ?? []).filter((bucket) => (bucket.oee?.scheduled_seconds ?? 0) > 0)
+  );
   readonly live = computed(() => this.snapshot()?.live ?? null);
   readonly machine = computed(() => this.snapshot()?.machine ?? null);
   /** Durations are only meaningful once something was actually observed; zero is not shown as a measurement. */
@@ -255,27 +273,33 @@ export class Overview {
     }));
   });
 
-  /** Aggregate station metrics by plant for the all-plants comparison. */
+  /** Aggregate production by every configured plant, including plants with no recorded cycles yet. */
   readonly plantComparisonRows = computed<ComparisonRow[]>(() => {
     const summary = this.summary();
     if (!summary || summary.scope.level !== 'all') return [];
+
     const grouped = new Map<number, {
       id: number; name: string; total: number; fail: number; cycleSamples: number;
       weightedCycleTotal: number;
     }>();
-    for (const station of summary.stations) {
-      const plant = grouped.get(station.plant.id) ?? {
-        id: station.plant.id, name: station.plant.name, total: 0, fail: 0,
+    for (const plant of this.plants()) {
+      grouped.set(plant.id, {
+        id: plant.id, name: plant.name, total: 0, fail: 0,
         cycleSamples: 0, weightedCycleTotal: 0,
-      };
+      });
+    }
+
+    for (const station of summary.stations) {
+      const plant = grouped.get(station.plant.id);
+      if (!plant) continue;
       plant.total += station.pass;
       plant.fail += station.fail;
       plant.cycleSamples += station.cycle_time_samples;
       if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
         plant.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
       }
-      grouped.set(station.plant.id, plant);
     }
+
     return [...grouped.values()].map((plant) => ({
       id: plant.id,
       name: plant.name,
@@ -518,6 +542,8 @@ export class Overview {
   toggleEvent(uuid: string): void {
     this.expandedEvent.set(this.expandedEvent() === uuid ? null : uuid);
   }
+
+  failureColor(code: string): string { return failureReasonColor(code); }
 
   setActiveFailureReason(code: string): void { this.activeFailureReasonCode.set(code); }
   clearActiveFailureReason(): void { this.activeFailureReasonCode.set(null); }

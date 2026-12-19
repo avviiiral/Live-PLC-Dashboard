@@ -180,18 +180,47 @@ describe('Overview dashboard', () => {
   it('renders charts from the API response', () => {
     start();
     respond('all');
-    expect(element().querySelectorAll('app-hourly-chart rect.viz-hit').length).toBe(24);
+    expect(element().querySelectorAll('app-hourly-chart rect.viz-hit').length).toBe(3);
     expect(element().querySelectorAll('app-hourly-chart path.viz-fail[d^="M"]').length).toBe(1);
     expect(
       element().querySelector('app-cycle-time-chart path.viz-line')?.getAttribute('d'),
     ).toMatch(/^M/);
-    expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(2);
+    expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(HIERARCHY.plants.length);
+    expect(text()).toContain('Plant comparison');
+    expect(text()).toContain('Pune Assembly');
     expect(text()).toContain('Recent production');
     expect(text()).toContain('FAIL');
     expect(text()).toContain('98 / 100 cycles measured');
     expect(text()).toContain('Avg. Calibration Per Piece');
     const production = fixture.componentInstance.summary()!.production;
     expect(text()).toContain((production.total / production.pass).toFixed(2));
+  });
+
+  it('shows every configured plant, including plants with no production, and opens the selected plant', () => {
+    start();
+    respond('all');
+
+    const rows = fixture.componentInstance.plantComparisonRows();
+    expect(rows.map((row) => row.name)).toEqual(['BGLIIN', 'Pune Assembly']);
+    expect(rows.find((row) => row.id === 2)).toMatchObject({
+      total: 0, fail: 0, pass_rate: null, avg_cycle_time_seconds: null,
+    });
+
+    const plantButton = element().querySelector(
+      'app-comparison-chart button[aria-label="Open Pune Assembly"]',
+    ) as HTMLButtonElement;
+    expect(plantButton).not.toBeNull();
+    plantButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.filters()).toEqual({
+      plantId: 2, lineId: null, stationId: null, date: null,
+    });
+
+    tick();
+    const summary = nextSummary();
+    expect(summary.request.params.get('plant_id')).toBe('2');
+    expect(summary.request.params.has('line_id')).toBe(false);
   });
 
   it('shows the configured PLC cycle time when the overview contains one station', () => {
@@ -265,6 +294,48 @@ describe('Overview dashboard', () => {
     expect(text()).not.toContain('Continuity ON');
   });
 
+  it('uses full-day PASS/FAIL and failure-reason totals for a historical date', () => {
+    start();
+    const summary = summaryFor('all');
+    summary.period = { ...summary.period, is_today: false };
+    summary.production = {
+      ...summary.production, total: 30, pass: 25, fail: 5, pass_rate: 83.33,
+    };
+    take('summary')[0].flush(summary);
+
+    const hourly = hourlyFor('all');
+    const morning = hourly.buckets.find((bucket) => bucket.label.startsWith('09:'))!;
+    morning.pass = 10;
+    morning.fail = 2;
+    morning.total = 12;
+    morning.pass_rate = 83.33;
+    morning.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
+
+    const later = hourly.buckets.find((bucket) => bucket.label.startsWith('10:'))!;
+    later.pass = 15;
+    later.fail = 3;
+    later.total = 18;
+    later.pass_rate = 83.33;
+    later.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 1 },
+      { code: 'continuity_on', name: 'Continuity ON', count: 2 },
+    ];
+    take('hourly')[0].flush(hourly);
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
+    fixture.detectChanges();
+
+    const split = element().querySelector('app-distribution-chart') as HTMLElement;
+    expect(split.textContent).toContain('PASS 25');
+    expect(split.textContent).toContain('FAIL 5');
+    expect(text()).toContain('Selected day');
+    expect(text()).toContain('Coil Short');
+    expect(text()).toContain('3');
+    expect(text()).toContain('Continuity ON');
+    expect(text()).toContain('2');
+    expect(text()).toContain('occurrence(s) this day');
+  });
+
   it('renders hourly failure reasons and the current-hour failure split from the API response', () => {
     start();
     take('summary')[0].flush(summaryFor('all'));
@@ -316,7 +387,7 @@ describe('Overview dashboard', () => {
     start();
     respond('all', false);
     expect(text()).toContain('No production in this period');
-    expect(text()).toContain('No actual cycle-time samples in this period');
+    expect(text()).toContain('No cycle-time or idle-gap measurements in this period');
     expect(text()).toContain('No cycles recorded yet');
     expect(element().querySelector('app-hourly-chart svg')).toBeNull();
   });

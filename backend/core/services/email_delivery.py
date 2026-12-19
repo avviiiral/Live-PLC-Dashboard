@@ -108,3 +108,15 @@ def deliver_locked_log(model, log_id, subject, text_body, html_body, now=None):
         if log.delivery_status == log.Delivery.SENT or log.next_retry_at > now:
             return False
         return deliver_log(log, subject, text_body, html_body, now=now)
+
+
+def line_head_recipients(production_line):
+    """Return valid, deduplicated email addresses of active Line Heads assigned to a line."""
+    results = set()
+    for profile in _profiles(("LINE_HEAD",)):
+        if not profile.assigned_lines.filter(pk=production_line.pk).exists():
+            continue
+        address = valid_email(profile.user.email)
+        if address:
+            results.add(address.lower())
+    return sorted(results)
