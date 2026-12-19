@@ -265,6 +265,48 @@ describe('Overview dashboard', () => {
     expect(text()).not.toContain('Continuity ON');
   });
 
+  it('uses full-day PASS/FAIL and failure-reason totals for a historical date', () => {
+    start();
+    const summary = summaryFor('all');
+    summary.period = { ...summary.period, is_today: false };
+    summary.production = {
+      ...summary.production, total: 30, pass: 25, fail: 5, pass_rate: 83.33,
+    };
+    take('summary')[0].flush(summary);
+
+    const hourly = hourlyFor('all');
+    const morning = hourly.buckets.find((bucket) => bucket.label.startsWith('09:'))!;
+    morning.pass = 10;
+    morning.fail = 2;
+    morning.total = 12;
+    morning.pass_rate = 83.33;
+    morning.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
+
+    const later = hourly.buckets.find((bucket) => bucket.label.startsWith('10:'))!;
+    later.pass = 15;
+    later.fail = 3;
+    later.total = 18;
+    later.pass_rate = 83.33;
+    later.failure_reasons = [
+      { code: 'coil_short', name: 'Coil Short', count: 1 },
+      { code: 'continuity_on', name: 'Continuity ON', count: 2 },
+    ];
+    take('hourly')[0].flush(hourly);
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('all'));
+    fixture.detectChanges();
+
+    const split = element().querySelector('app-distribution-chart') as HTMLElement;
+    expect(split.textContent).toContain('PASS 25');
+    expect(split.textContent).toContain('FAIL 5');
+    expect(text()).toContain('Selected day');
+    expect(text()).toContain('Coil Short');
+    expect(text()).toContain('3');
+    expect(text()).toContain('Continuity ON');
+    expect(text()).toContain('2');
+    expect(text()).toContain('occurrence(s) this day');
+  });
+
   it('renders hourly failure reasons and the current-hour failure split from the API response', () => {
     start();
     take('summary')[0].flush(summaryFor('all'));
