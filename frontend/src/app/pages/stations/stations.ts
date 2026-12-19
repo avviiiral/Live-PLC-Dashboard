@@ -270,7 +270,7 @@ export class StationsPage implements OnInit {
     this.stationCycleDraft = effectiveCycle === null || effectiveCycle === undefined ? '' : String(effectiveCycle);
     this.stationIdleTimeoutDraft = data.idle_timeout_minutes === null ? '' : String(data.idle_timeout_minutes);
     this.scheduleMode = 'CUSTOM';
-    this.stationShifts = copyShifts(data.schedule_mode === 'CUSTOM' ? data.shifts : (data.effective?.shifts ?? data.line_defaults.shifts));
+    this.stationShifts = copyShifts(data.schedule_mode === 'CUSTOM' ? data.shifts : data.line_defaults.shifts);
     this.stationState.dirty.set(false);
     this.station.set(data);
   }
