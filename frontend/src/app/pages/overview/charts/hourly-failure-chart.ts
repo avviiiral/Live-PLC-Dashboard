@@ -42,8 +42,8 @@ interface FailureBar {
     </div>
     @if (!hasFailures()) {
       <div class="viz-empty" role="status">
-        <strong>No failed products in this period</strong>
-        <span>Hourly failure reasons will appear when the PLC records NG results.</span>
+        <strong>{{ hasFailedProducts() ? 'No classified failure reasons in this period' : 'No failed products in this period' }}</strong>
+        <span>{{ hasFailedProducts() ? 'Failed products were recorded, but no configured failure reason is available for these hours.' : 'Hourly failure reasons will appear when the PLC records NG results.' }}</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
@@ -98,7 +98,7 @@ interface FailureBar {
         }
       </div>
     }
-    <p class="chart-note">Bars show NG reason occurrences per hour. Products with multiple failed tests appear in each applicable reason.</p>
+    <p class="chart-note">Only hours with classified NG reason occurrences are plotted. Products with multiple failed tests appear in each applicable reason.</p>
   `,
   styles: [`
     :host { display:block; min-width:0; }
@@ -120,9 +120,15 @@ export class HourlyFailureChart {
   protected readonly active = signal<{ hour: number; code: string } | null>(null);
   protected readonly count = formatCount;
 
+  /** Keep only hours with at least one classified NG test occurrence. */
+  protected readonly availableBuckets = computed(() => this.buckets().filter((bucket) =>
+    (bucket.failure_reasons ?? []).some((reason) => reason.count > 0 && reason.code !== '__unclassified__' && reason.name.toLowerCase() !== 'unclassified')
+  ));
+  protected readonly hasFailedProducts = computed(() => this.buckets().some((bucket) => bucket.fail > 0));
+
   protected readonly reasons = computed(() => {
     const seen = new Map<string, HourlyFailureReason>();
-    for (const bucket of this.buckets()) {
+    for (const bucket of this.availableBuckets()) {
       for (const reason of bucket.failure_reasons ?? []) {
         if (reason.code === '__unclassified__' || reason.name.toLowerCase() === 'unclassified') continue;
         if (!seen.has(reason.code)) seen.set(reason.code, reason);
@@ -130,11 +136,11 @@ export class HourlyFailureChart {
     }
     return [...seen.values()];
   });
-  protected readonly hasFailures = computed(() => this.buckets().some((bucket) => bucket.fail > 0));
+  protected readonly hasFailures = computed(() => this.availableBuckets().length > 0);
   protected readonly plotHeight = computed(() => CHART_HEIGHT - MARGIN.top - MARGIN.bottom);
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
-  protected readonly band = computed(() => Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / Math.max(1, this.buckets().length)));
-  protected readonly maximum = computed(() => Math.max(1, ...this.buckets().map((bucket) =>
+  protected readonly band = computed(() => Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / Math.max(1, this.availableBuckets().length)));
+  protected readonly maximum = computed(() => Math.max(1, ...this.availableBuckets().map((bucket) =>
     (bucket.failure_reasons ?? []).filter((reason) => reason.code !== '__unclassified__' && reason.name.toLowerCase() !== 'unclassified').reduce((sum, reason) => sum + reason.count, 0))));
   private readonly tickValues = computed(() => niceTicks(this.maximum(), 4, true));
   protected readonly ticks = computed(() => this.tickValues().map((value) => ({
@@ -144,7 +150,7 @@ export class HourlyFailureChart {
     const band = this.band();
     const barWidth = clamp(band * 0.62, 2, 24);
     const labelEvery = Math.max(1, Math.ceil(40 / band));
-    return this.buckets().map((bucket, index) => {
+    return this.availableBuckets().map((bucket, index) => {
       const bandX = MARGIN.left + index * band;
       const x = bandX + (band - barWidth) / 2;
       const values = this.reasons().map((reason) => ({
@@ -174,7 +180,7 @@ export class HourlyFailureChart {
     return selection ? this.activeBar()?.segments.find((segment) => segment.code === selection.code) ?? null : null;
   });
   protected readonly ariaLabel = computed(() => {
-    const total = this.buckets().reduce((sum, bucket) => sum + bucket.fail, 0);
+    const total = this.availableBuckets().reduce((sum, bucket) => sum + bucket.fail, 0);
     return `Hourly failures by reason, ${total} failed products. Focus a bar segment for its hour and reason.`;
   });
 
@@ -189,7 +195,7 @@ export class HourlyFailureChart {
     return MARGIN.top + this.plotHeight() - (value / this.maximum()) * this.plotHeight();
   }
   protected onKey(event: KeyboardEvent): void {
-    const last = this.buckets().length - 1;
+    const last = this.availableBuckets().length - 1;
     if (last < 0) return;
     const current = this.active();
     if (event.key === 'ArrowRight') {

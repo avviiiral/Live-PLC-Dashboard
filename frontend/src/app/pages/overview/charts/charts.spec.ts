@@ -26,7 +26,7 @@ describe('HourlyChart', () => {
     const fixture = render(HourlyChart, { buckets });
     const pass = all(fixture, 'path.viz-pass').filter((path) => path.getAttribute('d'));
     const fail = all(fixture, 'path.viz-fail').filter((path) => path.getAttribute('d'));
-    expect(all(fixture, 'rect.viz-hit').length).toBe(4);
+    expect(all(fixture, 'rect.viz-hit').length).toBe(2);
     expect(pass.length).toBe(1);
     expect(fail.length).toBe(2);
     expect(text(fixture)).toContain('PASS');
@@ -40,7 +40,7 @@ describe('HourlyChart', () => {
     expect(text(fixture)).toContain('42');
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(all(fixture, 'tbody tr').length).toBe(4);
+    expect(all(fixture, 'tbody tr').length).toBe(2);
   });
 
   it('supports keyboard reading', () => {
@@ -49,11 +49,11 @@ describe('HourlyChart', () => {
     plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     plot.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.viz-tooltip-title').textContent).toContain('09:00');
+    expect(fixture.nativeElement.querySelector('.viz-tooltip-title').textContent).toContain('10:00');
   });
 
   it('shows an empty state instead of an empty chart', () => {
-    const fixture = render(HourlyChart, { buckets: [bucket(8), bucket(9)], emptyMessage: 'Nothing today.' });
+    const fixture = render(HourlyChart, { buckets: [bucket(8), bucket(9)], target: 120, emptyMessage: 'Nothing today.' });
     expect(fixture.nativeElement.querySelector('svg')).toBeNull();
     expect(text(fixture)).toContain('No production in this period');
     expect(text(fixture)).toContain('Nothing today.');
@@ -80,24 +80,36 @@ describe('HourlyFailureChart', () => {
     expect(all(fixture, 'tbody tr').length).toBe(1);
   });
 
-  it('includes Unclassified failures in the chart, legend, tooltip and table', () => {
+  it('plots only classified failure reasons and excludes Unclassified from the chart and table', () => {
     const data = bucket(9, 0, 3);
     data.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
     data.unclassified_failures = 1;
-    const fixture = render(HourlyFailureChart, { buckets: [data] });
+    const fixture = render(HourlyFailureChart, { buckets: [bucket(8), data, bucket(10)] });
 
-    expect(text(fixture)).toContain('Unclassified');
-    expect(all(fixture, 'path[tabindex="0"]').length).toBe(2);
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'path[tabindex="0"]').length).toBe(1);
     all(fixture, 'path[tabindex="0"]')[0].dispatchEvent(new Event('pointerenter'));
     fixture.detectChanges();
     expect(text(fixture)).toContain('Coil Short');
-    expect(text(fixture)).toContain('Unclassified');
+    expect(text(fixture)).toContain('09:00–10:00');
 
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(text(fixture)).toContain('Unclassified');
-    expect(all(fixture, 'thead th').length).toBe(4);
-    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['3', '2', '1']);
+    expect(text(fixture)).not.toContain('Unclassified');
+    expect(all(fixture, 'thead th').length).toBe(3);
+    expect(all(fixture, 'tbody tr').length).toBe(1);
+    expect(all(fixture, 'tbody tr td').map((cell) => cell.textContent?.trim())).toEqual(['3', '2']);
+  });
+
+  it('explains when failures exist but no classified reason data is available', () => {
+    const data = bucket(9, 0, 1);
+    data.failure_reasons = [];
+    data.unclassified_failures = 1;
+    const fixture = render(HourlyFailureChart, { buckets: [bucket(8), data, bucket(10)] });
+
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(fixture)).toContain('No classified failure reasons in this period');
+    expect(text(fixture)).toContain('no configured failure reason is available');
   });
 
   it('shows an empty state when there are no failures', () => {

@@ -221,7 +221,7 @@
 
     <div class="grid">
       <section class="panel span-8">
-        <header><h2>Hourly production</h2><p>PASS and FAIL units per hour, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <header><h2>Hourly production</h2><p>PASS and FAIL units for hours with recorded results, {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
         <app-hourly-chart [buckets]="hourly()?.buckets ?? []" [target]="hourly()?.target_units_per_hour ?? null"
           [emptyMessage]="isHistorical() ? 'No completed cycles were recorded on this date.' : 'PASS and FAIL results appear here as the collector records completed cycles today.'" />
       </section>
@@ -278,7 +278,7 @@
       </section>
 
       <section class="panel span-8">
-        <header><h2>Hourly failures by reason</h2><p>NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
+        <header><h2>Hourly failures by reason</h2><p>Classified NG test reason occurrences per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
         <app-hourly-failure-chart [buckets]="hourly()?.buckets ?? []" />
       </section>
 
