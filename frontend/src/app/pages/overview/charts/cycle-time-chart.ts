@@ -87,7 +87,7 @@ interface Point { index: number; bucketIndex: number; x: number; y: number; buck
               <div class="viz-tooltip-row"><span>No valid cycle-time samples</span></div>
             }
             @if (ideal() !== null) {
-              <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>inputted cycle time</span></div>
+              <div class="viz-tooltip-row"><strong>{{ seconds(ideal()) }}</strong><span><i class="viz-line-key ideal"></i>Actual Cycle time</span></div>
             }
             @if (bucket.idle_gap_count) {
               <div class="viz-tooltip-row"><strong>{{ duration(bucket.idle_time_seconds ?? 0) }}</strong><span>excess idle time ({{ bucket.idle_gap_count }} gap{{ bucket.idle_gap_count === 1 ? '' : 's' }})</span></div>
