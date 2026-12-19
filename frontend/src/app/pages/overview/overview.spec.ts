@@ -185,13 +185,42 @@ describe('Overview dashboard', () => {
     expect(
       element().querySelector('app-cycle-time-chart path.viz-line')?.getAttribute('d'),
     ).toMatch(/^M/);
-    expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(2);
+    expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(HIERARCHY.plants.length);
+    expect(text()).toContain('Plant comparison');
+    expect(text()).toContain('Pune Assembly');
     expect(text()).toContain('Recent production');
     expect(text()).toContain('FAIL');
     expect(text()).toContain('98 / 100 cycles measured');
     expect(text()).toContain('Avg. Calibration Per Piece');
     const production = fixture.componentInstance.summary()!.production;
     expect(text()).toContain((production.total / production.pass).toFixed(2));
+  });
+
+  it('shows every configured plant, including plants with no production, and opens the selected plant', () => {
+    start();
+    respond('all');
+
+    const rows = fixture.componentInstance.plantComparisonRows();
+    expect(rows.map((row) => row.name)).toEqual(['BGLIIN', 'Pune Assembly']);
+    expect(rows.find((row) => row.id === 2)).toMatchObject({
+      total: 0, fail: 0, pass_rate: null, avg_cycle_time_seconds: null,
+    });
+
+    const plantButton = element().querySelector(
+      'app-comparison-chart button[aria-label="Open Pune Assembly"]',
+    ) as HTMLButtonElement;
+    expect(plantButton).not.toBeNull();
+    plantButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.filters()).toEqual({
+      plantId: 2, lineId: null, stationId: null, date: null,
+    });
+
+    tick();
+    const summary = nextSummary();
+    expect(summary.request.params.get('plant_id')).toBe('2');
+    expect(summary.request.params.has('line_id')).toBe(false);
   });
 
   it('shows the configured PLC cycle time when the overview contains one station', () => {

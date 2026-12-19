@@ -273,27 +273,33 @@ export class Overview {
     }));
   });
 
-  /** Aggregate station metrics by plant for the all-plants comparison. */
+  /** Aggregate production by every configured plant, including plants with no recorded cycles yet. */
   readonly plantComparisonRows = computed<ComparisonRow[]>(() => {
     const summary = this.summary();
     if (!summary || summary.scope.level !== 'all') return [];
+
     const grouped = new Map<number, {
       id: number; name: string; total: number; fail: number; cycleSamples: number;
       weightedCycleTotal: number;
     }>();
-    for (const station of summary.stations) {
-      const plant = grouped.get(station.plant.id) ?? {
-        id: station.plant.id, name: station.plant.name, total: 0, fail: 0,
+    for (const plant of this.plants()) {
+      grouped.set(plant.id, {
+        id: plant.id, name: plant.name, total: 0, fail: 0,
         cycleSamples: 0, weightedCycleTotal: 0,
-      };
+      });
+    }
+
+    for (const station of summary.stations) {
+      const plant = grouped.get(station.plant.id);
+      if (!plant) continue;
       plant.total += station.pass;
       plant.fail += station.fail;
       plant.cycleSamples += station.cycle_time_samples;
       if (station.avg_cycle_time_seconds !== null && station.cycle_time_samples > 0) {
         plant.weightedCycleTotal += station.avg_cycle_time_seconds * station.cycle_time_samples;
       }
-      grouped.set(station.plant.id, plant);
     }
+
     return [...grouped.values()].map((plant) => ({
       id: plant.id,
       name: plant.name,
