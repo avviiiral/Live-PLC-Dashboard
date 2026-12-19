@@ -150,7 +150,7 @@ describe('CycleTimeChart', () => {
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(all(fixture, 'tbody tr').length).toBe(3);
-    expect(text(fixture)).toContain('75s');
+    expect(text(fixture)).toContain('1m 15s');
   });
 
   it('shows an empty state when only the ideal cycle time is configured', () => {
@@ -163,9 +163,8 @@ describe('CycleTimeChart', () => {
     const withoutIdeal = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, 12)], ideal: null });
     expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
     const configuredOnly = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, null)], ideal: 12 });
-    expect(configuredOnly.nativeElement.querySelector('line.ideal-line')).not.toBeNull();
-    expect(text(configuredOnly)).toContain('No actual cycle-time samples in this period. Idle gaps, when present, are available in the table view.');
-    expect(configuredOnly.nativeElement.querySelector('path.viz-line').getAttribute('d')).toBe('');
+    expect(configuredOnly.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(configuredOnly)).toContain('No cycle-time or idle-gap measurements in this period');
   });
 });
 
