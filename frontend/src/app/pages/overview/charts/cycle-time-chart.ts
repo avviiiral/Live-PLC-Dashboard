@@ -17,23 +17,23 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
     <div class="viz-toolbar">
       <div class="viz-legend" aria-label="Legend">
         <span><i class="viz-line-key measure"></i>Average cycle time</span>
-        @if (ideal() !== null) { <span><i class="viz-line-key ideal"></i>Inputted cycle time (backend)</span> }
+        @if (points().length && ideal() !== null) { <span><i class="viz-line-key ideal"></i>Inputted cycle time (backend)</span> }
       </div>
       <button type="button" class="viz-toggle" (click)="showTable.set(!showTable())" [attr.aria-pressed]="showTable()">
         {{ showTable() ? 'Chart view' : 'Table view' }}
       </button>
     </div>
-    @if (!points().length && ideal() === null && !buckets().some(bucket => (bucket.idle_gap_count ?? 0) > 0)) {
+    @if (!availableBuckets().length) {
       <div class="viz-empty" role="status">
-        <strong>No actual cycle-time samples in this period</strong>
-        <span>PLC-measured processing durations or short same-PLC intervals appear here when available. Gaps exceeding the 60-second idle threshold are reported separately.</span>
+        <strong>No cycle-time or idle-gap measurements in this period</strong>
+        <span>Hours appear when PLC-measured cycle-time samples or idle-gap measurements are available. Empty hours are omitted.</span>
       </div>
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
           <thead><tr><th scope="col">Hour</th><th scope="col">Average cycle time</th><th scope="col">Samples / total</th><th scope="col">Inputted cycle time (backend)</th><th scope="col">Idle time</th></tr></thead>
           <tbody>
-            @for (bucket of buckets(); track bucket.hour_start) {
+            @for (bucket of availableBuckets(); track bucket.hour_start) {
               <tr [class.muted]="!bucket.cycle_time_samples">
                 <th scope="row">{{ bucket.label }}</th><td>{{ seconds(bucket.avg_cycle_time_seconds) }}</td>
                 <td>{{ bucket.cycle_time_samples }} / {{ bucket.total }}</td><td>{{ seconds(ideal()) }}</td><td>{{ seconds(bucket.idle_time_seconds ?? 0) }}</td>
@@ -57,7 +57,7 @@ interface Point { index: number; x: number; y: number; bucket: HourlyBucket; }
             <text class="viz-tick" [attr.x]="label.x" [attr.y]="height - 10" text-anchor="middle">{{ label.text }}</text>
           }
           <line class="viz-axis" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="baseline()" [attr.y2]="baseline()" />
-          @if (idealY() !== null) {
+          @if (points().length && idealY() !== null) {
             <line class="ideal-line" [attr.x1]="margin.left" [attr.x2]="width() - margin.right" [attr.y1]="idealY()" [attr.y2]="idealY()" />
             <text class="viz-tick ideal-label" [attr.x]="width() - margin.right + 6" [attr.y]="idealY()! + 3.5">Inputted {{ seconds(ideal()) }}</text>
           }
@@ -118,9 +118,14 @@ export class CycleTimeChart {
   protected readonly plotWidth = computed(() => Math.max(1, this.width() - MARGIN.left - MARGIN.right));
   protected readonly plotHeight = computed(() => CHART_HEIGHT - MARGIN.top - MARGIN.bottom);
   protected readonly baseline = computed(() => MARGIN.top + this.plotHeight());
-  private readonly band = computed(() => this.plotWidth() / Math.max(1, this.buckets().length));
+  /** Keep hours with measured cycle samples or recorded idle-gap measurements. */
+  protected readonly availableBuckets = computed(() => this.buckets().filter((bucket) =>
+    bucket.cycle_time_samples > 0 || (bucket.idle_gap_count ?? 0) > 0
+  ));
+
+  private readonly band = computed(() => this.plotWidth() / Math.max(1, this.availableBuckets().length));
   private readonly tickValues = computed(() => {
-    const measured = this.buckets().map((bucket) => bucket.avg_cycle_time_seconds ?? 0);
+    const measured = this.availableBuckets().map((bucket) => bucket.avg_cycle_time_seconds ?? 0);
     return niceTicks(Math.max(...measured, this.ideal() ?? 0) * 1.1, 4);
   });
   private readonly yMax = computed(() => this.tickValues()[this.tickValues().length - 1]);
@@ -128,7 +133,7 @@ export class CycleTimeChart {
     value, label: `${Number(value.toPrecision(4))} s`, y: this.y(value),
   })));
 
-  protected readonly points = computed<Point[]>(() => this.buckets().flatMap((bucket, index) =>
+  protected readonly points = computed<Point[]>(() => this.availableBuckets().flatMap((bucket, index) =>
     bucket.avg_cycle_time_seconds === null || !bucket.cycle_time_samples ? [] : [{
       index, bucket, x: this.xAt(index), y: this.y(bucket.avg_cycle_time_seconds),
     }]));
@@ -159,12 +164,12 @@ export class CycleTimeChart {
   });
   protected readonly xLabels = computed(() => {
     const every = Math.max(1, Math.ceil(40 / this.band()));
-    return this.buckets().flatMap((bucket, index) =>
+    return this.availableBuckets().flatMap((bucket, index) =>
       index % every === 0 ? [{ x: this.xAt(index), text: bucket.label.slice(0, 5) }] : []);
   });
   protected readonly activeBucket = computed(() => {
     const index = this.active();
-    return index === null ? null : this.buckets()[index] ?? null;
+    return index === null ? null : this.availableBuckets()[index] ?? null;
   });
   protected readonly activePoint = computed(() => this.points().find((point) => point.index === this.active()) ?? null);
   protected readonly tooltipLeft = computed(() => {
@@ -193,12 +198,14 @@ export class CycleTimeChart {
   protected onPointer(event: PointerEvent): void {
     const target = event.currentTarget as SVGRectElement;
     const box = target.getBoundingClientRect();
-    const index = Math.floor((event.clientX - box.left) / Math.max(1, box.width / this.buckets().length));
-    this.active.set(clamp(index, 0, this.buckets().length - 1));
+    const count = this.availableBuckets().length;
+    if (!count) return;
+    const index = Math.floor((event.clientX - box.left) / Math.max(1, box.width / count));
+    this.active.set(clamp(index, 0, count - 1));
   }
 
   protected onKey(event: KeyboardEvent): void {
-    const last = this.buckets().length - 1;
+    const last = this.availableBuckets().length - 1;
     if (last < 0) return;
     const current = this.active();
     if (event.key === 'ArrowRight') this.active.set(current === null ? 0 : Math.min(last, current + 1));
