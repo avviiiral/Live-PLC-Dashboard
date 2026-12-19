@@ -1,105 +1,239 @@
-# PLC configuration upload
+# PLC configuration upload and event-time tag mapping
+
+This guide describes the PLC workbook import workflow, validation, replacement behavior, production-event persistence, failure analysis, cycle-time configuration and the related analytics inputs.
 
 ## Access and first-time setup
 
-The configuration console requires a Django superuser. The Angular login uses Django session authentication and CSRF protection. The API independently enforces superuser permissions.
+The PLC Configuration console is restricted to Django Super Users. The Angular login uses Django session authentication and CSRF protection; the backend independently enforces the same privileged access.
 
-Plant, production-line, station, and station event-detection settings must exist before a PLC workbook can be imported. For an initial local deployment, create the private JSON configuration and run:
+Create or select the plant, production line and station before importing a workbook. For initial local setup, run from the repository root:
 
-    cd backend
-    python manage.py migrate
-    python manage.py sync_plc_config --dry-run
-    python manage.py sync_plc_config
-    python manage.py createsuperuser
+```powershell
+python scripts/generate_secrets.py
+cd backend
+python manage.py migrate
+python manage.py sync_station_tables
+python manage.py createsuperuser
+python manage.py check
+```
 
-The JSON command is a bootstrap path. After bootstrap, the collector reads active configuration from the database, not from the JSON file.
+An optional private `config/plc_config.json` file can bootstrap the plant/line/station hierarchy and PLC configuration:
+
+```powershell
+python manage.py sync_plc_config --dry-run
+python manage.py sync_plc_config
+```
+
+The dry run validates the input and executes the database synchronization inside a rolled-back transaction. After bootstrap, runtime collection reads active configuration from the database, not from the JSON file. Keep the JSON file private and do not commit it.
 
 ## Workbook format
 
-Download the template from the Configuration page. It contains a worksheet named PLC_Tags and these required columns:
+Download the current workbook template from **Configuration → PLC Configuration**. The workbook must:
+
+- be an `.xlsx` file;
+- be 5 MB or smaller;
+- contain a worksheet named `PLC_Tags`;
+- contain no more than 5,000 data rows; and
+- have unique column headers.
+
+Header matching is case-insensitive. These columns are mandatory:
 
 | Column | Meaning |
 |---|---|
-| PLC_ID | Stable identifier within the station |
-| PLC_Name | Display name |
-| PLC_IP | IPv4 address |
-| Protocol | siemens_s7 |
-| Rack / Slot | Siemens connection settings |
-| Tag_Name | Unique tag name on that PLC |
-| Address | Siemens marker WORD address, e.g. MW3008 |
-| Data_Type | int16 |
-| Role | measurement, result or machine_state |
-| Include_In_Failure_Analysis | Optional boolean; controls whether a measurement tag participates in failure-reason analysis |
-| State_Mapping_JSON | Optional JSON object mapping raw tag values to semantic state/failure-reason labels for this PLC tag |
+| `PLC_ID` | Stable identifier for this PLC within the selected station |
+| `PLC_Name` | PLC display name |
+| `PLC_IP` | IPv4 address of the PLC |
+| `Protocol` | Currently `siemens_s7` |
+| `Rack` | Siemens rack setting |
+| `Slot` | Siemens slot setting |
+| `Tag_Name` | Tag name configured for the PLC |
+| `Address` | Siemens marker WORD address, such as `MW3008` |
+| `Data_Type` | Currently `int16` |
+| `Role` | `measurement`, `result`, or `machine_state` |
 
-Use one row per tag. Repeat PLC metadata on every row for that PLC. Every PLC must contain exactly one result tag whose name matches the selected station's configured event_detection_config.trigger_tag. State mappings are independent per tag/PLC; enter a JSON object in `State_Mapping_JSON` when a measurement tag contributes state-based failure classification. For example: `{"0":"PASS","1":"Open Circuit","2":"Short Circuit"}`. Leave the cell empty when no mapping is configured. The preview validates JSON syntax and mapping shape before confirmation.
+Use one row per tag. Repeat the PLC metadata (`PLC_ID`, name, IP, protocol, rack and slot) on every tag row for that PLC.
 
-Only .xlsx files up to 5 MB and 5,000 data rows are accepted.
+Optional columns:
 
-## Replace semantics
+| Column | Meaning |
+|---|---|
+| `Include_In_Failure_Analysis` | Boolean. When false, the measurement tag is ignored by failure-reason analytics. |
+| `State_Mapping_JSON` | JSON object mapping raw INT16 values for this tag to semantic labels. |
 
-The preview endpoint validates the workbook without writing data. The confirm endpoint reparses the workbook and performs the replacement in one database transaction.
+Example mapping:
 
-- PLCs in the workbook are created or updated and marked active.
-- PLCs previously assigned to the station but omitted from the workbook are marked inactive.
-- Existing active tags for imported PLCs are deactivated; new active tag versions are inserted.
-- Tags belonging to omitted PLCs are deactivated.
-- PLC and tag rows are not deleted.
-- Production events are not deleted. The PLC foreign key uses PROTECT, retaining the PLC row preserves historical event relationships.
-- The collector reloads from committed database configuration when the local runserver collector runtime is active.
-- The station's physical production table (`production_station_..._s<id>`) is extended in the same transaction: new tags get new nullable columns, and columns of omitted tags are kept with their history.
-
-## Ideal cycle time
-
-The ideal cycle time is configured as a production-line default or a station-specific override in the Stations / PLC Configuration workflow. A station can inherit the line value or use its own custom value. It is the expected time for one unit on one PLC, from processing start to PASS/FAIL. Leave it unconfigured when it is not known; the dashboard reports that it is not configured instead of assuming a value. This value is also an input to the station's OEE Performance calculation.
-
-A failed validation or database write does not apply a partial replacement.
-
-## Machine state signal
-
-To measure Machine Idle Time, give at most one tag per PLC the Role `machine_state`: the PLC's own running/busy signal, at whatever even `MW` address that PLC uses. Then, in the *Production analytics* panel, enter which raw values mean running and which mean stopped (for example `1` and `0`) and, optionally, after how many minutes of idling the dashboard should alert (empty uses the system default of 15 minutes). Any other value, a failed read or a disconnected PLC is recorded as unknown, never as idle. Leave both value fields empty to turn machine state off. Without the tag and the mapping, the dashboard shows "Machine state tag not configured". See the root README section *Machine idle time and utilization*.
-
-## Dashboard analytics after configuration
-
-Once the station configuration is saved and the collector records production events, the Overview page can aggregate those events at plant, production-line, or station scope. The Monthly production panel at the bottom of the page provides a month selector and daily Production, PASS, and FAIL totals for the selected scope. It is based on recorded production events; importing a PLC workbook does not create historical production counts.
-
-## Local run
-
-Use the same hostname for Angular and Django, either localhost or 127.0.0.1, so the browser session and CSRF cookies are shared across ports. The backend CORS defaults allow both common Angular development origins.
-
-Start Django on port 8000 and Angular on port 4200. Sign in to Angular with the Django superuser, open PLC Configuration, select a station, download the template, fill it, preview it, and confirm.
-
-Keep COLLECTION_ENABLED=false while testing the upload flow. After the database configuration is verified, use PLC_MODE=mock to verify collector reload without connecting to hardware. Physical Siemens communication requires an explicit PLC_MODE=siemens setting and network/hardware validation.
-
-Browser station-status notifications are configured separately from PLC workbook import. For first-time setup, generate the Django and VAPID secrets with `python scripts/generate_secrets.py` from the repository root, then follow the root README section [Station status and browser push notifications](../README.md#station-status-and-browser-push-notifications). The notification dispatcher does not change PLC configuration or production-event collection.
-
-The in-process collector runtime is integrated with the custom Django runserver command for local development. Multi-worker production deployments should run a dedicated collector process rather than starting one collector manager per web worker.
-
-
-## Per-PLC failure analysis and historical snapshots
-
-Each configured PLC tag may have its own raw-value-to-label mapping. Use the optional `State_Mapping_JSON` workbook column for the tag's mapping; do not assume that the same raw value means the same failure reason on different PLCs or stations. The `Include_In_Failure_Analysis` option determines whether an eligible measurement tag participates in failure analytics.
-
-When the collector persists a production event, it snapshots the eligible active tag configuration and mapping into the event. Failure analytics classify that event from the stored snapshot, not from whatever configuration happens to be active today. This keeps new event classifications stable when a PLC workbook is re-imported later. Older events that predate the snapshot do not have a reliable per-tag mapping and are not automatically backfilled from current configuration; they can remain unclassified.
-
-After updating an existing checkout to a branch containing these fields, run:
-
-```powershell
-cd backend
-python manage.py migrate
-python manage.py makemigrations --check --dry-run
+```json
+{"0":"PASS","1":"Open Circuit","2":"FAIL"}
 ```
 
-The migration adds the per-tag mapping and event snapshot fields and seeds currently eligible tags from the legacy station mapping where a safe conversion is available. It does not invent event-time mappings for historical production records.
+This example does not define the values for a specific PLC. Use the values and labels that match the PLC program and test semantics.
 
+## Workbook validation
 
-## OEE inputs and interpretation
+The backend validates the workbook before it can be confirmed:
 
-The Overview calculates Overall Equipment Effectiveness per station when its required inputs are configured:
+- the file extension, file size, worksheet and required headers;
+- duplicate header names;
+- valid IPv4 addresses and supported protocol/data type;
+- Siemens marker WORD address syntax and even MW byte offsets;
+- non-negative integer rack/slot values;
+- duplicate tag names or addresses within a PLC;
+- valid role values and optional boolean inclusion values;
+- valid JSON object shape in `State_Mapping_JSON`;
+- exactly one `result` tag per PLC;
+- the result tag name must match the selected station's configured `event_detection.trigger_tag`;
+- a PLC may have at most one `machine_state` tag.
 
-- **Availability** = (net scheduled time − event-gap-derived idle time) ÷ net scheduled time × 100. Net scheduled time is enabled shift time less enabled breaks and recorded maintenance.
-- **Performance** = (station effective ideal cycle time × total PASS/FAIL cycles) ÷ operating time × 100.
-- **Quality** = PASS cycles ÷ total PASS/FAIL cycles × 100.
-- **OEE** = Availability × Performance × Quality ÷ 10,000.
+A station must have its event-detection trigger tag configured before workbook import. The import endpoint does not invent a result tag or assume a particular PLC memory address.
 
-OEE uses the station's effective ideal cycle time and effective schedule, including inherited line settings where applicable. Its idle-time input is inferred from production-event gaps per PLC; it is not the physical machine-state signal or the separate schedule-aware Station Status idle clock. Backend Performance is not capped at 100%. OEE is unavailable when a required input is missing, such as ideal cycle time, an enabled shift, net scheduled time or operating time. See the root [README — Overall Equipment Effectiveness](../README.md#overall-equipment-effectiveness-oee) for calculation details and limitations.
+## Preview and replacement semantics
+
+The Preview action validates the workbook but does not write PLC/tag configuration.
+
+Confirm reparses the workbook and applies its replacement in a database transaction:
+
+- PLCs represented in the workbook are created or updated and marked active.
+- Previously configured PLCs for the station that are omitted from the workbook are marked inactive.
+- Existing active tags for imported PLCs are deactivated; new active tag versions are inserted.
+- Tags belonging to omitted PLCs are deactivated.
+- PLC and tag records are retained for historical relationships; they are not deleted.
+- The station's physical production table is created or extended as necessary in the same configuration workflow.
+- Newly imported tag definitions receive typed nullable columns in that station's table.
+- Columns from omitted tags are retained so historical values remain queryable.
+- A failed validation or database write does not apply a partial replacement.
+
+After a successful import, the database is the active collector configuration. The collector reloads the active station/PLC/tag configuration when the runtime detects a configuration change.
+
+## Event-detection configuration
+
+Event detection is configured per station and applied independently to each PLC's configured trigger tag. The configuration includes:
+
+- `trigger_tag`: exact tag name that carries the production result state;
+- `active_values`: raw values accepted as final results;
+- `rearm_value`: idle value that must be observed before the next event;
+- `result_mapping`: maps each active raw value to `PASS` or `FAIL`;
+- optional `processing_value`: intermediate processing state, default `3`;
+- optional `result_polling_interval_ms`: default 200 ms, minimum 50 ms;
+- optional cycle-time maximum poll-gap factor, taken from the backend setting.
+
+The detector requires an observed re-arm/idle value before it accepts a result. The normal sequence is idle → processing → PASS/FAIL → idle. The processing state is optional for result counting: idle → PASS/FAIL is still recorded, but cycle time is `NULL` because a processing start was not observed. A result value present at collector startup is not counted until the detector first observes the re-arm value. Each PLC detector is independent of the other PLC detectors at the same station.
+
+The normal event detector does not require a fixed tag name or hardcoded PLC IP. The station's `trigger_tag` and PLC workbook provide those values. Note that the separate `monitor_cycle_signals` troubleshooting command contains a diagnostic-only optional lookup for an MW438 start-time signal (or tag names `start_time`/`start_time_mw438`); this does not drive normal production event detection or failure classification.
+
+## Per-PLC failure-state mappings
+
+### What is stored with each event
+
+When a PLC produces a new PASS/FAIL event, `collector/services/event_persistence.py` snapshots the emitting PLC's active result and measurement tag configuration into `ProductionEvent.failure_tag_config_snapshot`.
+
+The event-time snapshot contains:
+
+- tag names and roles;
+- each measurement tag's `include_in_failure_analysis` setting;
+- per-tag `state_mapping`;
+- the station-level `event_detection_config.measurement_result_mapping` when configured; and
+- a mapping for the result tag, using its per-tag mapping when populated or the station's configured `event_detection_config.result_mapping` otherwise.
+
+The snapshot is written when the event is first inserted. Re-importing a workbook later does not overwrite a production event's configuration snapshot.
+
+### Exact classification logic
+
+The current `core/services/analytics.py` classifier applies these rules to each failed event:
+
+1. The event must be a stored `FAIL` production event.
+2. Its snapshot must contain exactly one tag with role `result`.
+3. The raw value for that result tag must exist in `tag_values` and map to the semantic label `FAIL` (case-insensitive).
+4. Only snapshot measurement tags with `include_in_failure_analysis=true` are eligible.
+5. For each eligible measurement, its raw value must exist in the event's tag values.
+6. When a station-level measurement mapping is present in the snapshot, that mapping is used; otherwise the tag's own `state_mapping` is used.
+7. A measurement contributes a test-failure reason only when the applicable mapping resolves the raw value to the label `FAIL` (case-insensitive).
+
+The master result mapping and each test measurement mapping serve different purposes. A master result of FAIL gates the reason analysis, but it does not automatically mark every measurement as failed. A measurement raw value such as `2` contributes only when its applicable mapping maps that value to `FAIL`. A master raw value such as `2` also has no special meaning unless the result tag mapping maps it to `FAIL`.
+
+No tag name or raw failure value is hardcoded into this logic. The values are resolved from each event's snapshot.
+
+### Failure analytics behavior
+
+- The failure-reason distribution counts failed test occurrences, not unique failed products.
+- One failed product can contribute more than one reason when multiple included measurement tags map to `FAIL`.
+- The percentage denominator is the total number of classified failed test occurrences.
+- Backend summary metadata reports failed events, classified/unclassified failed events, multi-reason events and reason counts.
+- Hourly failure data contains classified reason occurrences and an unclassified count in the API payload. The Angular hourly failure chart displays classified reasons only; it does not render an Unclassified reason series.
+
+### Historical-data limitation
+
+Events created before `failure_tag_config_snapshot` was captured do not have an event-time snapshot and cannot be safely classified from today's PLC configuration. Events with older snapshot shapes may have only per-tag mapping data. Existing snapshots are not migrated using today's mapping and are not silently reclassified after workbook replacement. Such historical events can remain unclassified.
+
+Use the read-only diagnostic from `backend`:
+
+```powershell
+python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --limit 100
+```
+
+`--station-id` expects the station's configured identifier, not its database primary key. Review:
+
+- the raw result value stored in the event;
+- the snapshot result-role tag and its state mapping;
+- the measurement tags captured in that same snapshot;
+- each measurement's include flag;
+- station-level measurement mapping metadata or each tag's own mapping; and
+- whether the PLC actually reported the test values during the event.
+
+Do not backfill old event snapshots with current tag mappings unless there is an explicit, independently validated historical mapping source.
+
+## Ideal cycle time and station schedules
+
+Ideal cycle time is configured per line as a default or per station as an override. A station selects `INHERIT` or `CUSTOM` for cycle time independently from its shift schedule mode.
+
+- Inherited cycle time reads the current line default.
+- Custom cycle time reads the station's `ideal_cycle_time_seconds`.
+- Blank/unset ideal cycle time remains unavailable; no value is assumed.
+- The station ideal is the expected processing time for one unit on one PLC and is used by OEE Performance and theoretical capacity.
+
+Station Status also has a separate station-specific `idle_timeout_minutes`. It is not the ideal cycle time and it is not inherited from the line. Blank disables no-result inactivity monitoring for that station.
+
+The line can define enabled shifts and breaks. A station can inherit that schedule or select a custom station schedule. Times use `PRODUCTION_REPORTING_TIMEZONE`; an end time at or before the start time continues into the next local day. The station no-result idle clock accumulates only in enabled shift time outside enabled breaks and maintenance.
+
+## Physical machine-state signal
+
+To collect physical machine running/idle time:
+
+1. Assign the relevant PLC tag the `machine_state` role in the workbook.
+2. Configure the station's running and stopped raw-value lists in **Stations / Production analytics** or the station configuration API.
+3. Optionally set a per-station machine-state idle alert threshold.
+
+A PLC may have at most one `machine_state` tag. The collector reads it through that PLC's existing adapter and classifies it using the station's configured value lists. Missing tags/mapping, failed reads, disconnected PLCs and unrecognized values are represented as unknown. There is no default machine-state tag or raw value.
+
+## Overall Equipment Effectiveness
+
+OEE uses the station's effective ideal cycle time and shift schedule:
+
+- Availability = operating seconds ÷ net scheduled seconds × 100.
+- Performance = ideal cycle time × PASS/FAIL cycles ÷ operating seconds × 100.
+- Quality = PASS cycles ÷ total PASS/FAIL cycles × 100.
+- OEE = Availability × Performance × Quality ÷ 10,000.
+
+Net scheduled time is enabled shift time less enabled breaks and maintenance. The availability idle input is estimated from station-level gaps between production results, beyond the 60-second default result-gap grace. It is not a physical machine-state interval and is not Station Status's configured no-result timeout. Performance is not capped by the backend.
+
+For line and plant results, the API combines additive station inputs and recalculates the ratios. Missing required inputs can make OEE unavailable; the dashboard does not silently average percentages from only configured stations.
+
+## Local verification
+
+From the repository root:
+
+```powershell
+# Backend
+cd backend
+python manage.py check
+python manage.py makemigrations --check --dry-run
+python manage.py test core.tests.test_plc_excel
+python manage.py test core.tests.test_failure_analysis
+python manage.py test collector.tests.test_event_persistence
+
+# Optional database synchronization
+python manage.py sync_station_tables
+```
+
+For a safe collector check, keep `COLLECTION_ENABLED=false` while editing configuration, then set `PLC_MODE=mock` and `COLLECTION_ENABLED=true` after the database configuration is verified. The mock adapter does not simulate a complete physical production cycle; use automated tests to validate detector transitions.
+
+Never commit `.env`, private JSON configuration, real PLC IPs, rack/slot details that are confidential, passwords or SMTP credentials.
