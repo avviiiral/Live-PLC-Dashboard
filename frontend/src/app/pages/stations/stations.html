@@ -2,7 +2,7 @@
   <div>
     <div class="eyebrow">PLANT OPERATIONS / STATIONS</div>
     <h1>Stations</h1>
-    <p>Ideal cycle times, station-specific IDLE timeouts, shifts and breaks.</p>
+    <p>Configure cycle time, shift hours, breaks and IDLE timeout independently for each station.</p>
   </div>
   <span class="access-pill">{{ auth.user()?.role_label || 'ASSIGNED SCOPE' }}</span>
 </section>
@@ -12,8 +12,8 @@
 } @else {
   <section class="panel">
     <div class="panel-title">
-      <div><span class="step">01</span><strong>Select production line and station</strong></div>
-      <small>Line defaults apply to every station that inherits them</small>
+      <div><span class="step">01</span><strong>Select a production line and station</strong></div>
+      <small>All production settings are saved separately for the selected station</small>
     </div>
     <div class="selectors">
       <label>Plant
@@ -44,56 +44,10 @@
     @if (hierarchyError()) { <div class="notice error spaced" role="alert">{{ hierarchyError() }}</div> }
   </section>
 
-  @if (selectedLine()) {
-    <section class="panel" aria-labelledby="line-defaults-title">
-      <div class="panel-title">
-        <div><span class="step">02</span><strong id="line-defaults-title">Production line defaults</strong></div>
-        @if (lineState.dirty()) { <span class="unsaved">Unsaved changes</span> }
-      </div>
-      @if (lineState.loading()) {
-        <p class="muted" role="status">Loading production line schedule…</p>
-      } @else if (line(); as data) {
-        <div class="cycle-grid">
-          <label>Default ideal cycle time (seconds per part)
-            <input name="lineCycleTime" type="number" min="0.001" step="0.001" inputmode="decimal"
-              [(ngModel)]="lineCycleDraft" (ngModelChange)="lineState.dirty.set(true)" placeholder="Not configured" [readonly]="!canEditSchedule()" />
-          </label>
-          <p class="muted">Set the IDLE timeout separately for each station in minutes. Only scheduled shift time outside breaks and maintenance counts.</p>
-        </div>
-        <h3>Shifts and breaks</h3>
-        <app-shift-editor [shifts]="lineShifts" [readOnly]="!canEditSchedule()" (changed)="lineState.dirty.set(true)" />
-        <div class="inheriting">
-          <strong>Stations inheriting these defaults</strong>
-          @for (item of data.inheriting_stations; track item.id) {
-            <span class="chip">{{ item.name }} · {{ item.inherits_cycle_time && item.inherits_schedule ? 'cycle time and schedule' : item.inherits_cycle_time ? 'cycle time' : 'schedule' }}</span>
-          } @empty {
-            <span class="muted">No station inherits from this line.</span>
-          }
-        </div>
-      }
-      @for (problem of lineState.dirty() ? lineProblems() : []; track $index) {
-        <div class="notice warning">{{ problem }}</div>
-      }
-      @for (error of lineState.errors(); track $index) { <div class="notice error" role="alert">{{ error }}</div> }
-      @if (lineState.message()) { <div class="notice success" role="status">{{ lineState.message() }}</div> }
-      @if (line()) {
-        @if (canEditSchedule()) {
-          <div class="actions">
-            <button class="primary" type="button" (click)="saveLine()" [disabled]="lineState.saving() || !lineState.dirty()">
-              {{ lineState.saving() ? 'Saving…' : 'Save line defaults' }}
-            </button>
-          </div>
-        } @else {
-          <p class="muted">Read-only access: your role can view this line schedule but cannot change it.</p>
-        }
-      }
-    </section>
-  }
-
   @if (selectedStation()) {
     <section class="panel" aria-labelledby="station-config-title">
       <div class="panel-title">
-        <div><span class="step">03</span><strong id="station-config-title">Station configuration</strong></div>
+        <div><span class="step">02</span><strong id="station-config-title">Station configuration</strong></div>
         @if (stationState.dirty()) { <span class="unsaved">Unsaved changes</span> }
       </div>
       @if (stationState.loading()) {
@@ -107,13 +61,7 @@
           <div><dt>Status</dt><dd>{{ data.station.is_active ? 'Active' : 'Inactive' }}</dd></div>
         </dl>
 
-        <h3>Ideal cycle time <span class="source" [class.custom]="cycleMode === 'CUSTOM'">{{ sourceLabel(cycleMode) }}</span></h3>
-        <div class="mode" role="radiogroup" aria-label="Ideal cycle time source">
-          <label class="radio"><input type="radio" name="cycleMode" [checked]="cycleMode === 'INHERIT'" (change)="setCycleMode('INHERIT')" [disabled]="!canEditSchedule()" />
-            Inherit from line ({{ seconds(data.line_defaults.default_ideal_cycle_time_seconds) }})</label>
-          <label class="radio"><input type="radio" name="cycleMode" [checked]="cycleMode === 'CUSTOM'" (change)="setCycleMode('CUSTOM')" [disabled]="!canEditSchedule()" />
-            Custom for this station</label>
-        </div>
+        <h3>Ideal cycle time</h3>
         <div class="cycle-grid">
           @if (cycleMode === 'CUSTOM') {
             <label>Ideal cycle time (seconds per part)
@@ -133,25 +81,8 @@
           </div>
         </div>
 
-        <h3>Shifts and breaks <span class="source" [class.custom]="scheduleMode === 'CUSTOM'">{{ sourceLabel(scheduleMode) }}</span></h3>
-        <div class="mode" role="radiogroup" aria-label="Shift and break schedule source">
-          <label class="radio"><input type="radio" name="scheduleMode" [checked]="scheduleMode === 'INHERIT'" (change)="setScheduleMode('INHERIT')" [disabled]="!canEditSchedule()" />
-            Inherit from line</label>
-          <label class="radio"><input type="radio" name="scheduleMode" [checked]="scheduleMode === 'CUSTOM'" (change)="setScheduleMode('CUSTOM')" [disabled]="!canEditSchedule()" />
-            Custom for this station</label>
-        </div>
-        @if (scheduleMode === 'CUSTOM') {
-          <app-shift-editor [shifts]="stationShifts" [readOnly]="!canEditSchedule()" (changed)="stationState.dirty.set(true)" />
-        } @else {
-          <ul class="summary-list">
-            @for (shift of data.line_defaults.shifts; track $index) {
-              <li [class.off]="!shift.is_enabled">
-                <strong>{{ shift.name }}</strong> {{ shift.start_time }}–{{ shift.end_time }} · {{ dayLabels(shift.working_days) }}{{ shift.is_enabled ? '' : ' · disabled' }}
-                @for (item of shift.breaks; track $index) { <span class="chip">{{ item.name }} {{ item.start_time }}–{{ item.end_time }}{{ item.is_enabled ? '' : ' (disabled)' }}</span> }
-              </li>
-            } @empty { <li class="muted">The line has no shifts yet.</li> }
-          </ul>
-        }
+        <h3>Shifts and breaks</h3>
+        <app-shift-editor [shifts]="stationShifts" [readOnly]="!canEditSchedule()" (changed)="stationState.dirty.set(true)" />
 
         @for (problem of stationState.dirty() ? stationProblems() : []; track $index) {
           <div class="notice warning">{{ problem }}</div>
@@ -164,12 +95,12 @@
               {{ stationState.saving() ? 'Saving…' : 'Save station configuration' }}
             </button>
             <button class="secondary" type="button" (click)="restoreLineDefaults()"
-              [disabled]="stationState.saving() || (data.cycle_time_mode === 'INHERIT' && data.schedule_mode === 'INHERIT')">
-              Restore line defaults
+              [disabled]="stationState.saving()">
+              Clear station settings
             </button>
           </div>
         } @else {
-          <p class="muted">Read-only access: station cycle time and shifts are managed by an authorized Plant Head, Production Head or HOD / Manager.</p>
+          <p class="muted">Read-only access: your role cannot change this station’s production settings.</p>
         }
 
         <section class="effective" aria-labelledby="effective-title">
