@@ -199,8 +199,9 @@ export class HourlyFailureChart {
     return selection ? this.activeBar()?.segments.find((segment) => segment.code === selection.code) ?? null : null;
   });
   protected readonly ariaLabel = computed(() => {
-    const total = this.displayedBuckets().reduce((sum, bucket) => sum + bucket.fail, 0);
-    return `Hourly failures by reason, ${total} failed products. Focus a bar segment for its hour and reason.`;
+    const total = this.displayedBuckets().reduce((sum, bucket) =>
+      sum + this.visibleReasons().reduce((reasonTotal, reason) => reasonTotal + this.reasonCount(bucket.failure_reasons, reason.code), 0), 0);
+    return `Hourly failures by reason, ${total} classified test occurrences. Focus a bar segment for its hour and reason.`;
   });
 
   constructor() { trackWidth(inject(ElementRef), inject(DestroyRef), this.width); }
@@ -221,7 +222,7 @@ export class HourlyFailureChart {
     return MARGIN.top + this.plotHeight() - (value / this.maximum()) * this.plotHeight();
   }
   protected onKey(event: KeyboardEvent): void {
-    const last = this.availableBuckets().length - 1;
+    const last = this.displayedBuckets().length - 1;
     if (last < 0) return;
     const current = this.active();
     if (event.key === 'ArrowRight') {
