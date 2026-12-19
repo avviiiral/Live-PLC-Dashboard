@@ -83,7 +83,7 @@ interface HourBar {
         @if (activeBar(); as bar) {
           <div class="viz-tooltip" [style.left.px]="tooltipLeft()" [class.flip]="tooltipFlip()">
             <div class="viz-tooltip-title">{{ bar.bucket.label }}{{ bar.bucket.is_current ? ' (current hour)' : '' }}</div>
-            <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.total) }}</strong><span>units</span></div>
+            <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.total) }}</strong><span>Cycles</span></div>
             <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.pass) }}</strong><span><i class="viz-key pass"></i>PASS</span></div>
             <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.fail) }}</strong><span><i class="viz-key fail"></i>FAIL</span></div>
             <div class="viz-tooltip-row"><strong>{{ seconds(bar.bucket.avg_cycle_time_seconds) }}</strong><span>avg cycle</span></div>
