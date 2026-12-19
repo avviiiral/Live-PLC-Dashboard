@@ -136,6 +136,29 @@ describe('CycleTimeChart', () => {
     expect(text(fixture)).toContain('Samples / total');
   });
 
+  it('shows only hours with measured cycle-time or idle-gap data in the chart and table', () => {
+    const idleOnly = bucket(9);
+    idleOnly.idle_gap_count = 1;
+    idleOnly.idle_time_seconds = 75;
+    const fixture = render(CycleTimeChart, {
+      buckets: [bucket(8), bucket(9, 5, 0, 12), bucket(10), idleOnly, bucket(11, 4, 0, 14)], ideal: 12,
+    });
+
+    expect(all(fixture, 'circle.viz-marker').length).toBe(2);
+    expect(all(fixture, '.viz-tick').map((node) => node.textContent?.trim()).join(' ')).toContain('09:00');
+    expect(all(fixture, '.viz-tick').map((node) => node.textContent?.trim()).join(' ')).not.toContain('08:00');
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(all(fixture, 'tbody tr').length).toBe(3);
+    expect(text(fixture)).toContain('75s');
+  });
+
+  it('shows an empty state when only the ideal cycle time is configured', () => {
+    const fixture = render(CycleTimeChart, { buckets: [bucket(8), bucket(9)], ideal: 12 });
+    expect(fixture.nativeElement.querySelector('svg')).toBeNull();
+    expect(text(fixture)).toContain('No cycle-time or idle-gap measurements in this period');
+  });
+
   it('omits the ideal when none is configured and explains missing measurements', () => {
     const withoutIdeal = render(CycleTimeChart, { buckets: [bucket(9, 5, 0, 12)], ideal: null });
     expect(withoutIdeal.nativeElement.querySelector('line.ideal-line')).toBeNull();
