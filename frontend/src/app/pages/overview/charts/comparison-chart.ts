@@ -103,7 +103,7 @@ const VISIBLE_ROWS = 12;
     .stack { display:flex; flex:0 1 auto; min-width:0; max-width:calc(100% - 56px); height:14px; overflow:hidden; border-radius:0 4px 4px 0; }
     .bar { display:block; min-width:0; height:14px; }
     .pass-bar { background:#16a34a; }
-    .fail-bar { background:#dc2626; }
+    .fail-bar { background:var(--viz-fail, #D97706); }
     .track b { font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
     .num { font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
     .ideal { display:grid; } .ideal small { font-size:10.5px; color:var(--viz-muted); }
