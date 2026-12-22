@@ -260,8 +260,8 @@ interface RoleOption { code: string; name: string; }
     button{border:0;border-radius:7px;background:#315d3a;color:white;padding:10px 15px;font:inherit;font-size:12px;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}
     button.secondary{background:#eef2ed;color:#315d3a}button.danger{background:#fff0ee;color:#a33b35}
     .list-head{display:flex;justify-content:space-between;align-items:center;gap:16px}.table-wrap{overflow:auto;margin-top:15px}
-    table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:11px 9px;border-top:1px solid #edf0ec;vertical-align:top}
-    th{color:#718071;font-size:10px;text-transform:uppercase;white-space:nowrap}.actions{white-space:nowrap}.actions button{margin:2px}
+    table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:center;padding:11px 9px;border-top:1px solid #edf0ec;vertical-align:middle}
+    th{color:#718071;font-size:10px;text-transform:uppercase;white-space:nowrap}.actions{white-space:nowrap;text-align:center}.actions button{margin:2px}
     .status{color:#236b39;font-weight:700}.status.inactive{color:#a33b35}.message{padding:12px;border-radius:8px;margin-top:15px;font-size:13px}
     .error{background:#fff1f0;color:#a52820}.success{background:#edf7ef;color:#236b39}.password-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
     .password-card code{font-size:14px;user-select:all}.password-card p{margin-bottom:8px}.password-card button{flex-shrink:0}
