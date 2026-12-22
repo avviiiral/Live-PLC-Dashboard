@@ -14,7 +14,6 @@ interface ManagedUser {
   plant_names: string; line_names: string;
 }
 interface RoleOption { code: string; name: string; }
-interface PasswordResetUser { id: number; name: string; email: string; role_label: string; is_superuser: boolean; }
 
 @Component({
   selector: 'app-user-management',
@@ -28,31 +27,6 @@ interface PasswordResetUser { id: number; name: string; email: string; role_labe
 
       @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
       @if (success()) { <div class="message success" role="status">{{ success() }}</div> }
-
-      @if (resettingUser()) {
-        <div class="modal-backdrop" role="presentation" (click)="closeResetModal()">
-          <section class="edit-modal reset-modal" role="dialog" aria-modal="true" aria-labelledby="reset-password-title" (click)="$event.stopPropagation()">
-            <div class="modal-head">
-              <div><div class="eyebrow">SUPER USER ACTION</div><h2 id="reset-password-title">Reset user password</h2>
-                <p class="note">Set a new password for {{ resettingUser()?.name }} ({{ resettingUser()?.email }}).</p></div>
-              <button class="icon-close" type="button" aria-label="Close" (click)="closeResetModal()">×</button>
-            </div>
-            <label class="field">New password
-              <input [(ngModel)]="resetPassword" name="resetPassword" type="password" autocomplete="new-password">
-            </label>
-            <label class="field reset-confirm">Confirm new password
-              <input [(ngModel)]="confirmResetPassword" name="confirmResetPassword" type="password" autocomplete="new-password">
-            </label>
-            @if (resetError()) { <div class="message error" role="alert">{{ resetError() }}</div> }
-            <div class="modal-actions">
-              <button class="secondary" type="button" (click)="closeResetModal()" [disabled]="savingReset()">Cancel</button>
-              <button type="button" (click)="resetUserPassword()" [disabled]="savingReset()">
-                {{ savingReset() ? 'Resetting…' : 'Reset password' }}
-              </button>
-            </div>
-          </section>
-        </div>
-      }
 
       @if (editingUser()) {
         <div class="modal-backdrop" role="presentation" (click)="closeEditModal()">
@@ -77,6 +51,18 @@ interface PasswordResetUser { id: number; name: string; email: string; role_labe
               </label>
             </div>
             @if (isSuperuser()) {
+              <div class="password-edit-section">
+                <div class="assignment-title">Change password</div>
+                <p class="note">Leave both fields blank to keep the current password.</p>
+                <div class="form-grid">
+                  <label class="field">New password
+                    <input [(ngModel)]="editNewPassword" name="editNewPassword" type="password" autocomplete="new-password">
+                  </label>
+                  <label class="field">Confirm new password
+                    <input [(ngModel)]="editConfirmPassword" name="editConfirmPassword" type="password" autocomplete="new-password">
+                  </label>
+                </div>
+              </div>
               <label class="field modal-role">Role
                 <select [(ngModel)]="editForm.role" name="editRole">
                   @for (role of roleOptions(); track role.code) {
@@ -207,27 +193,6 @@ interface PasswordResetUser { id: number; name: string; email: string; role_labe
         </section>
       }
 
-      @if (isSuperuser()) {
-        <section class="card">
-          <div class="list-head"><div><h2>Password administration</h2><p class="note">Reset passwords for any account, including users without a production role.</p></div></div>
-          @if (!passwordResetUsers().length) { <p class="note">No accounts available.</p> } @else {
-            <div class="table-wrap">
-              <table>
-                <thead><tr><th>Name</th><th>Email / login</th><th>Role</th><th>Action</th></tr></thead>
-                <tbody>
-                  @for (account of passwordResetUsers(); track account.id) {
-                    <tr>
-                      <td>{{ account.name }}</td><td>{{ account.email }}</td><td>{{ account.role_label }}</td>
-                      <td class="actions"><button class="secondary" type="button" (click)="openResetModal(account)">Reset password</button></td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            </div>
-          }
-        </section>
-      }
-
       <section class="card">
         <div class="list-head">
           <div>
@@ -294,7 +259,7 @@ interface PasswordResetUser { id: number; name: string; email: string; role_labe
     .edit-modal{width:min(720px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#fff;border:1px solid #e4e9e2;border-radius:16px;padding:26px;box-shadow:0 24px 80px rgba(0,0,0,.24);color:#253329}
     .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:20px}.modal-head h2{font-size:22px;margin:0}.modal-head .eyebrow{margin-bottom:7px}
     .icon-close{width:34px;height:34px;padding:0;border-radius:50%;background:#eef2ed;color:#425444;font-size:22px;line-height:1}
-    .reset-confirm{margin-top:14px}.modal-role{margin-top:18px}.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px;padding-top:18px;border-top:1px solid #edf0ec}
+    .password-edit-section{margin-top:22px;padding-top:18px;border-top:1px solid #edf0ec}.password-edit-section .form-grid{margin-top:12px}.modal-role{margin-top:18px}.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px;padding-top:18px;border-top:1px solid #edf0ec}
     .edit-modal .assignment{padding-top:4px}.edit-modal .choices{max-height:160px;overflow:auto}
     @media(max-width:700px){.form-grid{grid-template-columns:1fr}.card{padding:16px}.list-head{align-items:flex-start}.password-card{align-items:flex-start}}
   `],
@@ -303,12 +268,8 @@ export class UserManagementPage implements OnInit {
   private readonly http = inject(HttpClient);
 
   readonly users = signal<ManagedUser[]>([]);
-  readonly passwordResetUsers = signal<PasswordResetUser[]>([]);
-  readonly resettingUser = signal<PasswordResetUser | null>(null);
-  readonly resetError = signal('');
-  readonly savingReset = signal(false);
-  resetPassword = '';
-  confirmResetPassword = '';
+  editNewPassword = '';
+  editConfirmPassword = '';
   readonly lines = signal<AccessLine[]>([]);
   readonly plants = signal<AccessPlant[]>([]);
   readonly roleOptions = signal<RoleOption[]>([]);
@@ -348,7 +309,6 @@ export class UserManagementPage implements OnInit {
         this.http.get<any>(apiBase() + '/users/', { withCredentials: true }),
       );
       this.users.set(response.users ?? []);
-      this.passwordResetUsers.set(response.password_reset_users ?? []);
       this.lines.set(response.lines ?? []);
       this.plants.set(response.plants ?? []);
       this.roleOptions.set(response.role_options ?? []);
@@ -427,6 +387,8 @@ export class UserManagementPage implements OnInit {
 
   editUser(user: ManagedUser): void {
     this.editError.set('');
+    this.editNewPassword = '';
+    this.editConfirmPassword = '';
     this.editForm = {
       name: user.name,
       surname: user.surname,
@@ -442,6 +404,8 @@ export class UserManagementPage implements OnInit {
   closeEditModal(): void {
     if (this.savingEdit()) return;
     this.editingUser.set(null);
+    this.editNewPassword = '';
+    this.editConfirmPassword = '';
     this.editError.set('');
   }
 
@@ -467,6 +431,18 @@ export class UserManagementPage implements OnInit {
     const email = this.editForm.email.trim();
     if (!name || !surname || !whatsapp || !email) {
       this.editError.set('First name, last name, WhatsApp number and email are required.');
+      return;
+    }
+    if (!this.isSuperuser() && (this.editNewPassword || this.editConfirmPassword)) {
+      this.editError.set('Only a Super User can change another account password.');
+      return;
+    }
+    if (!!this.editNewPassword !== !!this.editConfirmPassword) {
+      this.editError.set('Enter and confirm the new password, or leave both fields blank.');
+      return;
+    }
+    if (this.editNewPassword && this.editNewPassword !== this.editConfirmPassword) {
+      this.editError.set('New password and confirmation do not match.');
       return;
     }
     if (this.isSuperuser() && this.editForm.role !== 'HOD_MANAGER') {
@@ -502,59 +478,24 @@ export class UserManagementPage implements OnInit {
       await firstValueFrom(
         this.http.patch(apiBase() + '/users/' + user.id + '/', payload, { withCredentials: true }),
       );
+      if (this.isSuperuser() && this.editNewPassword) {
+        const password = this.editNewPassword;
+        await firstValueFrom(this.http.post(
+          apiBase() + '/users/' + user.id + '/password/',
+          { new_password: password, confirm_password: this.editConfirmPassword },
+          { withCredentials: true },
+        ));
+      }
+      const passwordWasChanged = this.isSuperuser() && !!this.editNewPassword;
       this.editingUser.set(null);
-      this.success.set('User details updated.');
+      this.editNewPassword = '';
+      this.editConfirmPassword = '';
+      this.success.set(passwordWasChanged ? 'User details and password updated.' : 'User details updated.');
       await this.load();
     } catch (error: any) {
       this.editError.set(error?.error?.detail ?? 'Could not update user.');
     } finally {
       this.savingEdit.set(false);
-    }
-  }
-
-  openResetModal(user: PasswordResetUser): void {
-    if (!this.isSuperuser()) return;
-    this.resetPassword = '';
-    this.confirmResetPassword = '';
-    this.resetError.set('');
-    this.resettingUser.set(user);
-  }
-
-  closeResetModal(): void {
-    if (this.savingReset()) return;
-    this.resettingUser.set(null);
-    this.resetPassword = '';
-    this.confirmResetPassword = '';
-    this.resetError.set('');
-  }
-
-  async resetUserPassword(): Promise<void> {
-    const user = this.resettingUser();
-    if (!user || !this.isSuperuser() || this.savingReset()) return;
-    this.resetError.set('');
-    if (!this.resetPassword || !this.confirmResetPassword) {
-      this.resetError.set('Enter and confirm the new password.');
-      return;
-    }
-    if (this.resetPassword !== this.confirmResetPassword) {
-      this.resetError.set('New password and confirmation do not match.');
-      return;
-    }
-    this.savingReset.set(true);
-    try {
-      const response = await firstValueFrom(this.http.post<any>(
-        apiBase() + '/users/' + user.id + '/password/',
-        { new_password: this.resetPassword, confirm_password: this.confirmResetPassword },
-        { withCredentials: true },
-      ));
-      this.resettingUser.set(null);
-      this.resetPassword = '';
-      this.confirmResetPassword = '';
-      this.success.set(response.detail ?? `Password reset successfully for ${user.email}.`);
-    } catch (error: any) {
-      this.resetError.set(error?.error?.detail ?? 'Could not reset this user password.');
-    } finally {
-      this.savingReset.set(false);
     }
   }
 
