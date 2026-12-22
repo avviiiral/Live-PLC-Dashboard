@@ -359,7 +359,7 @@ export class UserManagementPage implements OnInit {
     this.initialPassword.set('');
     const plantAssignmentRequired = this.requiresPlantAssignment(role);
     const assignment = plantAssignmentRequired ? this.selectedPlants() : this.selectedLines();
-    if (role !== 'MAINTENANCE' && (role !== 'HOD_MANAGER' || this.isSuperuser()) && !assignment.length) {
+    if (!(role === 'MAINTENANCE' && !this.isSuperuser()) && (role !== 'HOD_MANAGER' || this.isSuperuser()) && !assignment.length) {
       this.error.set(plantAssignmentRequired
         ? 'Select at least one plant for this account.'
         : 'Select at least one production line for this account.');
@@ -477,9 +477,7 @@ export class UserManagementPage implements OnInit {
     };
     if (this.isSuperuser()) {
       payload['role'] = this.editForm.role;
-      if (this.editForm.role === 'MAINTENANCE' && !this.isSuperuser()) {
-        // The backend derives Maintenance scope from the reporting HOD / Manager.
-      } else if (this.requiresPlantAssignment(this.editForm.role)) {
+      if (this.requiresPlantAssignment(this.editForm.role)) {
         payload['plant_ids'] = this.editForm.plant_ids;
         payload['line_ids'] = [];
       } else {
