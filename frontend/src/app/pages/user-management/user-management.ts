@@ -75,7 +75,7 @@ interface RoleOption { code: string; name: string; }
                   <div class="assignment-title">Inherited plant access</div>
                   <p>HOD / Manager inherits the creator's plant scope and reports to the Production Head assigned to that plant.</p>
                 </div>
-              } @else if (editForm.role === 'MAINTENANCE') {
+              } @else if (editForm.role === 'MAINTENANCE' && !isSuperuser()) {
                 <div class="assignment">
                   <div class="assignment-title">Inherited plant access</div>
                   <p>Maintenance automatically receives access to the active production lines in the assigned HOD / Manager's plant. No line selection is required.</p>
@@ -149,7 +149,7 @@ interface RoleOption { code: string; name: string; }
               <div class="assignment-title">Inherited plant access</div>
               <p>This HOD / Manager automatically receives access to all active lines in the creator's plant scope and reports to that plant's Production Head.</p>
             </div>
-          } @else if (selectedRole() === 'MAINTENANCE') {
+          } @else if (selectedRole() === 'MAINTENANCE' && !isSuperuser()) {
             <div class="assignment">
               <div class="assignment-title">Inherited plant access</div>
               <p>Maintenance automatically receives access to the active production lines in the assigned HOD / Manager's plant. No line selection is required.</p>
@@ -340,7 +340,7 @@ export class UserManagementPage implements OnInit {
   }
 
   requiresPlantAssignment(role: string): boolean {
-    return this.isPlantScopedRole(role) || (role === 'HOD_MANAGER' && this.isSuperuser());
+    return this.isPlantScopedRole(role) || ((role === 'HOD_MANAGER' || role === 'MAINTENANCE') && this.isSuperuser());
   }
 
   toggleLine(id: number, checked: boolean): void {
@@ -374,7 +374,7 @@ export class UserManagementPage implements OnInit {
         surname: this.surname.trim(),
         whatsapp_number: this.whatsapp.trim(),
         email: this.email.trim(),
-        ...(role === 'MAINTENANCE' || (role === 'HOD_MANAGER' && !this.isSuperuser())
+        ...( (role === 'MAINTENANCE' && !this.isSuperuser()) || (role === 'HOD_MANAGER' && !this.isSuperuser())
           ? {}
           : plantAssignmentRequired
             ? { plant_ids: this.selectedPlants() }
@@ -460,7 +460,7 @@ export class UserManagementPage implements OnInit {
       this.editError.set('New password and confirmation do not match.');
       return;
     }
-    if (this.isSuperuser() && this.editForm.role !== 'MAINTENANCE') {
+    if (this.isSuperuser()) {
       const plantAssignmentRequired = this.requiresPlantAssignment(this.editForm.role);
       const assignments = plantAssignmentRequired
         ? this.editForm.plant_ids : this.editForm.line_ids;
@@ -477,7 +477,7 @@ export class UserManagementPage implements OnInit {
     };
     if (this.isSuperuser()) {
       payload['role'] = this.editForm.role;
-      if (this.editForm.role === 'MAINTENANCE') {
+      if (this.editForm.role === 'MAINTENANCE' && !this.isSuperuser()) {
         // The backend derives Maintenance scope from the reporting HOD / Manager.
       } else if (this.requiresPlantAssignment(this.editForm.role)) {
         payload['plant_ids'] = this.editForm.plant_ids;
