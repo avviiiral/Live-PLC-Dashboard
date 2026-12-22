@@ -240,6 +240,21 @@ describe('ComparisonChart', () => {
     expect(text(fixture)).toContain('Not set');
   });
 
+  it('can hide average cycle time for the Output by PLC chart in chart and table views', () => {
+    const fixture = render(ComparisonChart, { rows, showAverageCycleTime: false });
+
+    expect(text(fixture)).not.toContain('Avg cycle');
+    expect(all(fixture, '.head > span').length).toBe(4);
+    expect(all(fixture, '.row > span, .row > button').length).toBe(4);
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(text(fixture)).not.toContain('Avg cycle');
+    expect(all(fixture, 'thead th').length).toBe(4);
+    expect(all(fixture, 'tbody tr td').length).toBe(3);
+  });
+
   it('emits the station to open', () => {
     const fixture = render(ComparisonChart, { rows });
     const opened: number[] = [];
