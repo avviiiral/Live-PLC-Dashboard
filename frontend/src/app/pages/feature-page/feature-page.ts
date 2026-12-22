@@ -122,42 +122,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
           @if (passwordMessage) { <p class="settings-status" role="status">{{ passwordMessage }}</p> }
         </section>
 
-        @if (auth.user()?.can_manage_users || auth.user()?.is_superuser) {
-          <section class="settings-card password-settings" aria-labelledby="managed-password-title">
-            <div class="settings-copy">
-              <h2 id="managed-password-title">{{ auth.user()?.is_superuser ? 'Manage all account passwords' : 'Manage subordinate passwords' }}</h2>
-              <p>{{ auth.user()?.is_superuser ? 'As Super User, you can reset any account password.' : 'You can reset passwords for users anywhere below your position in the reporting hierarchy.' }} Passwords are reset, never displayed.</p>
-            </div>
-            @if (managedPasswordUsers().length) {
-              <form class="password-form" (ngSubmit)="resetManagedPassword()">
-                <label>User account
-                  <select name="managedUserId" [(ngModel)]="managedUserId" required>
-                    <option [ngValue]="null">Select user</option>
-                    @for (item of managedPasswordUsers(); track item.id) {
-                      @if (item.id !== auth.user()?.id) {
-                        <option [ngValue]="item.id">{{ item.name }} · {{ item.role_label }} · {{ item.email }}</option>
-                      }
-                    }
-                  </select>
-                </label>
-                <label>New password
-                  <input type="password" name="managedNewPassword" [(ngModel)]="managedNewPassword" autocomplete="new-password" required>
-                </label>
-                <label>Confirm new password
-                  <input type="password" name="managedConfirmPassword" [(ngModel)]="managedConfirmPassword" autocomplete="new-password" required>
-                </label>
-                <button class="settings-action" type="submit" [disabled]="managedPasswordSaving || managedUserId === null">
-                  {{ managedPasswordSaving ? 'Resetting…' : 'Reset selected user password' }}
-                </button>
-              </form>
-              <p class="password-hint">Use a password that is not based on the user's name, username or email. Django's configured password rules are enforced.</p>
-            } @else {
-              <p class="settings-note">No subordinate accounts are currently available for password reset.</p>
-            }
-            @if (managedPasswordError) { <p class="settings-error" role="alert">{{ managedPasswordError }}</p> }
-            @if (managedPasswordMessage) { <p class="settings-status" role="status">{{ managedPasswordMessage }}</p> }
-          </section>
-        }
+
       } @else {
         <div class="feature-placeholder">
           <div class="placeholder-symbol">↗</div>
