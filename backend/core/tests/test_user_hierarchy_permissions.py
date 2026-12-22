@@ -153,6 +153,24 @@ class UserHierarchyAndPermissionTests(APITestCase):
         }, format="json")
         self.assertEqual(production_head_response.status_code, 201, production_head_response.data)
         production_head = User.objects.get(email="production.head@example.com")
+        production_head_profile = UserProfile.objects.get(user=production_head)
+        self.assertEqual(production_head_profile.manager_id, plant_head_profile.pk)
+
+        # A Super User assigning the same plant must resolve the same Plant Head,
+        # rather than creating another manager-less top-level account.
+        self.client.force_authenticate(self.admin)
+        admin_created_production_head = self.client.post(api("users/"), {
+            "name": "Second", "surname": "Production Head",
+            "email": "second.production.head@example.com",
+            "whatsapp_number": "+910000000010", "role": "PRODUCTION_HEAD",
+            "plant_ids": [self.plant_one.pk],
+        }, format="json")
+        self.assertEqual(admin_created_production_head.status_code, 201, admin_created_production_head.data)
+        second_production_head = User.objects.get(email="second.production.head@example.com")
+        self.assertEqual(
+            UserProfile.objects.get(user=second_production_head).manager_id,
+            plant_head_profile.pk,
+        )
 
         self.client.force_authenticate(production_head)
         production_head_list = self.client.get(api("users/"))
