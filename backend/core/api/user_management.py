@@ -62,17 +62,18 @@ def _profile_scope(profile):
     }
 
 
-def _plant_head_for_plants(plant_ids):
+def _plant_head_for_plants(plant_ids, exclude_profile_id=None):
     """Resolve the single Plant Head responsible for every selected plant."""
     manager_ids = set()
     for plant_id in plant_ids:
-        matches = list(
-            UserProfile.objects.filter(
-                role__code="PLANT_HEAD",
-                assigned_lines__plant_id=plant_id,
-                user__is_active=True,
-            ).distinct()
+        candidates = UserProfile.objects.filter(
+            role__code="PLANT_HEAD",
+            assigned_lines__plant_id=plant_id,
+            user__is_active=True,
         )
+        if exclude_profile_id is not None:
+            candidates = candidates.exclude(pk=exclude_profile_id)
+        matches = list(candidates.distinct())
         if not matches:
             return None, "Assign a Plant Head to every selected plant before assigning a Production Head."
         if len(matches) > 1:
@@ -371,7 +372,7 @@ class UserManagementView(APIView):
                 if represented_plant_ids != set(plant_ids):
                     return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
                 if role_code == "PRODUCTION_HEAD":
-                    manager_profile, manager_error = _plant_head_for_plants(plant_ids)
+                    manager_profile, manager_error = _plant_head_for_plants(plant_ids, exclude_profile_id=target.pk)
                     if manager_error:
                         return Response({"detail": manager_error}, status=400)
                     target.manager = manager_profile
