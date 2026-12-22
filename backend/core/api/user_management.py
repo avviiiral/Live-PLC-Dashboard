@@ -417,7 +417,10 @@ class UserManagementView(APIView):
                 parent_plants = allowed_plant_queryset(parent_user)
                 parent_lines = allowed_line_queryset(parent_user)
             else:
-                if role_code not in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
+                # Super Users are the root of the account hierarchy. A
+                # manager-less account must therefore remain a Plant Head;
+                # Production Heads always report to a Plant Head.
+                if role_code != "PLANT_HEAD":
                     return Response({"detail": "A top-level account without a manager must remain a Plant Head."}, status=400)
                 parent_plants = allowed_plant_queryset(request.user)
                 parent_lines = allowed_line_queryset(request.user)
