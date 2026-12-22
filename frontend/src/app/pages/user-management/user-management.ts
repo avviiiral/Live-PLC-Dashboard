@@ -70,12 +70,12 @@ interface RoleOption { code: string; name: string; }
                   }
                 </select>
               </label>
-              @if (editForm.role === 'HOD_MANAGER') {
+              @if (editForm.role === 'HOD_MANAGER' && !isSuperuser()) {
                 <div class="assignment">
                   <div class="assignment-title">Inherited plant access</div>
-                  <p>HOD / Manager inherits all active lines in the manager's assigned plant scope.</p>
+                  <p>HOD / Manager inherits the creator's plant scope and reports to the Production Head assigned to that plant.</p>
                 </div>
-              } @else if (isPlantScopedRole(editForm.role)) {
+              } @else if (requiresPlantAssignment(editForm.role)) {
                 <div class="assignment">
                   <div class="assignment-title">Assign plant(s)</div>
                   <div class="choices">
@@ -139,12 +139,12 @@ interface RoleOption { code: string; name: string; }
             </label>
           </div>
 
-          @if (selectedRole() === 'HOD_MANAGER') {
+          @if (selectedRole() === 'HOD_MANAGER' && !isSuperuser()) {
             <div class="assignment">
               <div class="assignment-title">Inherited plant access</div>
-              <p>This HOD / Manager automatically receives access to all active lines in the Production Head's assigned plant(s). No line assignment is required.</p>
+              <p>This HOD / Manager automatically receives access to all active lines in the creator's plant scope and reports to that plant's Production Head.</p>
             </div>
-          } @else if (isPlantScopedRole(selectedRole())) {
+          } @else if (requiresPlantAssignment(selectedRole())) {
             <div class="assignment">
               <div class="assignment-title">Assign plant(s)</div>
               <p>All active production lines in the selected plant(s) will be included.</p>
@@ -329,6 +329,10 @@ export class UserManagementPage implements OnInit {
     return role === 'PLANT_HEAD' || role === 'PRODUCTION_HEAD';
   }
 
+  requiresPlantAssignment(role: string): boolean {
+    return this.isPlantScopedRole(role) || (role === 'HOD_MANAGER' && this.isSuperuser());
+  }
+
   toggleLine(id: number, checked: boolean): void {
     this.selectedLines.update((items) => checked ? [...items, id] : items.filter((item) => item !== id));
   }
@@ -343,9 +347,10 @@ export class UserManagementPage implements OnInit {
     this.error.set('');
     this.success.set('');
     this.initialPassword.set('');
-    const assignment = this.isPlantScopedRole(role) ? this.selectedPlants() : this.selectedLines();
-    if (role !== 'HOD_MANAGER' && !assignment.length) {
-      this.error.set(this.isPlantScopedRole(role)
+    const plantAssignmentRequired = this.requiresPlantAssignment(role);
+    const assignment = plantAssignmentRequired ? this.selectedPlants() : this.selectedLines();
+    if ((role !== 'HOD_MANAGER' || this.isSuperuser()) && !assignment.length) {
+      this.error.set(plantAssignmentRequired
         ? 'Select at least one plant for this account.'
         : 'Select at least one production line for this account.');
       return;
@@ -359,9 +364,9 @@ export class UserManagementPage implements OnInit {
         surname: this.surname.trim(),
         whatsapp_number: this.whatsapp.trim(),
         email: this.email.trim(),
-        ...(role === 'HOD_MANAGER'
+        ...(role === 'HOD_MANAGER' && !this.isSuperuser()
           ? {}
-          : this.isPlantScopedRole(role)
+          : plantAssignmentRequired
             ? { plant_ids: this.selectedPlants() }
             : { line_ids: this.selectedLines() }),
       };
@@ -445,11 +450,12 @@ export class UserManagementPage implements OnInit {
       this.editError.set('New password and confirmation do not match.');
       return;
     }
-    if (this.isSuperuser() && this.editForm.role !== 'HOD_MANAGER') {
-      const assignments = this.isPlantScopedRole(this.editForm.role)
+    if (this.isSuperuser()) {
+      const plantAssignmentRequired = this.requiresPlantAssignment(this.editForm.role);
+      const assignments = plantAssignmentRequired
         ? this.editForm.plant_ids : this.editForm.line_ids;
       if (!assignments.length) {
-        this.editError.set(this.isPlantScopedRole(this.editForm.role)
+        this.editError.set(plantAssignmentRequired
           ? 'Select at least one plant for this role.'
           : 'Select at least one production line for this role.');
         return;
@@ -461,10 +467,7 @@ export class UserManagementPage implements OnInit {
     };
     if (this.isSuperuser()) {
       payload['role'] = this.editForm.role;
-      if (this.editForm.role === 'HOD_MANAGER') {
-        payload['plant_ids'] = [];
-        payload['line_ids'] = [];
-      } else if (this.isPlantScopedRole(this.editForm.role)) {
+      if (this.requiresPlantAssignment(this.editForm.role)) {
         payload['plant_ids'] = this.editForm.plant_ids;
         payload['line_ids'] = [];
       } else {
