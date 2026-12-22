@@ -282,7 +282,21 @@ class UserManagementView(APIView):
                 if represented != set(plant_ids):
                     return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
             else:
-                assignment_lines = allowed_line_queryset(request.user)
+                allowed_lines = allowed_line_queryset(request.user)
+                # The Maintenance form does not assign a specific line: the
+                # account inherits the manager's full active plant scope.
+                # Still validate legacy/API line_ids when supplied so an
+                # out-of-scope line cannot be silently accepted.
+                supplied_line_ids = request.data.get("line_ids")
+                if supplied_line_ids is not None:
+                    line_ids, error = _clean_id_list(supplied_line_ids, "production lines")
+                    if line_ids is None:
+                        return Response({"detail": error}, status=400)
+                    if allowed_lines.filter(pk__in=line_ids).count() != len(line_ids):
+                        return Response({
+                            "detail": "One or more selected production lines are outside your access scope."
+                        }, status=403)
+                assignment_lines = allowed_lines
                 if not assignment_lines.exists():
                     return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
         else:
