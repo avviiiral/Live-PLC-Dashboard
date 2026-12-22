@@ -201,7 +201,9 @@ class UserHierarchyAndPermissionTests(APITestCase):
         }, format="json")
         self.assertEqual(manager_response.status_code, 201, manager_response.data)
         manager = User.objects.get(email="hod.manager@example.com")
-        self.assertEqual(set(UserProfile.objects.get(user=manager).assigned_lines.values_list("pk", flat=True)), {self.line_a.pk, self.line_b.pk})
+        manager_profile = UserProfile.objects.get(user=manager)
+        self.assertEqual(set(manager_profile.assigned_lines.values_list("pk", flat=True)), {self.line_a.pk, self.line_b.pk})
+        self.assertEqual(manager_profile.manager_id, UserProfile.objects.get(user=production_head).pk)
 
         self.client.force_authenticate(manager)
         self.assertEqual(
@@ -220,6 +222,10 @@ class UserHierarchyAndPermissionTests(APITestCase):
         }, format="json")
         self.assertEqual(line_head.status_code, 201, line_head.data)
         self.assertEqual(maintenance.status_code, 201, maintenance.data)
+        line_head_profile = UserProfile.objects.get(user__email="line.head@example.com")
+        maintenance_profile = UserProfile.objects.get(user__email="maintenance@example.com")
+        self.assertEqual(line_head_profile.manager_id, manager_profile.pk)
+        self.assertEqual(maintenance_profile.manager_id, manager_profile.pk)
 
         outside_line = self.client.post(api("users/"), {
             "name": "Outside", "surname": "Line", "email": "outside.line@example.com",
