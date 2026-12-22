@@ -266,11 +266,25 @@ class UserManagementView(APIView):
                     "detail": "Each assigned plant must contain at least one active production line."
                 }, status=400)
         elif role_code == "MAINTENANCE":
-            # Maintenance inherits the HOD / Manager's plant-wide line scope.
-            # No individual production-line selection is required.
-            assignment_lines = allowed_line_queryset(request.user)
-            if not assignment_lines.exists():
-                return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
+            # Maintenance receives all active lines in its plant scope; users
+            # never select individual production lines for this role.
+            if request.user.is_superuser:
+                plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+                if plant_ids is None:
+                    return Response({"detail": error}, status=400)
+                selected_plants = allowed_plant_queryset(request.user).filter(pk__in=plant_ids)
+                if selected_plants.count() != len(plant_ids):
+                    return Response({"detail": "One or more selected plants are unavailable."}, status=400)
+                assignment_lines = ProductionLine.objects.filter(
+                    plant__in=selected_plants, is_active=True, plant__is_active=True
+                )
+                represented = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+                if represented != set(plant_ids):
+                    return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+            else:
+                assignment_lines = allowed_line_queryset(request.user)
+                if not assignment_lines.exists():
+                    return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
         else:
             line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
             if line_ids is None:
@@ -449,9 +463,23 @@ class UserManagementView(APIView):
                         return Response({"detail": manager_error}, status=400)
                     target.manager = manager_profile
             elif role_code == "MAINTENANCE":
-                # Keep Maintenance scoped to the manager's plant, without
-                # requiring a manually selected production line.
-                assignment_lines = parent_lines
+                # Maintenance inherits every active line in the selected plant
+                # scope; individual production-line assignment is not exposed.
+                if "plant_ids" in request.data:
+                    plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+                    if plant_ids is None:
+                        return Response({"detail": error}, status=400)
+                    selected_plants = parent_plants.filter(pk__in=plant_ids)
+                    if selected_plants.count() != len(plant_ids):
+                        return Response({"detail": "One or more selected plants are outside the manager's access scope."}, status=403)
+                    assignment_lines = ProductionLine.objects.filter(
+                        plant__in=selected_plants, is_active=True, plant__is_active=True
+                    )
+                    represented = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+                    if represented != set(plant_ids):
+                        return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+                else:
+                    assignment_lines = parent_lines
                 if not assignment_lines.exists():
                     return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
                 manager_profile, manager_error = _role_manager_for_plants(
