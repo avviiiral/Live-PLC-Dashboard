@@ -62,6 +62,28 @@ def _profile_scope(profile):
     }
 
 
+def _plant_head_for_plants(plant_ids):
+    """Resolve the single Plant Head responsible for every selected plant."""
+    manager_ids = set()
+    for plant_id in plant_ids:
+        matches = list(
+            UserProfile.objects.filter(
+                role__code="PLANT_HEAD",
+                assigned_lines__plant_id=plant_id,
+                user__is_active=True,
+            ).distinct()
+        )
+        if not matches:
+            return None, "Assign a Plant Head to every selected plant before assigning a Production Head."
+        if len(matches) > 1:
+            return None, "A selected plant has more than one active Plant Head. Resolve the Plant Head assignment first."
+        manager_ids.add(matches[0].pk)
+
+    if len(manager_ids) != 1:
+        return None, "The selected plants belong to different Plant Heads. A Production Head can report to only one Plant Head."
+    return UserProfile.objects.get(pk=manager_ids.pop()), None
+
+
 class UserManagementView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -224,8 +246,16 @@ class UserManagementView(APIView):
             role, _ = Role.objects.get_or_create(
                 code=role_code, defaults={"name": ROLE_LABELS[role_code]},
             )
+            manager_profile = profile
+            if role_code == "PRODUCTION_HEAD":
+                selected_plant_ids = list(
+                    assignment_lines.values_list("plant_id", flat=True).distinct()
+                )
+                manager_profile, manager_error = _plant_head_for_plants(selected_plant_ids)
+                if manager_error:
+                    raise ValidationError(manager_error)
             created_profile = UserProfile.objects.create(
-                user=user, role=role, manager=profile, whatsapp_number=whatsapp,
+                user=user, role=role, manager=manager_profile, whatsapp_number=whatsapp,
             )
             created_profile.assigned_lines.set(assignment_lines)
 
@@ -305,14 +335,14 @@ class UserManagementView(APIView):
 
             if target.manager_id:
                 parent_user = target.manager.user
-                if role_code not in child_roles_for(parent_user):
+                if role_code != "PRODUCTION_HEAD" and role_code not in child_roles_for(parent_user):
                     return Response({
                         "detail": "The selected role is not valid beneath this user's manager."
                     }, status=400)
                 parent_plants = allowed_plant_queryset(parent_user)
                 parent_lines = allowed_line_queryset(parent_user)
             else:
-                if role_code != "PLANT_HEAD":
+                if role_code not in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
                     return Response({"detail": "A top-level account without a manager must remain a Plant Head."}, status=400)
                 parent_plants = allowed_plant_queryset(request.user)
                 parent_lines = allowed_line_queryset(request.user)
@@ -339,6 +369,11 @@ class UserManagementView(APIView):
                 represented_plant_ids = set(assignment_lines.values_list("plant_id", flat=True).distinct())
                 if represented_plant_ids != set(plant_ids):
                     return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+                if role_code == "PRODUCTION_HEAD":
+                    manager_profile, manager_error = _plant_head_for_plants(plant_ids)
+                    if manager_error:
+                        return Response({"detail": manager_error}, status=400)
+                    target.manager = manager_profile
             else:
                 line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
                 if line_ids is None:
