@@ -35,14 +35,16 @@ const VISIBLE_ROWS = 12;
       <div class="viz-table-wrap">
         <table class="viz-table">
           <thead><tr>
-            <th scope="col">{{ itemLabel() }}</th><th scope="col">Output (PASS)</th><th scope="col">FAIL</th><th scope="col">PASS rate</th><th scope="col">Avg cycle</th>
+            <th scope="col">{{ itemLabel() }}</th><th scope="col">Output (PASS)</th><th scope="col">FAIL</th><th scope="col">PASS rate</th>
+            @if (showAverageCycleTime()) { <th scope="col">Avg cycle</th> }
             @if (showIdeal()) { <th scope="col">Ideal</th><th scope="col">Against ideal</th> }
           </tr></thead>
           <tbody>
             @for (row of ranked(); track row.id) {
               <tr>
                 <th scope="row">{{ row.name }}@if (row.context) {<small> {{ row.context }}</small>}</th>
-                <td>{{ count(row.total) }}</td><td>{{ count(row.fail) }}</td><td>{{ percent(row.pass_rate) }}</td><td>{{ seconds(row.avg_cycle_time_seconds) }}</td>
+                <td>{{ count(row.total) }}</td><td>{{ count(row.fail) }}</td><td>{{ percent(row.pass_rate) }}</td>
+                @if (showAverageCycleTime()) { <td>{{ seconds(row.avg_cycle_time_seconds) }}</td> }
                 @if (showIdeal()) { <td>{{ idealText(row) }}</td><td>{{ deviation(row) }}</td> }
               </tr>
             }
@@ -50,9 +52,10 @@ const VISIBLE_ROWS = 12;
         </table>
       </div>
     } @else {
-      <div class="grid" [class.with-ideal]="showIdeal()" role="list">
+      <div class="grid" [class.with-ideal]="showIdeal()" [class.without-cycle-time]="!showAverageCycleTime()" role="list">
         <div class="head" aria-hidden="true">
-          <span>{{ itemLabel() }}</span><span>Output (PASS)</span><span class="num">FAIL</span><span class="num">PASS rate</span><span class="num">Avg cycle</span>
+          <span>{{ itemLabel() }}</span><span>Output (PASS)</span><span class="num">FAIL</span><span class="num">PASS rate</span>
+          @if (showAverageCycleTime()) { <span class="num">Avg cycle</span> }
           @if (showIdeal()) { <span class="num">Ideal</span> }
         </div>
         @for (row of visible(); track row.id) {
@@ -75,7 +78,7 @@ const VISIBLE_ROWS = 12;
             </span>
             <span class="num">{{ count(row.fail) }}</span>
             <span class="num">{{ percent(row.pass_rate) }}</span>
-            <span class="num">{{ seconds(row.avg_cycle_time_seconds) }}</span>
+            @if (showAverageCycleTime()) { <span class="num">{{ seconds(row.avg_cycle_time_seconds) }}</span> }
             @if (showIdeal()) {
               <span class="num ideal" [class.unset]="row.ideal_cycle_time_seconds == null">
                 {{ idealText(row) }}@if (deviation(row); as text) {<small>{{ text }}</small>}
@@ -92,6 +95,8 @@ const VISIBLE_ROWS = 12;
     .grid { display:grid; gap:2px; }
     .head, .row { display:grid; grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 52px 70px 74px; gap:14px; align-items:center; }
     .with-ideal .head, .with-ideal .row { grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 52px 70px 74px 92px; }
+    .without-cycle-time .head, .without-cycle-time .row { grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 52px 70px; }
+    .with-ideal.without-cycle-time .head, .with-ideal.without-cycle-time .row { grid-template-columns:minmax(110px,1.2fr) minmax(120px,2.4fr) 52px 70px 92px; }
     .head { font-size:11px; color:var(--viz-muted); padding:0 0 6px; border-bottom:1px solid var(--viz-grid); }
     .row { padding:9px 0; border-bottom:1px solid var(--viz-grid); }
     .row:last-child { border-bottom:0; }
@@ -122,6 +127,8 @@ export class ComparisonChart {
   readonly rows = input.required<ComparisonRow[]>();
   readonly itemLabel = input('Station');
   readonly showIdeal = input(false);
+  /** Whether the average measured cycle time column is displayed. */
+  readonly showAverageCycleTime = input(true);
   readonly emptyMessage = input('No stations are configured in this view.');
   readonly rowSelected = output<number>();
 
