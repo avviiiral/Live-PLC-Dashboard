@@ -374,6 +374,41 @@ class EmailNotificationHistoryAPITests(TestCase):
 
 
 class EmailDeliveryRetryTests(TestCase):
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        DEFAULT_FROM_EMAIL="IIoT 4.0 <alerts@example.test>",
+    )
+    def test_active_superusers_are_ccd_on_every_outgoing_message(self):
+        from core.services.email_delivery import _send
+
+        account("cc-root-1", "root1@example.test", superuser=True)
+        account("cc-root-2", "root2@example.test", superuser=True)
+
+        self.assertEqual(
+            _send("Subject", "Body", "<p>Body</p>", "manager@example.test"),
+            1,
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["manager@example.test"])
+        self.assertEqual(
+            set(mail.outbox[0].cc),
+            {"root1@example.test", "root2@example.test"},
+        )
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        DEFAULT_FROM_EMAIL="IIoT 4.0 <alerts@example.test>",
+    )
+    def test_superuser_primary_recipient_is_not_duplicated_in_cc(self):
+        from core.services.email_delivery import _send
+
+        account("cc-root-1", "root1@example.test", superuser=True)
+        account("cc-root-2", "root2@example.test", superuser=True)
+
+        self.assertEqual(_send("Subject", "Body", None, "root1@example.test"), 1)
+        self.assertEqual(mail.outbox[0].to, ["root1@example.test"])
+        self.assertEqual(mail.outbox[0].cc, ["root2@example.test"])
+
     def test_smtp_failure_is_persisted_and_retried_after_backoff(self):
         station = make_station(plcs=("PLC_01",))
         episode = StationIdleEpisode.objects.create(

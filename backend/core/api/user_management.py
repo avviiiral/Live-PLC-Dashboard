@@ -62,6 +62,53 @@ def _profile_scope(profile):
     }
 
 
+def _plant_head_for_plants(plant_ids, exclude_profile_id=None):
+    """Resolve the single Plant Head responsible for every selected plant."""
+    manager_ids = set()
+    for plant_id in plant_ids:
+        candidates = UserProfile.objects.filter(
+            role__code="PLANT_HEAD",
+            assigned_lines__plant_id=plant_id,
+            user__is_active=True,
+        )
+        if exclude_profile_id is not None:
+            candidates = candidates.exclude(pk=exclude_profile_id)
+        matches = list(candidates.distinct())
+        if not matches:
+            return None, "Assign a Plant Head to every selected plant before assigning a Production Head."
+        if len(matches) > 1:
+            return None, "A selected plant has more than one active Plant Head. Resolve the Plant Head assignment first."
+        manager_ids.add(matches[0].pk)
+
+    if len(manager_ids) != 1:
+        return None, "The selected plants belong to different Plant Heads. A Production Head can report to only one Plant Head."
+    return UserProfile.objects.get(pk=manager_ids.pop()), None
+
+
+
+def _role_manager_for_plants(plant_ids, role_code, role_label, exclude_profile_id=None):
+    """Resolve one active manager of the requested role across all selected plants."""
+    manager_ids = set()
+    for plant_id in plant_ids:
+        candidates = UserProfile.objects.filter(
+            role__code=role_code,
+            assigned_lines__plant_id=plant_id,
+            user__is_active=True,
+        )
+        if exclude_profile_id is not None:
+            candidates = candidates.exclude(pk=exclude_profile_id)
+        matches = list(candidates.distinct())
+        if not matches:
+            return None, f"Assign a {role_label} to every selected plant before assigning this role."
+        if len(matches) > 1:
+            return None, f"A selected plant has more than one active {role_label}. Resolve the hierarchy first."
+        manager_ids.add(matches[0].pk)
+
+    if len(manager_ids) != 1:
+        return None, f"The selected plants belong to different {role_label} accounts. A user can report to only one manager."
+    return UserProfile.objects.get(pk=manager_ids.pop()), None
+
+
 class UserManagementView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -186,9 +233,20 @@ class UserManagementView(APIView):
             return Response({"detail": "An account with this email already exists."}, status=400)
 
         assignment_lines = ProductionLine.objects.none()
-        if role_code == "HOD_MANAGER":
-            # HOD / Manager inherits all active lines in the creator's assigned
-            # plant scope; no individual line assignment is required.
+        if role_code == "HOD_MANAGER" and request.user.is_superuser:
+            plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+            if plant_ids is None:
+                return Response({"detail": error}, status=400)
+            selected_plants = allowed_plant_queryset(request.user).filter(pk__in=plant_ids)
+            if selected_plants.count() != len(plant_ids):
+                return Response({"detail": "One or more selected plants are unavailable."}, status=400)
+            assignment_lines = ProductionLine.objects.filter(
+                plant__in=selected_plants, is_active=True, plant__is_active=True
+            )
+            represented = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+            if represented != set(plant_ids):
+                return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+        elif role_code == "HOD_MANAGER":
             assignment_lines = allowed_line_queryset(request.user)
             if not assignment_lines.exists():
                 return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
@@ -207,6 +265,26 @@ class UserManagementView(APIView):
                 return Response({
                     "detail": "Each assigned plant must contain at least one active production line."
                 }, status=400)
+        elif role_code == "MAINTENANCE":
+            # Maintenance receives all active lines in its plant scope; users
+            # never select individual production lines for this role.
+            if request.user.is_superuser:
+                plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+                if plant_ids is None:
+                    return Response({"detail": error}, status=400)
+                selected_plants = allowed_plant_queryset(request.user).filter(pk__in=plant_ids)
+                if selected_plants.count() != len(plant_ids):
+                    return Response({"detail": "One or more selected plants are unavailable."}, status=400)
+                assignment_lines = ProductionLine.objects.filter(
+                    plant__in=selected_plants, is_active=True, plant__is_active=True
+                )
+                represented = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+                if represented != set(plant_ids):
+                    return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+            else:
+                assignment_lines = allowed_line_queryset(request.user)
+                if not assignment_lines.exists():
+                    return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
         else:
             line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
             if line_ids is None:
@@ -214,6 +292,25 @@ class UserManagementView(APIView):
             assignment_lines = allowed_line_queryset(request.user).filter(pk__in=line_ids)
             if assignment_lines.count() != len(line_ids):
                 return Response({"detail": "One or more selected production lines are outside your access scope."}, status=403)
+
+        manager_profile = profile
+        selected_plant_ids = list(
+            assignment_lines.values_list("plant_id", flat=True).distinct()
+        )
+        if role_code == "PRODUCTION_HEAD":
+            manager_profile, manager_error = _plant_head_for_plants(selected_plant_ids)
+        elif role_code == "HOD_MANAGER":
+            manager_profile, manager_error = _role_manager_for_plants(
+                selected_plant_ids, "PRODUCTION_HEAD", "Production Head",
+            )
+        elif role_code in {"LINE_HEAD", "MAINTENANCE"}:
+            manager_profile, manager_error = _role_manager_for_plants(
+                selected_plant_ids, "HOD_MANAGER", "HOD / Manager",
+            )
+        else:
+            manager_error = None
+        if manager_error:
+            return Response({"detail": manager_error}, status=400)
 
         password = secrets.token_urlsafe(16)
         with transaction.atomic():
@@ -225,7 +322,7 @@ class UserManagementView(APIView):
                 code=role_code, defaults={"name": ROLE_LABELS[role_code]},
             )
             created_profile = UserProfile.objects.create(
-                user=user, role=role, manager=profile, whatsapp_number=whatsapp,
+                user=user, role=role, manager=manager_profile, whatsapp_number=whatsapp,
             )
             created_profile.assigned_lines.set(assignment_lines)
 
@@ -305,14 +402,14 @@ class UserManagementView(APIView):
 
             if target.manager_id:
                 parent_user = target.manager.user
-                if role_code not in child_roles_for(parent_user):
+                if role_code != "PRODUCTION_HEAD" and role_code not in child_roles_for(parent_user):
                     return Response({
                         "detail": "The selected role is not valid beneath this user's manager."
                     }, status=400)
                 parent_plants = allowed_plant_queryset(parent_user)
                 parent_lines = allowed_line_queryset(parent_user)
             else:
-                if role_code != "PLANT_HEAD":
+                if role_code not in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
                     return Response({"detail": "A top-level account without a manager must remain a Plant Head."}, status=400)
                 parent_plants = allowed_plant_queryset(request.user)
                 parent_lines = allowed_line_queryset(request.user)
@@ -323,9 +420,30 @@ class UserManagementView(APIView):
             target.role = role
 
             if role_code == "HOD_MANAGER":
-                assignment_lines = parent_lines
+                if "plant_ids" in request.data:
+                    plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+                    if plant_ids is None:
+                        return Response({"detail": error}, status=400)
+                    selected_plants = parent_plants.filter(pk__in=plant_ids)
+                    if selected_plants.count() != len(plant_ids):
+                        return Response({"detail": "One or more selected plants are outside the manager's access scope."}, status=403)
+                    assignment_lines = ProductionLine.objects.filter(
+                        plant__in=selected_plants, is_active=True, plant__is_active=True
+                    )
+                    represented = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+                    if represented != set(plant_ids):
+                        return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+                else:
+                    assignment_lines = parent_lines
                 if not assignment_lines.exists():
-                    return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
+                    return Response({"detail": "The HOD / Manager account has no active plant scope."}, status=400)
+                selected_manager, manager_error = _role_manager_for_plants(
+                    list(assignment_lines.values_list("plant_id", flat=True).distinct()),
+                    "PRODUCTION_HEAD", "Production Head", exclude_profile_id=target.pk,
+                )
+                if manager_error:
+                    return Response({"detail": manager_error}, status=400)
+                target.manager = selected_manager
             elif role_code in PLANT_SCOPED_ROLES:
                 plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
                 if plant_ids is None:
@@ -339,6 +457,38 @@ class UserManagementView(APIView):
                 represented_plant_ids = set(assignment_lines.values_list("plant_id", flat=True).distinct())
                 if represented_plant_ids != set(plant_ids):
                     return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+                if role_code == "PRODUCTION_HEAD":
+                    manager_profile, manager_error = _plant_head_for_plants(plant_ids, exclude_profile_id=target.pk)
+                    if manager_error:
+                        return Response({"detail": manager_error}, status=400)
+                    target.manager = manager_profile
+            elif role_code == "MAINTENANCE":
+                # Maintenance inherits every active line in the selected plant
+                # scope; individual production-line assignment is not exposed.
+                if "plant_ids" in request.data:
+                    plant_ids, error = _clean_id_list(request.data.get("plant_ids"), "assigned plants")
+                    if plant_ids is None:
+                        return Response({"detail": error}, status=400)
+                    selected_plants = parent_plants.filter(pk__in=plant_ids)
+                    if selected_plants.count() != len(plant_ids):
+                        return Response({"detail": "One or more selected plants are outside the manager's access scope."}, status=403)
+                    assignment_lines = ProductionLine.objects.filter(
+                        plant__in=selected_plants, is_active=True, plant__is_active=True
+                    )
+                    represented = set(assignment_lines.values_list("plant_id", flat=True).distinct())
+                    if represented != set(plant_ids):
+                        return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
+                else:
+                    assignment_lines = parent_lines
+                if not assignment_lines.exists():
+                    return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
+                manager_profile, manager_error = _role_manager_for_plants(
+                    list(assignment_lines.values_list("plant_id", flat=True).distinct()),
+                    "HOD_MANAGER", "HOD / Manager", exclude_profile_id=target.pk,
+                )
+                if manager_error:
+                    return Response({"detail": manager_error}, status=400)
+                target.manager = manager_profile
             else:
                 line_ids, error = _clean_id_list(request.data.get("line_ids"), "production lines")
                 if line_ids is None:
@@ -346,6 +496,14 @@ class UserManagementView(APIView):
                 assignment_lines = parent_lines.filter(pk__in=line_ids)
                 if assignment_lines.count() != len(line_ids):
                     return Response({"detail": "One or more selected production lines are outside the manager's access scope."}, status=403)
+                if role_code == "LINE_HEAD":
+                    manager_profile, manager_error = _role_manager_for_plants(
+                        list(assignment_lines.values_list("plant_id", flat=True).distinct()),
+                        "HOD_MANAGER", "HOD / Manager", exclude_profile_id=target.pk,
+                    )
+                    if manager_error:
+                        return Response({"detail": manager_error}, status=400)
+                    target.manager = manager_profile
 
             target.assigned_lines.set(assignment_lines)
 

@@ -1,4 +1,4 @@
-﻿:host { display:block; color:#29352e; }
+﻿:host { display:block; color:#29352e; --viz-fail:#D97706; }
 h1, h2, h3 { margin:0; }
 
 .heading { display:flex; justify-content:space-between; align-items:flex-end; gap:20px; margin-bottom:20px; }
@@ -122,3 +122,44 @@ code { font-size:11.5px; background:#f1f4ef; padding:1px 5px; border-radius:4px;
 .monthly-totals b { color:#29352e; font-size:16px; margin-right:4px; font-variant-numeric:tabular-nums; }
 @media (max-width:640px) { .monthly-heading { flex-direction:column; } }
 
+
+
+/* Station dashboard chart launcher and full-screen chart preview. */
+.chart-launcher {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:12px; padding:13px 16px; margin:0 0 16px;
+  background:#fff; border:1px solid #e3e8e1; border-radius:10px;
+}
+.chart-launcher > strong { font-size:13px; }
+.chart-launcher-buttons { display:flex; flex-wrap:wrap; gap:8px; }
+.chart-launcher-buttons button {
+  border:1px solid #cbd7c8; border-radius:7px; background:#f7f9f6;
+  color:#365334; padding:8px 11px; font-size:12px; font-weight:650; cursor:pointer;
+}
+.chart-launcher-buttons button:hover { background:#edf3eb; border-color:#91a88b; }
+.chart-modal-backdrop {
+  position:fixed; inset:0; z-index:1000; display:grid; place-items:center;
+  padding:24px; background:rgba(15,25,19,.62);
+}
+.chart-modal {
+  width:min(1040px, 100%); max-height:min(88vh, 900px); overflow:auto;
+  padding:22px; background:#fff; border:1px solid #dce4da; border-radius:14px;
+  box-shadow:0 24px 80px rgba(0,0,0,.28);
+}
+.chart-modal-header {
+  display:flex; align-items:flex-start; justify-content:space-between; gap:16px;
+  margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid #e8ede6;
+}
+.chart-modal-header .eyebrow { font-size:10px; letter-spacing:.1em; color:#718071; font-weight:700; }
+.chart-modal-header h2 { margin-top:4px; font-size:19px; }
+.chart-modal-close {
+  flex:0 0 36px; width:36px; height:36px; border:1px solid #d8e0d6;
+  border-radius:8px; background:#fff; color:#354338; font-size:25px; line-height:1; cursor:pointer;
+}
+@media (max-width:640px) {
+  .chart-modal-backdrop { padding:10px; }
+  .chart-modal { padding:15px; max-height:94vh; }
+  .chart-launcher { align-items:flex-start; }
+  .chart-launcher-buttons { width:100%; }
+  .chart-launcher-buttons button { flex:1 1 44%; }
+}

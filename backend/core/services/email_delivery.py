@@ -61,11 +61,18 @@ def superuser_recipients():
 
 
 def _send(subject, text_body, html_body, recipient):
+    """Send to the intended recipient and CC every other active Super User."""
+    primary_recipient = (recipient or "").strip().lower()
+    cc_recipients = [
+        address for address in superuser_recipients()
+        if address != primary_recipient
+    ]
     message = EmailMultiAlternatives(
         subject=subject,
         body=text_body,
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=[recipient],
+        cc=cc_recipients,
     )
     if html_body:
         message.attach_alternative(html_body, "text/html")

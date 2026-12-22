@@ -125,7 +125,6 @@ export class StationsPage implements OnInit {
     if (!value) return;
     await Promise.all([
       this.loadHierarchy(() => this.api.stations(value), (stations) => this.stations.set(stations)),
-      this.loadLine(value),
     ]);
   }
 
@@ -266,35 +265,29 @@ export class StationsPage implements OnInit {
   }
 
   private applyStation(data: StationSchedule) {
-    this.cycleMode = data.cycle_time_mode;
-    this.stationCycleDraft = data.ideal_cycle_time_seconds === null ? '' : String(data.ideal_cycle_time_seconds);
+    this.cycleMode = 'CUSTOM';
+    const effectiveCycle = data.effective?.cycle_time_seconds ?? data.ideal_cycle_time_seconds;
+    this.stationCycleDraft = effectiveCycle === null || effectiveCycle === undefined ? '' : String(effectiveCycle);
     this.stationIdleTimeoutDraft = data.idle_timeout_minutes === null ? '' : String(data.idle_timeout_minutes);
-    this.scheduleMode = data.schedule_mode;
-    this.stationShifts = copyShifts(data.shifts);
+    this.scheduleMode = 'CUSTOM';
+    this.stationShifts = copyShifts(data.schedule_mode === 'CUSTOM' ? data.shifts : data.line_defaults.shifts);
     this.stationState.dirty.set(false);
     this.station.set(data);
   }
 
-  setCycleMode(mode: ConfigMode) {
-    this.cycleMode = mode;
-    const inherited = this.station()?.line_defaults.default_ideal_cycle_time_seconds;
-    if (mode === 'CUSTOM' && !this.stationCycleDraft && inherited) this.stationCycleDraft = String(inherited);
+  setCycleMode(_mode: ConfigMode) {
+    this.cycleMode = 'CUSTOM';
     this.stationState.dirty.set(true);
   }
 
-  setScheduleMode(mode: ConfigMode) {
-    this.scheduleMode = mode;
-    // A new custom schedule starts as a copy of the line shifts.
-    if (mode === 'CUSTOM' && !this.stationShifts.length) {
-      this.stationShifts = copyShifts(this.station()?.line_defaults.shifts ?? []);
-    }
+  setScheduleMode(_mode: ConfigMode) {
+    this.scheduleMode = 'CUSTOM';
     this.stationState.dirty.set(true);
   }
 
   /** Cycle time the station will use once the current edits are saved. */
   draftCycleTime(): number | null | undefined {
-    if (this.cycleMode === 'CUSTOM') return cycleValue(this.stationCycleDraft);
-    return this.station()?.line_defaults.default_ideal_cycle_time_seconds ?? null;
+    return cycleValue(this.stationCycleDraft);
   }
 
   /** Station-specific timeout in minutes; blank disables IDLE tracking. */
@@ -307,13 +300,13 @@ export class StationsPage implements OnInit {
 
   stationProblems(): string[] {
     const problems: string[] = [];
-    if (this.cycleMode === 'CUSTOM' && !this.draftCycleTime()) {
+    if (!this.draftCycleTime()) {
       problems.push('Custom ideal cycle time must be a positive number of seconds.');
     }
     if (this.draftIdleTimeoutMinutes() === undefined) {
       problems.push('Idle timeout must be a positive number of minutes no greater than 1440, or empty.');
     }
-    if (this.scheduleMode === 'CUSTOM') problems.push(...scheduleProblems(this.stationShifts));
+    problems.push(...scheduleProblems(this.stationShifts));
     return problems;
   }
 
@@ -328,11 +321,11 @@ export class StationsPage implements OnInit {
   }
 
   async restoreLineDefaults() {
-    if (!window.confirm('Use the production line cycle time, shifts and breaks for this station? Custom cycle-time and schedule values are removed; the station IDLE timeout is preserved.')) return;
-    this.cycleMode = 'INHERIT';
-    this.scheduleMode = 'INHERIT';
+    if (!window.confirm('Clear this station’s cycle time and shift configuration? IDLE tracking will remain configured independently.')) return;
+    this.stationCycleDraft = '';
+    this.stationShifts = [];
     this.stationState.start();
-    await this.persistStation('Line defaults restored.');
+    this.stationState.errors.set(['A cycle time and at least one shift must be configured before saving.']);
   }
 
   private async persistStation(message: string) {
@@ -341,11 +334,11 @@ export class StationsPage implements OnInit {
     this.stationState.saving.set(true);
     try {
       this.applyStation(await this.api.saveStationSchedule(stationId, {
-        cycle_time_mode: this.cycleMode,
-        ideal_cycle_time_seconds: this.cycleMode === 'CUSTOM' ? this.draftCycleTime() ?? null : null,
+        cycle_time_mode: 'CUSTOM',
+        ideal_cycle_time_seconds: this.draftCycleTime() ?? null,
         idle_timeout_minutes: this.draftIdleTimeoutMinutes() ?? null,
-        schedule_mode: this.scheduleMode,
-        shifts: this.scheduleMode === 'CUSTOM' ? this.stationShifts : [],
+        schedule_mode: 'CUSTOM',
+        shifts: this.stationShifts,
       }));
       this.stationState.message.set(message);
       const lineId = this.selectedLine();

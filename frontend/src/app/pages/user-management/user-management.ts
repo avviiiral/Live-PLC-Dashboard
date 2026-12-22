@@ -51,6 +51,18 @@ interface RoleOption { code: string; name: string; }
               </label>
             </div>
             @if (isSuperuser()) {
+              <div class="password-edit-section">
+                <div class="assignment-title">Change password</div>
+                <p class="note">Leave both fields blank to keep the current password.</p>
+                <div class="form-grid">
+                  <label class="field">New password
+                    <input [(ngModel)]="editNewPassword" name="editNewPassword" type="password" autocomplete="new-password">
+                  </label>
+                  <label class="field">Confirm new password
+                    <input [(ngModel)]="editConfirmPassword" name="editConfirmPassword" type="password" autocomplete="new-password">
+                  </label>
+                </div>
+              </div>
               <label class="field modal-role">Role
                 <select [(ngModel)]="editForm.role" name="editRole">
                   @for (role of roleOptions(); track role.code) {
@@ -58,12 +70,17 @@ interface RoleOption { code: string; name: string; }
                   }
                 </select>
               </label>
-              @if (editForm.role === 'HOD_MANAGER') {
+              @if (editForm.role === 'HOD_MANAGER' && !isSuperuser()) {
                 <div class="assignment">
                   <div class="assignment-title">Inherited plant access</div>
-                  <p>HOD / Manager inherits all active lines in the manager's assigned plant scope.</p>
+                  <p>HOD / Manager inherits the creator's plant scope and reports to the Production Head assigned to that plant.</p>
                 </div>
-              } @else if (isPlantScopedRole(editForm.role)) {
+              } @else if (editForm.role === 'MAINTENANCE' && !isSuperuser()) {
+                <div class="assignment">
+                  <div class="assignment-title">Inherited plant access</div>
+                  <p>Maintenance automatically receives access to the active production lines in the assigned HOD / Manager's plant. No line selection is required.</p>
+                </div>
+              } @else if (requiresPlantAssignment(editForm.role)) {
                 <div class="assignment">
                   <div class="assignment-title">Assign plant(s)</div>
                   <div class="choices">
@@ -127,12 +144,17 @@ interface RoleOption { code: string; name: string; }
             </label>
           </div>
 
-          @if (selectedRole() === 'HOD_MANAGER') {
+          @if (selectedRole() === 'HOD_MANAGER' && !isSuperuser()) {
             <div class="assignment">
               <div class="assignment-title">Inherited plant access</div>
-              <p>This HOD / Manager automatically receives access to all active lines in the Production Head's assigned plant(s). No line assignment is required.</p>
+              <p>This HOD / Manager automatically receives access to all active lines in the creator's plant scope and reports to that plant's Production Head.</p>
             </div>
-          } @else if (isPlantScopedRole(selectedRole())) {
+          } @else if (selectedRole() === 'MAINTENANCE' && !isSuperuser()) {
+            <div class="assignment">
+              <div class="assignment-title">Inherited plant access</div>
+              <p>Maintenance automatically receives access to the active production lines in the assigned HOD / Manager's plant. No line selection is required.</p>
+            </div>
+          } @else if (requiresPlantAssignment(selectedRole())) {
             <div class="assignment">
               <div class="assignment-title">Assign plant(s)</div>
               <p>All active production lines in the selected plant(s) will be included.</p>
@@ -238,8 +260,8 @@ interface RoleOption { code: string; name: string; }
     button{border:0;border-radius:7px;background:#315d3a;color:white;padding:10px 15px;font:inherit;font-size:12px;cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}
     button.secondary{background:#eef2ed;color:#315d3a}button.danger{background:#fff0ee;color:#a33b35}
     .list-head{display:flex;justify-content:space-between;align-items:center;gap:16px}.table-wrap{overflow:auto;margin-top:15px}
-    table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:11px 9px;border-top:1px solid #edf0ec;vertical-align:top}
-    th{color:#718071;font-size:10px;text-transform:uppercase;white-space:nowrap}.actions{white-space:nowrap}.actions button{margin:2px}
+    table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:center;padding:11px 9px;border-top:1px solid #edf0ec;vertical-align:middle}
+    th{color:#718071;font-size:10px;text-transform:uppercase;white-space:nowrap}.actions{white-space:nowrap;text-align:center}.actions button{margin:2px}
     .status{color:#236b39;font-weight:700}.status.inactive{color:#a33b35}.message{padding:12px;border-radius:8px;margin-top:15px;font-size:13px}
     .error{background:#fff1f0;color:#a52820}.success{background:#edf7ef;color:#236b39}.password-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
     .password-card code{font-size:14px;user-select:all}.password-card p{margin-bottom:8px}.password-card button{flex-shrink:0}
@@ -247,7 +269,7 @@ interface RoleOption { code: string; name: string; }
     .edit-modal{width:min(720px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#fff;border:1px solid #e4e9e2;border-radius:16px;padding:26px;box-shadow:0 24px 80px rgba(0,0,0,.24);color:#253329}
     .modal-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:20px}.modal-head h2{font-size:22px;margin:0}.modal-head .eyebrow{margin-bottom:7px}
     .icon-close{width:34px;height:34px;padding:0;border-radius:50%;background:#eef2ed;color:#425444;font-size:22px;line-height:1}
-    .modal-role{margin-top:18px}.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px;padding-top:18px;border-top:1px solid #edf0ec}
+    .password-edit-section{margin-top:22px;padding-top:18px;border-top:1px solid #edf0ec}.password-edit-section .form-grid{margin-top:12px}.modal-role{margin-top:18px}.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:24px;padding-top:18px;border-top:1px solid #edf0ec}
     .edit-modal .assignment{padding-top:4px}.edit-modal .choices{max-height:160px;overflow:auto}
     @media(max-width:700px){.form-grid{grid-template-columns:1fr}.card{padding:16px}.list-head{align-items:flex-start}.password-card{align-items:flex-start}}
   `],
@@ -256,6 +278,8 @@ export class UserManagementPage implements OnInit {
   private readonly http = inject(HttpClient);
 
   readonly users = signal<ManagedUser[]>([]);
+  editNewPassword = '';
+  editConfirmPassword = '';
   readonly lines = signal<AccessLine[]>([]);
   readonly plants = signal<AccessPlant[]>([]);
   readonly roleOptions = signal<RoleOption[]>([]);
@@ -315,6 +339,10 @@ export class UserManagementPage implements OnInit {
     return role === 'PLANT_HEAD' || role === 'PRODUCTION_HEAD';
   }
 
+  requiresPlantAssignment(role: string): boolean {
+    return this.isPlantScopedRole(role) || ((role === 'HOD_MANAGER' || role === 'MAINTENANCE') && this.isSuperuser());
+  }
+
   toggleLine(id: number, checked: boolean): void {
     this.selectedLines.update((items) => checked ? [...items, id] : items.filter((item) => item !== id));
   }
@@ -329,9 +357,10 @@ export class UserManagementPage implements OnInit {
     this.error.set('');
     this.success.set('');
     this.initialPassword.set('');
-    const assignment = this.isPlantScopedRole(role) ? this.selectedPlants() : this.selectedLines();
-    if (role !== 'HOD_MANAGER' && !assignment.length) {
-      this.error.set(this.isPlantScopedRole(role)
+    const plantAssignmentRequired = this.requiresPlantAssignment(role);
+    const assignment = plantAssignmentRequired ? this.selectedPlants() : this.selectedLines();
+    if (!(role === 'MAINTENANCE' && !this.isSuperuser()) && (role !== 'HOD_MANAGER' || this.isSuperuser()) && !assignment.length) {
+      this.error.set(plantAssignmentRequired
         ? 'Select at least one plant for this account.'
         : 'Select at least one production line for this account.');
       return;
@@ -345,9 +374,9 @@ export class UserManagementPage implements OnInit {
         surname: this.surname.trim(),
         whatsapp_number: this.whatsapp.trim(),
         email: this.email.trim(),
-        ...(role === 'HOD_MANAGER'
+        ...( (role === 'MAINTENANCE' && !this.isSuperuser()) || (role === 'HOD_MANAGER' && !this.isSuperuser())
           ? {}
-          : this.isPlantScopedRole(role)
+          : plantAssignmentRequired
             ? { plant_ids: this.selectedPlants() }
             : { line_ids: this.selectedLines() }),
       };
@@ -373,6 +402,8 @@ export class UserManagementPage implements OnInit {
 
   editUser(user: ManagedUser): void {
     this.editError.set('');
+    this.editNewPassword = '';
+    this.editConfirmPassword = '';
     this.editForm = {
       name: user.name,
       surname: user.surname,
@@ -388,6 +419,8 @@ export class UserManagementPage implements OnInit {
   closeEditModal(): void {
     if (this.savingEdit()) return;
     this.editingUser.set(null);
+    this.editNewPassword = '';
+    this.editConfirmPassword = '';
     this.editError.set('');
   }
 
@@ -415,11 +448,24 @@ export class UserManagementPage implements OnInit {
       this.editError.set('First name, last name, WhatsApp number and email are required.');
       return;
     }
-    if (this.isSuperuser() && this.editForm.role !== 'HOD_MANAGER') {
-      const assignments = this.isPlantScopedRole(this.editForm.role)
+    if (!this.isSuperuser() && (this.editNewPassword || this.editConfirmPassword)) {
+      this.editError.set('Only a Super User can change another account password.');
+      return;
+    }
+    if (!!this.editNewPassword !== !!this.editConfirmPassword) {
+      this.editError.set('Enter and confirm the new password, or leave both fields blank.');
+      return;
+    }
+    if (this.editNewPassword && this.editNewPassword !== this.editConfirmPassword) {
+      this.editError.set('New password and confirmation do not match.');
+      return;
+    }
+    if (this.isSuperuser()) {
+      const plantAssignmentRequired = this.requiresPlantAssignment(this.editForm.role);
+      const assignments = plantAssignmentRequired
         ? this.editForm.plant_ids : this.editForm.line_ids;
       if (!assignments.length) {
-        this.editError.set(this.isPlantScopedRole(this.editForm.role)
+        this.editError.set(plantAssignmentRequired
           ? 'Select at least one plant for this role.'
           : 'Select at least one production line for this role.');
         return;
@@ -431,10 +477,7 @@ export class UserManagementPage implements OnInit {
     };
     if (this.isSuperuser()) {
       payload['role'] = this.editForm.role;
-      if (this.editForm.role === 'HOD_MANAGER') {
-        payload['plant_ids'] = [];
-        payload['line_ids'] = [];
-      } else if (this.isPlantScopedRole(this.editForm.role)) {
+      if (this.requiresPlantAssignment(this.editForm.role)) {
         payload['plant_ids'] = this.editForm.plant_ids;
         payload['line_ids'] = [];
       } else {
@@ -448,8 +491,19 @@ export class UserManagementPage implements OnInit {
       await firstValueFrom(
         this.http.patch(apiBase() + '/users/' + user.id + '/', payload, { withCredentials: true }),
       );
+      if (this.isSuperuser() && this.editNewPassword) {
+        const password = this.editNewPassword;
+        await firstValueFrom(this.http.post(
+          apiBase() + '/users/' + user.id + '/password/',
+          { new_password: password, confirm_password: this.editConfirmPassword },
+          { withCredentials: true },
+        ));
+      }
+      const passwordWasChanged = this.isSuperuser() && !!this.editNewPassword;
       this.editingUser.set(null);
-      this.success.set('User details updated.');
+      this.editNewPassword = '';
+      this.editConfirmPassword = '';
+      this.success.set(passwordWasChanged ? 'User details and password updated.' : 'User details updated.');
       await this.load();
     } catch (error: any) {
       this.editError.set(error?.error?.detail ?? 'Could not update user.');

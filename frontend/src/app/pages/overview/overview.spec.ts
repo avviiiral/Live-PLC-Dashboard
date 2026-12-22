@@ -525,6 +525,31 @@ describe('Overview dashboard', () => {
     ).toBeLessThan(panels.length - 1);
   });
 
+  it('opens the selected station chart in a modal and closes it on request', () => {
+    start();
+    respond('all');
+    choose(0, '1');
+    tick();
+    respond('plant', true, nextSummary());
+    choose(1, '11');
+    tick();
+    respond('line', true, nextSummary());
+    choose(2, '101');
+    tick();
+    respond('station', true, nextSummary());
+
+    const launch = Array.from(element().querySelectorAll('.chart-launcher button'))
+      .find((button) => button.textContent?.trim() === 'Hourly production') as HTMLButtonElement;
+    expect(launch).toBeTruthy();
+    launch.click();
+    fixture.detectChanges();
+    expect(element().querySelector('[role="dialog"] h2')?.textContent).toBe('Hourly production');
+
+    (element().querySelector('.chart-modal-close') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(element().querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('requests the selected historical date', () => {
     start();
     respond('all');
