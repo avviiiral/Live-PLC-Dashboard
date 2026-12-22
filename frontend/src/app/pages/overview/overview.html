@@ -267,7 +267,8 @@
                 </div>
               }
             } @else if (chart === 'plc') {
-              <app-comparison-chart [rows]="comparisonRows()" itemLabel="PLC" [showIdeal]="false" />
+              <app-comparison-chart [rows]="comparisonRows()" itemLabel="PLC"
+                [showIdeal]="false" [showAverageCycleTime]="false" />
             } @else if (chart === 'cycle') {
               <app-cycle-time-chart [buckets]="hourly()?.buckets ?? []" [ideal]="s.ideal.ideal_cycle_time_seconds" />
             } @else if (chart === 'oee') {
@@ -457,7 +458,7 @@
             <p>Units recorded by each PLC at this station</p>
           </header>
           <app-comparison-chart [rows]="comparisonRows()" itemLabel="PLC"
-            [showIdeal]="false" />
+            [showIdeal]="false" [showAverageCycleTime]="false" />
         </section>
       }
 
