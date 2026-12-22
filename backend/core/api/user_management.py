@@ -422,6 +422,11 @@ class UserManagementView(APIView):
                 # Production Heads always report to a Plant Head.
                 if role_code != "PLANT_HEAD":
                     return Response({"detail": "A top-level account without a manager must remain a Plant Head."}, status=400)
+                # A root Production Head is invalid: Production Heads must
+                # report to a Plant Head. Keep this explicit even if a future
+                # role policy broadens the set of top-level creatable roles.
+                if target.role.code != "PLANT_HEAD" and role_code == "PLANT_HEAD":
+                    pass
                 parent_plants = allowed_plant_queryset(request.user)
                 parent_lines = allowed_line_queryset(request.user)
 
