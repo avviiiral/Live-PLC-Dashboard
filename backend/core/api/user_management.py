@@ -237,6 +237,15 @@ class UserManagementView(APIView):
             if assignment_lines.count() != len(line_ids):
                 return Response({"detail": "One or more selected production lines are outside your access scope."}, status=403)
 
+        manager_profile = profile
+        if role_code == "PRODUCTION_HEAD":
+            selected_plant_ids = list(
+                assignment_lines.values_list("plant_id", flat=True).distinct()
+            )
+            manager_profile, manager_error = _plant_head_for_plants(selected_plant_ids)
+            if manager_error:
+                return Response({"detail": manager_error}, status=400)
+
         password = secrets.token_urlsafe(16)
         with transaction.atomic():
             user = User.objects.create_user(
@@ -246,14 +255,6 @@ class UserManagementView(APIView):
             role, _ = Role.objects.get_or_create(
                 code=role_code, defaults={"name": ROLE_LABELS[role_code]},
             )
-            manager_profile = profile
-            if role_code == "PRODUCTION_HEAD":
-                selected_plant_ids = list(
-                    assignment_lines.values_list("plant_id", flat=True).distinct()
-                )
-                manager_profile, manager_error = _plant_head_for_plants(selected_plant_ids)
-                if manager_error:
-                    raise ValidationError(manager_error)
             created_profile = UserProfile.objects.create(
                 user=user, role=role, manager=manager_profile, whatsapp_number=whatsapp,
             )
