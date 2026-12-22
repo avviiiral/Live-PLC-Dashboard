@@ -75,6 +75,11 @@ interface RoleOption { code: string; name: string; }
                   <div class="assignment-title">Inherited plant access</div>
                   <p>HOD / Manager inherits the creator's plant scope and reports to the Production Head assigned to that plant.</p>
                 </div>
+              } @else if (editForm.role === 'MAINTENANCE') {
+                <div class="assignment">
+                  <div class="assignment-title">Inherited plant access</div>
+                  <p>Maintenance automatically receives access to the active production lines in the assigned HOD / Manager's plant. No line selection is required.</p>
+                </div>
               } @else if (requiresPlantAssignment(editForm.role)) {
                 <div class="assignment">
                   <div class="assignment-title">Assign plant(s)</div>
@@ -143,6 +148,11 @@ interface RoleOption { code: string; name: string; }
             <div class="assignment">
               <div class="assignment-title">Inherited plant access</div>
               <p>This HOD / Manager automatically receives access to all active lines in the creator's plant scope and reports to that plant's Production Head.</p>
+            </div>
+          } @else if (selectedRole() === 'MAINTENANCE') {
+            <div class="assignment">
+              <div class="assignment-title">Inherited plant access</div>
+              <p>Maintenance automatically receives access to the active production lines in the assigned HOD / Manager's plant. No line selection is required.</p>
             </div>
           } @else if (requiresPlantAssignment(selectedRole())) {
             <div class="assignment">
@@ -349,7 +359,7 @@ export class UserManagementPage implements OnInit {
     this.initialPassword.set('');
     const plantAssignmentRequired = this.requiresPlantAssignment(role);
     const assignment = plantAssignmentRequired ? this.selectedPlants() : this.selectedLines();
-    if ((role !== 'HOD_MANAGER' || this.isSuperuser()) && !assignment.length) {
+    if (role !== 'MAINTENANCE' && (role !== 'HOD_MANAGER' || this.isSuperuser()) && !assignment.length) {
       this.error.set(plantAssignmentRequired
         ? 'Select at least one plant for this account.'
         : 'Select at least one production line for this account.');
@@ -364,7 +374,7 @@ export class UserManagementPage implements OnInit {
         surname: this.surname.trim(),
         whatsapp_number: this.whatsapp.trim(),
         email: this.email.trim(),
-        ...(role === 'HOD_MANAGER' && !this.isSuperuser()
+        ...(role === 'MAINTENANCE' || (role === 'HOD_MANAGER' && !this.isSuperuser())
           ? {}
           : plantAssignmentRequired
             ? { plant_ids: this.selectedPlants() }
@@ -450,7 +460,7 @@ export class UserManagementPage implements OnInit {
       this.editError.set('New password and confirmation do not match.');
       return;
     }
-    if (this.isSuperuser()) {
+    if (this.isSuperuser() && this.editForm.role !== 'MAINTENANCE') {
       const plantAssignmentRequired = this.requiresPlantAssignment(this.editForm.role);
       const assignments = plantAssignmentRequired
         ? this.editForm.plant_ids : this.editForm.line_ids;
@@ -467,7 +477,9 @@ export class UserManagementPage implements OnInit {
     };
     if (this.isSuperuser()) {
       payload['role'] = this.editForm.role;
-      if (this.requiresPlantAssignment(this.editForm.role)) {
+      if (this.editForm.role === 'MAINTENANCE') {
+        // The backend derives Maintenance scope from the reporting HOD / Manager.
+      } else if (this.requiresPlantAssignment(this.editForm.role)) {
         payload['plant_ids'] = this.editForm.plant_ids;
         payload['line_ids'] = [];
       } else {
