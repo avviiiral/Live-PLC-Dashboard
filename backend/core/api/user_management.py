@@ -300,9 +300,17 @@ class UserManagementView(APIView):
         if role_code == "PRODUCTION_HEAD":
             manager_profile, manager_error = _plant_head_for_plants(selected_plant_ids)
         elif role_code == "HOD_MANAGER":
-            manager_profile, manager_error = _role_manager_for_plants(
-                selected_plant_ids, "PRODUCTION_HEAD", "Production Head",
-            )
+            # A plant can legitimately have multiple active Production Heads.
+            # Resolve to the authenticated Production Head when creating a
+            # direct report; a Super User must specify a unique hierarchy
+            # before assigning a manager across an ambiguous plant scope.
+            if not request.user.is_superuser and profile.role.code == "PRODUCTION_HEAD":
+                manager_profile = profile
+                manager_error = None
+            else:
+                manager_profile, manager_error = _role_manager_for_plants(
+                    selected_plant_ids, "PRODUCTION_HEAD", "Production Head",
+                )
         elif role_code in {"LINE_HEAD", "MAINTENANCE"}:
             manager_profile, manager_error = _role_manager_for_plants(
                 selected_plant_ids, "HOD_MANAGER", "HOD / Manager",
