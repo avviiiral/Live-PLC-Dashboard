@@ -245,14 +245,22 @@ describe('ComparisonChart', () => {
 
     expect(text(fixture)).not.toContain('Avg cycle');
     expect(all(fixture, '.head > span').length).toBe(4);
-    expect(all(fixture, '.row > span, .row > button').length).toBe(4);
+    const chartRows = all(fixture, '.row');
+    expect(chartRows.length).toBe(rows.length);
+    expect(chartRows.every((row) =>
+      row.querySelectorAll(':scope > span, :scope > button').length === 4,
+    )).toBe(true);
 
     (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
 
     expect(text(fixture)).not.toContain('Avg cycle');
     expect(all(fixture, 'thead th').length).toBe(4);
-    expect(all(fixture, 'tbody tr td').length).toBe(3);
+    const tableRows = all(fixture, 'tbody tr');
+    expect(tableRows.length).toBe(rows.length);
+    expect(tableRows.every((row) =>
+      row.querySelectorAll(':scope > th, :scope > td').length === 4,
+    )).toBe(true);
   });
 
   it('emits the station to open', () => {

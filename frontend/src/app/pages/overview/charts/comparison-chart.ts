@@ -67,7 +67,7 @@ const VISIBLE_ROWS = 12;
             } @else {
               <span class="name"><strong>{{ row.name }}</strong>@if (row.context) {<small>{{ row.context }}</small>}</span>
             }
-            <span class="track" role="img" [attr.aria-label]="'PASS ' + count(row.total) + ', FAIL ' + count(row.fail)">
+            <span class="track" [class.track-hidden-average]="!showAverageCycleTime()" role="img" [attr.aria-label]="'PASS ' + count(row.total) + ', FAIL ' + count(row.fail)">
               @if (row.total + row.fail > 0) {
                 <span class="stack" [style.width.%]="share(row)">
                   @if (row.total > 0) { <i class="bar pass-bar" [style.flex]="row.total"></i> }
@@ -105,6 +105,7 @@ const VISIBLE_ROWS = 12;
     .open:hover strong { text-decoration:underline; text-underline-offset:3px; } .name strong { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .name small { font-size:11px; color:var(--viz-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .track { display:flex; align-items:center; gap:8px; min-width:0; }
+    .track-hidden-average { grid-column:2; }
     .stack { display:flex; flex:0 1 auto; min-width:0; max-width:calc(100% - 56px); height:14px; overflow:hidden; border-radius:0 4px 4px 0; }
     .bar { display:block; min-width:0; height:14px; }
     .pass-bar { background:#16a34a; }

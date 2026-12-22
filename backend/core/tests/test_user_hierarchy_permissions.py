@@ -205,6 +205,33 @@ class UserHierarchyAndPermissionTests(APITestCase):
         self.assertEqual(set(manager_profile.assigned_lines.values_list("pk", flat=True)), {self.line_a.pk, self.line_b.pk})
         self.assertEqual(manager_profile.manager_id, UserProfile.objects.get(user=production_head).pk)
 
+        # If several Production Heads are active for the same plant, a
+        # Production Head creating an HOD still assigns the HOD to itself.
+        self.client.force_authenticate(self.admin)
+        additional_ph = User.objects.create_user(
+            username="another.production.head@example.com",
+            email="another.production.head@example.com",
+            password="OldPassword#2026",
+        )
+        ph_role = Role.objects.get(code="PRODUCTION_HEAD")
+        additional_ph_profile = UserProfile.objects.create(
+            user=additional_ph, role=ph_role, manager=plant_head_profile,
+        )
+        additional_ph_profile.assigned_lines.set([self.line_a, self.line_b])
+
+        self.client.force_authenticate(production_head)
+        second_manager_response = self.client.post(api("users/"), {
+            "name": "Second", "surname": "Department Manager",
+            "email": "second.hod.manager@example.com",
+            "whatsapp_number": "+910000000011", "role": "HOD_MANAGER",
+        }, format="json")
+        self.assertEqual(second_manager_response.status_code, 201, second_manager_response.data)
+        second_manager = User.objects.get(email="second.hod.manager@example.com")
+        self.assertEqual(
+            UserProfile.objects.get(user=second_manager).manager_id,
+            production_head_profile.pk,
+        )
+
         self.client.force_authenticate(manager)
         self.assertEqual(
             {item["code"] for item in self.client.get(api("users/")).data["role_options"]},
@@ -226,6 +253,12 @@ class UserHierarchyAndPermissionTests(APITestCase):
         maintenance_profile = UserProfile.objects.get(user__email="maintenance@example.com")
         self.assertEqual(line_head_profile.manager_id, manager_profile.pk)
         self.assertEqual(maintenance_profile.manager_id, manager_profile.pk)
+        # Maintenance does not receive an individually assigned line. It
+        # inherits every active line in the manager's authorized plant scope.
+        self.assertEqual(
+            set(maintenance_profile.assigned_lines.values_list("pk", flat=True)),
+            {self.line_a.pk, self.line_b.pk},
+        )
 
         outside_line = self.client.post(api("users/"), {
             "name": "Outside", "surname": "Line", "email": "outside.line@example.com",

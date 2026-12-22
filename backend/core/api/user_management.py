@@ -282,7 +282,21 @@ class UserManagementView(APIView):
                 if represented != set(plant_ids):
                     return Response({"detail": "Each assigned plant must contain an active production line."}, status=400)
             else:
-                assignment_lines = allowed_line_queryset(request.user)
+                allowed_lines = allowed_line_queryset(request.user)
+                # The Maintenance form does not assign a specific line: the
+                # account inherits the manager's full active plant scope.
+                # Still validate legacy/API line_ids when supplied so an
+                # out-of-scope line cannot be silently accepted.
+                supplied_line_ids = request.data.get("line_ids")
+                if supplied_line_ids is not None:
+                    line_ids, error = _clean_id_list(supplied_line_ids, "production lines")
+                    if line_ids is None:
+                        return Response({"detail": error}, status=400)
+                    if allowed_lines.filter(pk__in=line_ids).count() != len(line_ids):
+                        return Response({
+                            "detail": "One or more selected production lines are outside your access scope."
+                        }, status=403)
+                assignment_lines = allowed_lines
                 if not assignment_lines.exists():
                     return Response({"detail": "The manager account has no active plant scope to inherit."}, status=400)
         else:
@@ -300,13 +314,28 @@ class UserManagementView(APIView):
         if role_code == "PRODUCTION_HEAD":
             manager_profile, manager_error = _plant_head_for_plants(selected_plant_ids)
         elif role_code == "HOD_MANAGER":
-            manager_profile, manager_error = _role_manager_for_plants(
-                selected_plant_ids, "PRODUCTION_HEAD", "Production Head",
-            )
+            # A plant can legitimately have multiple active Production Heads.
+            # Resolve to the authenticated Production Head when creating a
+            # direct report; a Super User must specify a unique hierarchy
+            # before assigning a manager across an ambiguous plant scope.
+            if not request.user.is_superuser and profile.role.code == "PRODUCTION_HEAD":
+                manager_profile = profile
+                manager_error = None
+            else:
+                manager_profile, manager_error = _role_manager_for_plants(
+                    selected_plant_ids, "PRODUCTION_HEAD", "Production Head",
+                )
         elif role_code in {"LINE_HEAD", "MAINTENANCE"}:
-            manager_profile, manager_error = _role_manager_for_plants(
-                selected_plant_ids, "HOD_MANAGER", "HOD / Manager",
-            )
+            # An HOD / Manager creating a Line Head or Maintenance account
+            # is the direct reporting manager. Do not re-resolve by plant:
+            # multiple HODs can legitimately cover the same plant.
+            if not request.user.is_superuser and profile.role.code == "HOD_MANAGER":
+                manager_profile = profile
+                manager_error = None
+            else:
+                manager_profile, manager_error = _role_manager_for_plants(
+                    selected_plant_ids, "HOD_MANAGER", "HOD / Manager",
+                )
         else:
             manager_error = None
         if manager_error:
@@ -409,7 +438,10 @@ class UserManagementView(APIView):
                 parent_plants = allowed_plant_queryset(parent_user)
                 parent_lines = allowed_line_queryset(parent_user)
             else:
-                if role_code not in {"PLANT_HEAD", "PRODUCTION_HEAD"}:
+                # Super Users are the root of the account hierarchy. A
+                # manager-less account must therefore remain a Plant Head;
+                # Production Heads always report to a Plant Head.
+                if role_code != "PLANT_HEAD":
                     return Response({"detail": "A top-level account without a manager must remain a Plant Head."}, status=400)
                 parent_plants = allowed_plant_queryset(request.user)
                 parent_lines = allowed_line_queryset(request.user)
