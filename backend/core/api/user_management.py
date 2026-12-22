@@ -312,9 +312,16 @@ class UserManagementView(APIView):
                     selected_plant_ids, "PRODUCTION_HEAD", "Production Head",
                 )
         elif role_code in {"LINE_HEAD", "MAINTENANCE"}:
-            manager_profile, manager_error = _role_manager_for_plants(
-                selected_plant_ids, "HOD_MANAGER", "HOD / Manager",
-            )
+            # An HOD / Manager creating a Line Head or Maintenance account
+            # is the direct reporting manager. Do not re-resolve by plant:
+            # multiple HODs can legitimately cover the same plant.
+            if not request.user.is_superuser and profile.role.code == "HOD_MANAGER":
+                manager_profile = profile
+                manager_error = None
+            else:
+                manager_profile, manager_error = _role_manager_for_plants(
+                    selected_plant_ids, "HOD_MANAGER", "HOD / Manager",
+                )
         else:
             manager_error = None
         if manager_error:
