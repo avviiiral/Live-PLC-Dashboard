@@ -253,6 +253,12 @@ class UserHierarchyAndPermissionTests(APITestCase):
         maintenance_profile = UserProfile.objects.get(user__email="maintenance@example.com")
         self.assertEqual(line_head_profile.manager_id, manager_profile.pk)
         self.assertEqual(maintenance_profile.manager_id, manager_profile.pk)
+        # Maintenance does not receive an individually assigned line. It
+        # inherits every active line in the manager's authorized plant scope.
+        self.assertEqual(
+            set(maintenance_profile.assigned_lines.values_list("pk", flat=True)),
+            {self.line_a.pk, self.line_b.pk},
+        )
 
         outside_line = self.client.post(api("users/"), {
             "name": "Outside", "surname": "Line", "email": "outside.line@example.com",
