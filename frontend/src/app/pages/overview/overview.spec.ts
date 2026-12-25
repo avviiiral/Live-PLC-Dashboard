@@ -582,10 +582,9 @@ describe('Overview dashboard', () => {
       },
     }];
     summaryRequest.flush(historical);
-    take('hourly')[0].flush(hourlyFor('station'));
+    take('hourly')[0].flush(hourlyFor('all'));
     take('recent-events')[0].flush(eventsFor(true));
-    take('machine-utilization')[0].flush(machineFor('station'));
-    take('station-live')[0].flush(liveFor());
+    take('machine-utilization')[0].flush(machineFor('all'));
     fixture.detectChanges();
 
     expect(text()).toContain('Historical report');
