@@ -381,14 +381,10 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             net_per_plc = active_seconds(
                 config.shifts, config.timezone, hour_start, measured_end, exclusions=maintenance,
             )
-            plc_count = PLCDevice.objects.filter(station=station, is_active=True).count()
-            state_tag_count = PLCTag.objects.filter(
-                plc__station=station, plc__is_active=True, is_active=True,
-                role=PLCTag.TagRole.MACHINE_STATE,
-            ).values("plc_id").distinct().count()
-            resource = _plc_state_coverage(station, hour_start, measured_end)
-            scheduled = scheduled_per_plc * plc_count
-            net_scheduled = net_per_plc * plc_count
+            plc_ids = list(PLCDevice.objects.filter(station=station, is_active=True).values_list("pk", flat=True))
+            resource = _plc_state_coverage(station, config, hour_start, measured_end, exclusions=maintenance)
+            scheduled = scheduled_per_plc * len(plc_ids)
+            net_scheduled = net_per_plc * len(plc_ids)
             maintenance_excluded = max(0.0, scheduled - net_scheduled)
             idle_seconds = resource["idle"]
             operating = resource["operating"]
@@ -408,11 +404,11 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             # current hour, absent production is normal until the first result.
             part["_invalid"] = part["_invalid"] or (
                 (not bucket["is_current"] or total > 0)
-                and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None or not resource["complete"])
+                and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None)
             )
             part["_station_count"] += 1
-            part["_plc_count"] += plc_count
-            part["_resource_invalid"] = part["_resource_invalid"] or state_tag_count != plc_count or not resource["complete"]
+            part["_plc_count"] += len(plc_ids)
+            part["_resource_invalid"] = part["_resource_invalid"] or not resource["complete"]
             part["_scheduled_raw"] += scheduled
             part["_maintenance"] += maintenance_excluded
             part["_idle"] += idle_seconds
@@ -465,7 +461,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             "scheduled_seconds": round(scheduled, 3),
             "maintenance_excluded_seconds": round(part["_maintenance"], 3),
             "idle_seconds": round(part["_idle"], 3),
-            "operating_seconds": round(operating, 3) if not part["_invalid"] else None,
+            "operating_seconds": round(operating, 3) if not part["_invalid"] and not part["_resource_invalid"] else None,
             "ideal_output_seconds": round(ideal_output, 3),
             "total": total,
             "pass": passed,
