@@ -197,8 +197,8 @@ class DashboardAPITests(APITestCase):
         )
         data = self.get("summary", station_id=self.middle.pk)
         oee = data["stations"][0]["oee"]
-        # The station has two active PLCs; its shift is 2 x 7h50m
-        # of resource time rather than one station-level wall-clock window.
+        # The station has two active PLCs; its elapsed shift is 2 x 3h50m
+        # of resource time (the break is excluded for both PLCs).
         self.assertEqual(oee["scheduled_seconds"], 27600.0)
         self.assertEqual(oee["maintenance_excluded_seconds"], 0.0)
         self.assertEqual(oee["quality_percent"], 75.0)
@@ -209,17 +209,20 @@ class DashboardAPITests(APITestCase):
 
     def test_station_oee_requires_machine_state_for_each_active_plc(self):
         from datetime import time
-        from core.models import ProductionShift
+        from core.models import PLCTag, ProductionShift
 
         ProductionShift.objects.create(
             production_line=self.line, name="Day", start_time=time(8, 0),
             end_time=time(16, 0), working_days=127, is_enabled=True,
         )
+        # Configure a state tag on only one of the station's two PLCs.
+        PLCTag.objects.create(
+            plc=self.middle.plcs.first(), name="Machine_Run_MW200",
+            address="MW200", role=PLCTag.TagRole.MACHINE_STATE,
+        )
         oee = self.get("summary", station_id=self.middle.pk)["stations"][0]["oee"]
         self.assertIsNone(oee["oee_percent"])
         self.assertIn("Machine-state tags", oee["reason"])
-        # OEE does not fall back to station-wide result gaps if either PLC lacks
-        # a machine-state tag.
         self.assertIsNone(oee["operating_seconds"])
     def test_oee_operating_time_is_dynamic_for_one_two_or_three_plcs(self):
         from datetime import time
