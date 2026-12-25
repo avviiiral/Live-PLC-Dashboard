@@ -371,9 +371,14 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             net_per_plc = active_seconds(
                 config.shifts, config.timezone, hour_start, measured_end, exclusions=maintenance,
             )
+            plc_count = PLCDevice.objects.filter(station=station, is_active=True).count()
+            state_tag_count = PLCTag.objects.filter(
+                plc__station=station, plc__is_active=True, is_active=True,
+                role=PLCTag.TagRole.MACHINE_STATE,
+            ).values("plc_id").distinct().count()
             resource = _plc_state_coverage(station, hour_start, measured_end)
-            scheduled = scheduled_per_plc * resource["plc_count"]
-            net_scheduled = net_per_plc * resource["plc_count"]
+            scheduled = scheduled_per_plc * plc_count
+            net_scheduled = net_per_plc * plc_count
             maintenance_excluded = max(0.0, scheduled - net_scheduled)
             idle_seconds = resource["idle"]
             operating = resource["operating"]
@@ -396,8 +401,8 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
                 and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None or not resource["complete"])
             )
             part["_station_count"] += 1
-            part["_plc_count"] += resource["plc_count"]
-            part["_resource_invalid"] = part["_resource_invalid"] or not resource["complete"]
+            part["_plc_count"] += plc_count
+            part["_resource_invalid"] = part["_resource_invalid"] or state_tag_count != plc_count or not resource["complete"]
             part["_scheduled_raw"] += scheduled
             part["_maintenance"] += maintenance_excluded
             part["_idle"] += idle_seconds
