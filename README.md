@@ -415,7 +415,7 @@ The Overview includes:
 - Average measured cycle time, together with the number of cycles that have a valid measured duration.
 - Average Calibration Per Piece, calculated as total production cycles divided by PASS cycles. It is unavailable when there are no PASS cycles.
 - Inputted ideal cycle time where the selected scope has a single station.
-- OEE and its Availability/Performance/Quality inputs when required schedule and cycle-time data exists.
+- OEE KPI with a visible Availability, Performance and Quality breakdown, including schedule/maintenance/idle/operating time, station-weighted ideal output time, and PASS/FAIL counts.
 - Top Not OK reason and a failure-reason distribution.
 - Hourly PASS/FAIL production.
 - Hourly OEE with OEE, Availability, Performance, Quality, PASS and total counts.

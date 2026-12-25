@@ -176,20 +176,74 @@ export class Overview {
     if (!summary) return null;
     const rows = summary.stations.filter((station) => station.is_active);
     if (!rows.length) return null;
+
     const metrics = rows.map((station) => station.oee);
-    const invalid = metrics.find((item) => item.oee_percent === null);
-    if (invalid) return { value: null, reason: invalid.reason ?? 'OEE inputs are incomplete.' };
-    // Roll up additive time and ideal-cycle output, rather than averaging station percentages.
-    const scheduled = metrics.reduce((sum, item) => sum + Math.max(0, (item.scheduled_seconds ?? 0) - (item.maintenance_excluded_seconds ?? 0)), 0);
-    const operating = metrics.reduce((sum, item) => sum + (item.operating_seconds ?? 0), 0);
-    const idealOutputSeconds = rows.reduce((sum, station) => sum + (station.ideal_cycle_time_seconds ?? 0) * station.total, 0);
-    const pass = rows.reduce((sum, station) => sum + station.pass, 0);
+    const scheduleInputsAvailable = metrics.every((item) =>
+      item.scheduled_seconds !== null && item.scheduled_seconds !== undefined &&
+      item.maintenance_excluded_seconds !== null && item.maintenance_excluded_seconds !== undefined
+    );
+    const operatingInputsAvailable = metrics.every((item) =>
+      item.operating_seconds !== null && item.operating_seconds !== undefined
+    );
+    const idealInputsAvailable = rows.every((station) =>
+      station.ideal_cycle_time_seconds !== null && station.ideal_cycle_time_seconds > 0
+    );
+
+    // Aggregate additive inputs first. Do not average station percentages.
+    const scheduledTotal = metrics.reduce((sum, item) => sum + Math.max(0, item.scheduled_seconds ?? 0), 0);
+    const maintenanceExcludedTotal = metrics.reduce(
+      (sum, item) => sum + Math.max(0, item.maintenance_excluded_seconds ?? 0), 0,
+    );
+    const netScheduledSeconds = Math.max(0, scheduledTotal - maintenanceExcludedTotal);
+    const idleSeconds = metrics.reduce((sum, item) => sum + Math.max(0, item.idle_seconds ?? 0), 0);
+    const operatingSeconds = operatingInputsAvailable
+      ? metrics.reduce((sum, item) => sum + Math.max(0, item.operating_seconds ?? 0), 0)
+      : null;
     const total = rows.reduce((sum, station) => sum + station.total, 0);
-    if (scheduled <= 0 || operating <= 0 || total <= 0) return { value: null, reason: 'No complete OEE measurements are available for this period.' };
-    const availability = operating / scheduled;
-    const performance = idealOutputSeconds / operating;
-    const quality = pass / total;
-    return { value: availability * performance * quality * 100, reason: null };
+    const pass = rows.reduce((sum, station) => sum + station.pass, 0);
+    const fail = rows.reduce((sum, station) => sum + station.fail, 0);
+    const idealOutputSeconds = idealInputsAvailable
+      ? rows.reduce((sum, station) => sum + (station.ideal_cycle_time_seconds ?? 0) * station.total, 0)
+      : null;
+
+    const availabilityPercent = scheduleInputsAvailable && operatingSeconds !== null && netScheduledSeconds > 0
+      ? operatingSeconds / netScheduledSeconds * 100
+      : null;
+    const performancePercent = idealOutputSeconds !== null && operatingSeconds !== null && operatingSeconds > 0
+      ? idealOutputSeconds / operatingSeconds * 100
+      : null;
+    const qualityPercent = total > 0 ? pass / total * 100 : null;
+    const value = availabilityPercent !== null && performancePercent !== null && qualityPercent !== null
+      ? availabilityPercent * performancePercent * qualityPercent / 10000
+      : null;
+
+    const invalidStation = rows.find((station) => station.oee.oee_percent === null);
+    let reason = invalidStation?.oee.reason ?? null;
+    if (!reason && !scheduleInputsAvailable) reason = 'Shift schedule inputs are incomplete for one or more active stations.';
+    if (!reason && !idealInputsAvailable) reason = 'Configure an ideal cycle time for every active station to calculate Performance.';
+    if (!reason && operatingSeconds !== null && operatingSeconds <= 0) reason = 'No operating time is available after idle-time deduction.';
+    if (!reason && total <= 0) reason = 'No completed PASS/FAIL cycles are available for the selected period.';
+
+    return {
+      value,
+      availabilityPercent,
+      performancePercent,
+      qualityPercent,
+      scheduledSeconds: scheduleInputsAvailable ? scheduledTotal : null,
+      maintenanceExcludedSeconds: scheduleInputsAvailable ? maintenanceExcludedTotal : null,
+      netScheduledSeconds: scheduleInputsAvailable ? netScheduledSeconds : null,
+      idleSeconds,
+      operatingSeconds,
+      idealOutputSeconds,
+      weightedIdealCycleTimeSeconds: idealOutputSeconds !== null && total > 0
+        ? idealOutputSeconds / total
+        : null,
+      pass,
+      fail,
+      total,
+      stationCount: rows.length,
+      reason,
+    };
   });
 
   readonly activeFailureReasonCode = signal<string | null>(null);
@@ -591,14 +645,22 @@ export class Overview {
 
   oeeDisplay(): string {
     const value = this.oeeMetrics()?.value;
-    return value === null || value === undefined ? '—' : `${Math.min(100, Math.max(0, value)).toFixed(1)}%`;
+    return value === null || value === undefined ? '—' : `${value.toFixed(1)}%`;
+  }
+
+  oeePercent(value: number | null | undefined): string {
+    return value === null || value === undefined ? '—' : `${value.toFixed(1)}%`;
+  }
+
+  oeeDuration(value: number | null | undefined): string {
+    return value === null || value === undefined ? '—' : this.duration(value);
   }
 
   oeeSubtext(): string {
     const metrics = this.oeeMetrics();
     if (!metrics) return 'Awaiting station metrics';
     if (metrics.reason) return metrics.reason;
-    return 'Availability × Performance × Quality';
+    return 'Availability × Performance × Quality · breakdown below';
   }
 
   /** Compare the measured station average with its backend-entered cycle time. */

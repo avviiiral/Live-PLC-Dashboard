@@ -194,6 +194,87 @@
       </div>
     </section>
 
+    <section class="oee-breakdown-panel" aria-labelledby="oee-breakdown-title">
+      <header class="oee-breakdown-header">
+        <div>
+          <h2 id="oee-breakdown-title">OEE parameter breakdown</h2>
+          <p>Overall Equipment Effectiveness is calculated from three measurable factors at the selected scope.</p>
+        </div>
+        <div class="oee-breakdown-total">
+          <span>Calculated OEE</span>
+          <strong>{{ oeeDisplay() }}</strong>
+        </div>
+      </header>
+
+      @if (oeeMetrics(); as metrics) {
+        <div class="oee-factor-grid">
+          <article class="oee-factor-card">
+            <div class="oee-factor-heading">
+              <div><span class="oee-factor-index">01</span><h3>Availability</h3></div>
+              <strong>{{ oeePercent(metrics.availabilityPercent) }}</strong>
+            </div>
+            <p class="oee-factor-formula">Operating time ÷ Net scheduled time × 100</p>
+            <dl>
+              <div><dt>Shift time (after enabled breaks)</dt><dd>{{ oeeDuration(metrics.scheduledSeconds) }}</dd></div>
+              <div><dt>Maintenance excluded</dt><dd>{{ oeeDuration(metrics.maintenanceExcludedSeconds) }}</dd></div>
+              <div><dt>Net scheduled time</dt><dd>{{ oeeDuration(metrics.netScheduledSeconds) }}</dd></div>
+              <div><dt>Estimated idle time deducted</dt><dd>{{ oeeDuration(metrics.idleSeconds) }}</dd></div>
+              <div class="oee-factor-total"><dt>Operating time</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
+            </dl>
+          </article>
+
+          <article class="oee-factor-card">
+            <div class="oee-factor-heading">
+              <div><span class="oee-factor-index">02</span><h3>Performance</h3></div>
+              <strong>{{ oeePercent(metrics.performancePercent) }}</strong>
+            </div>
+            <p class="oee-factor-formula">Ideal output time ÷ Operating time × 100</p>
+            <dl>
+              <div><dt>Weighted ideal cycle time</dt><dd>{{ oeeDuration(metrics.weightedIdealCycleTimeSeconds) }} / cycle</dd></div>
+              <div><dt>Completed PASS/FAIL cycles</dt><dd>{{ count(metrics.total) }}</dd></div>
+              <div><dt>Total ideal output time</dt><dd>{{ oeeDuration(metrics.idealOutputSeconds) }}</dd></div>
+              <div class="oee-factor-total"><dt>Operating time</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
+            </dl>
+            <p class="oee-factor-note">For multiple stations, ideal output time is the sum of each station's configured ideal cycle time multiplied by its completed cycles.</p>
+          </article>
+
+          <article class="oee-factor-card">
+            <div class="oee-factor-heading">
+              <div><span class="oee-factor-index">03</span><h3>Quality</h3></div>
+              <strong>{{ oeePercent(metrics.qualityPercent) }}</strong>
+            </div>
+            <p class="oee-factor-formula">PASS cycles ÷ Total completed cycles × 100</p>
+            <dl>
+              <div><dt>PASS cycles</dt><dd>{{ count(metrics.pass) }}</dd></div>
+              <div><dt>FAIL cycles</dt><dd>{{ count(metrics.fail) }}</dd></div>
+              <div class="oee-factor-total"><dt>Total completed cycles</dt><dd>{{ count(metrics.total) }}</dd></div>
+            </dl>
+          </article>
+        </div>
+
+        <div class="oee-equation" aria-label="OEE calculation">
+          <span>OEE</span>
+          <strong>{{ oeePercent(metrics.availabilityPercent) }}</strong>
+          <b>×</b>
+          <strong>{{ oeePercent(metrics.performancePercent) }}</strong>
+          <b>×</b>
+          <strong>{{ oeePercent(metrics.qualityPercent) }}</strong>
+          <b>÷ 10,000 =</b>
+          <strong class="oee-equation-result">{{ oeePercent(metrics.value) }}</strong>
+        </div>
+
+        @if (metrics.reason) {
+          <p class="oee-warning" role="status">{{ metrics.reason }}</p>
+        }
+        <p class="oee-method-note">
+          Availability uses station-level idle estimates from gaps between production results; it is not physical machine-state idle time.
+          Performance is shown as calculated and is not capped at 100%. Inputs are aggregated from {{ count(metrics.stationCount) }} active station(s).
+        </p>
+      } @else {
+        <p class="oee-empty">OEE inputs will appear when active station schedule, ideal cycle time and production data are available.</p>
+      }
+    </section>
+
     @if (s.scope.level !== 'station' && machine(); as m) {
       <section class="readout machine-readout" aria-label="Physical machine state figures">
         <div class="figure">
