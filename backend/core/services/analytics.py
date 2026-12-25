@@ -212,48 +212,58 @@ def _empty_hourly_oee(reason: str | None) -> dict:
     }
 
 
-def _plc_state_coverage(station: Station, start: datetime, end: datetime) -> dict:
-    """Aggregate observed RUNNING/IDLE seconds for every active PLC on a station."""
-    from core.services.machine_state import IDLE, RUNNING, _stale_after_seconds
+def _plc_state_coverage(station: Station, config, start: datetime, end: datetime, exclusions=()) -> dict:
+    """Measure RUNNING/IDLE coverage per active PLC within eligible shift intervals."""
+    from core.models import MachineStateInterval, PLCTag
+    from core.services.machine_state import IDLE, RUNNING
+    from core.services.production_schedule import eligible_intervals
 
     plc_ids = list(PLCDevice.objects.filter(station=station, is_active=True).values_list("pk", flat=True))
     if not plc_ids:
-        return {"plc_count": 0, "operating": 0.0, "idle": 0.0, "complete": False,
+        return {"plc_count": 0, "scheduled": 0.0, "operating": 0.0, "idle": 0.0, "complete": False,
                 "reason": "No active PLCs are configured for this station."}
     tagged_ids = set(PLCTag.objects.filter(
         plc_id__in=plc_ids, is_active=True, role=PLCTag.TagRole.MACHINE_STATE,
     ).values_list("plc_id", flat=True))
     if tagged_ids != set(plc_ids):
-        return {"plc_count": len(plc_ids), "operating": 0.0, "idle": 0.0, "complete": False,
+        return {"plc_count": len(plc_ids), "scheduled": 0.0, "operating": 0.0, "idle": 0.0, "complete": False,
                 "reason": "Machine-state tags must be configured for every active PLC."}
 
-    observed = {plc_id: 0.0 for plc_id in plc_ids}
-    running = idle = 0.0
-    intervals = MachineStateInterval.objects.filter(
-        plc_id__in=plc_ids, state__in=[RUNNING, IDLE],
-        last_observed_at__gt=start, started_at__lt=end,
-    ).order_by("plc_id", "started_at", "id").values_list(
-        "plc_id", "state", "started_at", "last_observed_at",
+    eligible = list(eligible_intervals(config.shifts, config.timezone, start, end, exclusions=exclusions))
+    expected = sum((right - left).total_seconds() for left, right in eligible)
+    running_seconds = idle_seconds = 0.0
+    for plc_id in plc_ids:
+        rows = MachineStateInterval.objects.filter(
+            plc_id=plc_id, started_at__lt=end, last_observed_at__gt=start,
+        ).order_by("started_at", "id").values_list("state", "started_at", "last_observed_at")
+        machine_running = machine_idle = 0.0
+        for state, observed_start, observed_end in rows:
+            if state not in (RUNNING, IDLE):
+                continue
+            for eligible_start, eligible_end in eligible:
+                left = max(start, observed_start, eligible_start)
+                right = min(end, observed_end, eligible_end)
+                seconds = max(0.0, (right - left).total_seconds())
+                if state == RUNNING:
+                    machine_running += seconds
+                elif state == IDLE:
+                    machine_idle += seconds
+        running_seconds += machine_running
+        idle_seconds += machine_idle
+
+    # Every PLC must have a RUNNING or IDLE observation covering its entire
+    # scheduled, break-excluded, maintenance-excluded period. UNKNOWN and
+    # missing time invalidate OEE instead of being inferred.
+    tolerance = max(1.0, station.polling_interval_ms / 1000.0 * 2)
+    complete = expected > 0 and all(
+        abs((running_seconds + idle_seconds) / len(plc_ids) - expected) <= tolerance
+        for _ in [0]
     )
-    for plc_id, state, interval_start, observed_until in intervals.iterator(chunk_size=1000):
-        left, right = max(start, interval_start), min(end, observed_until)
-        seconds = max(0.0, (right - left).total_seconds())
-        if seconds <= 0:
-            continue
-        observed[plc_id] += seconds
-        if state == RUNNING:
-            running += seconds
-        else:
-            idle += seconds
-
-    expected = max(0.0, (end - start).total_seconds())
-    tolerance = max(1.0, _stale_after_seconds(station.polling_interval_ms))
-    complete = all(abs(seconds - expected) <= tolerance for seconds in observed.values())
     return {
-        "plc_count": len(plc_ids), "operating": running, "idle": idle, "complete": complete,
-        "reason": None if complete else "PLC machine-state history contains unobserved time; OEE is incomplete.",
+        "plc_count": len(plc_ids), "scheduled": expected * len(plc_ids),
+        "operating": running_seconds, "idle": idle_seconds, "complete": complete,
+        "reason": None if complete else "PLC machine-state history contains UNKNOWN or unobserved time; OEE is incomplete.",
     }
-
 
 def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None = None) -> dict:
     """Infer station idle only between consecutive results across all its PLCs.
