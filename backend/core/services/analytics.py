@@ -17,7 +17,7 @@ from django.conf import settings
 from django.db.models import Avg, Count, Max, Min, Prefetch, Q
 from django.utils import timezone
 
-from core.models import Plant, PLCDevice, PLCLiveSnapshot, PLCTag, ProductionEvent, ProductionLine, Station
+from core.models import MachineStateInterval, Plant, PLCDevice, PLCLiveSnapshot, PLCTag, ProductionEvent, ProductionLine, Station
 from core.services.time_buckets import (
     hour_starts_between,
     local_day_bounds,
@@ -208,6 +208,50 @@ def _empty_hourly_oee(reason: str | None) -> dict:
         "_scheduled": 0.0, "_operating": 0.0, "_ideal_output": 0.0,
         "_pass": 0, "_total": 0, "_invalid": False, "_scheduled_raw": 0.0,
         "_maintenance": 0.0, "_idle": 0.0, "_station_count": 0,
+        "_plc_count": 0, "_resource_invalid": False,
+    }
+
+
+def _plc_state_coverage(station: Station, start: datetime, end: datetime) -> dict:
+    """Aggregate observed RUNNING/IDLE seconds for every active PLC on a station."""
+    from core.services.machine_state import IDLE, RUNNING, _stale_after_seconds
+
+    plc_ids = list(PLCDevice.objects.filter(station=station, is_active=True).values_list("pk", flat=True))
+    if not plc_ids:
+        return {"plc_count": 0, "operating": 0.0, "idle": 0.0, "complete": False,
+                "reason": "No active PLCs are configured for this station."}
+    tagged_ids = set(PLCTag.objects.filter(
+        plc_id__in=plc_ids, is_active=True, role=PLCTag.TagRole.MACHINE_STATE,
+    ).values_list("plc_id", flat=True))
+    if tagged_ids != set(plc_ids):
+        return {"plc_count": len(plc_ids), "operating": 0.0, "idle": 0.0, "complete": False,
+                "reason": "Machine-state tags must be configured for every active PLC."}
+
+    observed = {plc_id: 0.0 for plc_id in plc_ids}
+    running = idle = 0.0
+    intervals = MachineStateInterval.objects.filter(
+        plc_id__in=plc_ids, state__in=[RUNNING, IDLE],
+        last_observed_at__gt=start, started_at__lt=end,
+    ).order_by("plc_id", "started_at", "id").values_list(
+        "plc_id", "state", "started_at", "last_observed_at",
+    )
+    for plc_id, state, interval_start, observed_until in intervals.iterator(chunk_size=1000):
+        left, right = max(start, interval_start), min(end, observed_until)
+        seconds = max(0.0, (right - left).total_seconds())
+        if seconds <= 0:
+            continue
+        observed[plc_id] += seconds
+        if state == RUNNING:
+            running += seconds
+        else:
+            idle += seconds
+
+    expected = max(0.0, (end - start).total_seconds())
+    tolerance = max(1.0, _stale_after_seconds(station.polling_interval_ms))
+    complete = all(abs(seconds - expected) <= tolerance for seconds in observed.values())
+    return {
+        "plc_count": len(plc_ids), "operating": running, "idle": idle, "complete": complete,
+        "reason": None if complete else "PLC machine-state history contains unobserved time; OEE is incomplete.",
     }
 
 
@@ -299,7 +343,6 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
         (row["station_id"], row["hour_bucket_start"]): row
         for row in event_rows
     }
-    idle = _hourly_idle_by_station(scope, period, now)
     by_start = {
         datetime.fromisoformat(bucket["hour_start"]).astimezone(UTC): bucket
         for bucket in buckets
@@ -324,13 +367,16 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             row = production.get((station.pk, hour_start), {})
             total = int(row.get("total") or 0)
             passed = int(row.get("passed") or 0)
-            scheduled = active_seconds(config.shifts, config.timezone, hour_start, measured_end)
-            net_scheduled = active_seconds(
+            scheduled_per_plc = active_seconds(config.shifts, config.timezone, hour_start, measured_end)
+            net_per_plc = active_seconds(
                 config.shifts, config.timezone, hour_start, measured_end, exclusions=maintenance,
             )
+            resource = _plc_state_coverage(station, hour_start, measured_end)
+            scheduled = scheduled_per_plc * resource["plc_count"]
+            net_scheduled = net_per_plc * resource["plc_count"]
             maintenance_excluded = max(0.0, scheduled - net_scheduled)
-            idle_seconds = min(net_scheduled, idle.get((station.pk, hour_start), 0.0))
-            operating = max(0.0, net_scheduled - idle_seconds)
+            idle_seconds = resource["idle"]
+            operating = resource["operating"]
             availability = operating / net_scheduled * 100 if net_scheduled > 0 else None
             performance = ideal * total / operating * 100 if ideal is not None and operating > 0 else None
             quality = passed / total * 100 if total > 0 else None
@@ -347,9 +393,11 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             # current hour, absent production is normal until the first result.
             part["_invalid"] = part["_invalid"] or (
                 (not bucket["is_current"] or total > 0)
-                and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None)
+                and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None or not resource["complete"])
             )
             part["_station_count"] += 1
+            part["_plc_count"] += resource["plc_count"]
+            part["_resource_invalid"] = part["_resource_invalid"] or not resource["complete"]
             part["_scheduled_raw"] += scheduled
             part["_maintenance"] += maintenance_excluded
             part["_idle"] += idle_seconds
@@ -384,10 +432,11 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
         value = availability * performance * quality / 10000 if all(
             x is not None for x in (availability, performance, quality)
         ) else None
-        if part["_invalid"]:
+        if part["_invalid"] or part["_resource_invalid"]:
             availability = performance = quality = value = None
         reason = (
             "Required OEE inputs are incomplete for one or more stations." if part["_invalid"]
+            else "PLC machine-state history is incomplete for one or more active PLCs." if part["_resource_invalid"]
             else "No scheduled operating time has elapsed in this hour." if scheduled <= 0
             else "No completed production events in this hour." if total <= 0
             else "No operating time remains after scheduled idle deduction." if operating <= 0
@@ -406,6 +455,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             "total": total,
             "pass": passed,
             "station_count": part["_station_count"],
+            "plc_count": part["_plc_count"],
             "reason": reason,
         }
 
