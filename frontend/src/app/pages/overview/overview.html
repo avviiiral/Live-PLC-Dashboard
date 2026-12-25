@@ -198,7 +198,7 @@
       <header class="oee-breakdown-header">
         <div>
           <h2 id="oee-breakdown-title">OEE parameter breakdown</h2>
-          <p>Overall Equipment Effectiveness is calculated from three measurable factors at the selected scope.</p>
+          <p>Overall Equipment Effectiveness is calculated from the combined production time of the active PLCs at the selected scope.</p>
         </div>
         <div class="oee-breakdown-total">
           <span>Calculated OEE</span>
@@ -213,12 +213,12 @@
               <div><span class="oee-factor-index">01</span><h3>Availability</h3></div>
               <strong>{{ oeePercent(metrics.availabilityPercent) }}</strong>
             </div>
-            <p class="oee-factor-formula">Operating time ÷ Net scheduled time × 100</p>
+            <p class="oee-factor-formula">Combined PLC running time ÷ Net scheduled PLC time × 100</p>
             <dl>
-              <div><dt>Shift time (after enabled breaks)</dt><dd>{{ oeeDuration(metrics.scheduledSeconds) }}</dd></div>
+              <div><dt>Scheduled PLC time (after enabled breaks)</dt><dd>{{ oeeDuration(metrics.scheduledSeconds) }}</dd></div>
               <div><dt>Maintenance excluded</dt><dd>{{ oeeDuration(metrics.maintenanceExcludedSeconds) }}</dd></div>
               <div><dt>Net scheduled time</dt><dd>{{ oeeDuration(metrics.netScheduledSeconds) }}</dd></div>
-              <div><dt>Estimated idle time deducted</dt><dd>{{ oeeDuration(metrics.idleSeconds) }}</dd></div>
+              <div><dt>PLC idle time</dt><dd>{{ oeeDuration(metrics.idleSeconds) }}</dd></div>
               <div class="oee-factor-total"><dt>Operating time</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
             </dl>
           </article>
@@ -228,14 +228,14 @@
               <div><span class="oee-factor-index">02</span><h3>Performance</h3></div>
               <strong>{{ oeePercent(metrics.performancePercent) }}</strong>
             </div>
-            <p class="oee-factor-formula">Ideal output time ÷ Operating time × 100</p>
+            <p class="oee-factor-formula">Ideal output time ÷ Combined PLC running time × 100</p>
             <dl>
               <div><dt>Weighted ideal cycle time</dt><dd>{{ oeeDuration(metrics.weightedIdealCycleTimeSeconds) }} / cycle</dd></div>
               <div><dt>Completed PASS/FAIL cycles</dt><dd>{{ count(metrics.total) }}</dd></div>
               <div><dt>Total ideal output time</dt><dd>{{ oeeDuration(metrics.idealOutputSeconds) }}</dd></div>
               <div class="oee-factor-total"><dt>Operating time</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
             </dl>
-            <p class="oee-factor-note">For multiple stations, ideal output time is the sum of each station's configured ideal cycle time multiplied by its completed cycles.</p>
+            <p class="oee-factor-note">Ideal output time is the sum of each station's configured ideal cycle time multiplied by its completed PASS/FAIL cycles. Production from every active PLC is included; PLC count is discovered from the station configuration.</p>
           </article>
 
           <article class="oee-factor-card">
@@ -267,8 +267,8 @@
           <p class="oee-warning" role="status">{{ metrics.reason }}</p>
         }
         <p class="oee-method-note">
-          Availability uses station-level idle estimates from gaps between production results; it is not physical machine-state idle time.
-          Performance is shown as calculated and is not capped at 100%. Inputs are aggregated from {{ count(metrics.stationCount) }} active station(s).
+          Availability uses each active PLC's observed RUNNING/IDLE intervals during enabled shifts, after breaks and station maintenance are excluded. Missing or UNKNOWN PLC state history makes OEE unavailable rather than inferring operating time from station-level result gaps.
+          Performance is shown as calculated and is not capped at 100%. Inputs are aggregated from {{ count(metrics.stationCount) }} active station(s) and {{ count(metrics.plcCount) }} active PLC(s).
         </p>
       } @else {
         <p class="oee-empty">OEE inputs will appear when active station schedule, ideal cycle time and production data are available.</p>
