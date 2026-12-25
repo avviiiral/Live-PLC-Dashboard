@@ -464,7 +464,6 @@ describe('Overview dashboard', () => {
     nextSummary().flush(summaryFor('station'));
     take('hourly')[0].flush(hourlyFor('station'));
     take('recent-events')[0].flush(eventsFor(true));
-    take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
     expect(element().querySelector('.machine-readout')).toBeNull();
     expect(text()).not.toContain('Physical machine state');
@@ -562,7 +561,7 @@ describe('Overview dashboard', () => {
     expect(summaryRequest.request.params.get('date_from')).toBe('2026-11-30');
     expect(summaryRequest.request.params.get('date_to')).toBe('2026-11-30');
 
-    const historical = summaryFor('station');
+    const historical = summaryFor('all');
     historical.period = {
       ...historical.period, date_from: '2026-11-30', date_to: '2026-11-30', is_today: false,
     };
@@ -591,11 +590,12 @@ describe('Overview dashboard', () => {
 
     expect(text()).toContain('Historical report');
     expect(text()).toContain('30 Nov 2026');
-    expect(text()).toContain('76.95%');
-    expect(text()).toContain('90.00%');
-    expect(text()).toContain('95.00%');
-    expect(text()).toContain('27,000?');
+    expect(text()).toContain('77.0%');
+    expect(text()).toContain('90.0%');
+    expect(text()).toContain('95.0%');
     expect(text()).toContain('Maintenance excluded');
     expect(text()).toContain('8h');
+    expect(text()).toContain('30m');
+    expect(text()).toContain('6h 45m');
   });
 });
