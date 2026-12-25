@@ -253,7 +253,7 @@ def _plc_state_coverage(station: Station, config, start: datetime, end: datetime
     # Every PLC must have a RUNNING or IDLE observation covering its own full
     # scheduled, break-excluded, maintenance-excluded period. UNKNOWN and
     # missing time invalidate OEE instead of being inferred.
-    tolerance = max(1.0, station.polling_interval_ms / 1000.0 * 2)
+    tolerance = max(1.0, _stale_after_seconds(station.polling_interval_ms))
     complete = expected > 0 and all(
         abs(coverage_by_plc[plc_id] - expected) <= tolerance
         for plc_id in plc_ids
