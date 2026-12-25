@@ -840,18 +840,10 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
 
         scheduled_seconds = 0.0
         maintenance_excluded_seconds = 0.0
+        operating_seconds = idle_seconds = 0.0
         schedule_configured = True
-        current_day = period.date_from
-        while current_day <= period.date_to:
-            daily = daily_production_ideal_time(station, current_day)
-            if daily["scheduled_seconds"] is None or daily["ideal_seconds"] is None:
-                schedule_configured = False
-                break
-            scheduled_seconds += daily["scheduled_seconds"]
-            maintenance_excluded_seconds += daily["maintenance_excluded_seconds"] or 0.0
-            current_day += timedelta(days=1)
-
-        net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
+        resource_complete = True
+        resource_reason = None
         config = resolve_config(station)
         active_plc_ids = list(PLCDevice.objects.filter(
             station=station, is_active=True,
@@ -860,28 +852,30 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             plc_id__in=active_plc_ids, is_active=True, role=PLCTag.TagRole.MACHINE_STATE,
         ).values_list("plc_id", flat=True))
         resource_complete = bool(active_plc_ids) and tagged_plc_ids == set(active_plc_ids)
-        operating_seconds = idle_seconds = 0.0
-        resource_reason = None
         if not active_plc_ids:
             resource_reason = "No active PLCs are configured for this station."
         elif not resource_complete:
             resource_reason = "Machine-state tags must be configured for every active PLC."
         current_day = period.date_from
-        while resource_complete and current_day <= period.date_to:
+        while current_day <= period.date_to:
             day_start, day_end = local_day_bounds(current_day, current_day)
             measured_end = min(day_end, timezone.now())
-            resource = _plc_state_coverage(station, day_start, measured_end)
-            resource_complete = resource["complete"]
-            operating_seconds += resource["operating"]
-            idle_seconds += resource["idle"]
-            if not resource_complete:
-                resource_reason = resource["reason"]
+            daily = daily_production_ideal_time(station, current_day)
+            if daily["scheduled_seconds"] is None or daily["ideal_seconds"] is None:
+                schedule_configured = False
+                break
+            scheduled_seconds += daily["scheduled_seconds"] * len(active_plc_ids)
+            maintenance_excluded_seconds += (daily["maintenance_excluded_seconds"] or 0.0) * len(active_plc_ids)
+            if resource_complete:
+                resource = _plc_state_coverage(station, day_start, measured_end)
+                resource_complete = resource["complete"]
+                operating_seconds += resource["operating"]
+                idle_seconds += resource["idle"]
+                if not resource_complete:
+                    resource_reason = resource["reason"]
             current_day += timedelta(days=1)
-        # OEE scheduled/maintenance time is machine-time (PLC-seconds), while
-        # Station Status continues to use one station-level elapsed-time clock.
-        scheduled_seconds *= len(active_plc_ids)
-        maintenance_excluded_seconds *= len(active_plc_ids)
-        net_scheduled_seconds *= len(active_plc_ids)
+
+        net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
         ideal_seconds = float(ideal) if ideal is not None else None
         total_cycles = int(production.get("total") or 0)
         pass_cycles = int(production.get("pass") or 0)
@@ -915,7 +909,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
                 "scheduled_seconds": round(scheduled_seconds, 3) if schedule_configured else None,
                 "maintenance_excluded_seconds": round(maintenance_excluded_seconds, 3) if schedule_configured else None,
                 "idle_seconds": round(idle_seconds, 3),
-                "operating_seconds": round(operating_seconds, 3) if schedule_configured else None,
+                "operating_seconds": round(operating_seconds, 3) if schedule_configured and resource_complete else None,
                 "ideal_cycle_time_seconds": _ideal(ideal),
                 "reason": (
                     "Ideal cycle time is not configured." if ideal_seconds is None
