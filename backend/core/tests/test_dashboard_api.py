@@ -204,6 +204,20 @@ class DashboardAPITests(APITestCase):
         self.assertIsNotNone(oee["performance_percent"])
         self.assertIsNotNone(oee["oee_percent"])
 
+    def test_station_oee_requires_machine_state_for_each_active_plc(self):
+        from datetime import time
+        from core.models import PLCTag, ProductionShift
+
+        ProductionShift.objects.create(
+            production_line=self.line, name="Day", start_time=time(8, 0),
+            end_time=time(16, 0), working_days=127, is_enabled=True,
+        )
+        oee = self.get("summary", station_id=self.middle.pk)["stations"][0]["oee"]
+        self.assertIsNone(oee["oee_percent"])
+        self.assertIn("Machine-state tags", oee["reason"])
+        # OEE does not fall back to station-wide result gaps if either PLC lacks
+        # a machine-state tag.
+        self.assertIsNone(oee["operating_seconds"])
     def test_oee_is_unavailable_without_cycle_time_or_shift(self):
         data = self.get("summary", station_id=self.winding.pk)
         oee = data["stations"][0]["oee"]
