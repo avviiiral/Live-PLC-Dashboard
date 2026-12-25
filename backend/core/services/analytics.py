@@ -825,7 +825,7 @@ def _hierarchy_counts(scope: Scope) -> dict:
 def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | None = None) -> list[dict]:
     """Per-station production, cycle time and schedule inputs for OEE."""
     from datetime import timedelta
-    from core.services.production_schedule import daily_production_ideal_time, resolve_config, schedule_prefetch
+    from core.services.production_schedule import daily_production_ideal_time, maintenance_windows, resolve_config, schedule_prefetch
 
     rows = {
         row["station"]: row
@@ -863,14 +863,9 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
         active_plc_ids = list(PLCDevice.objects.filter(
             station=station, is_active=True,
         ).values_list("pk", flat=True))
-        tagged_plc_ids = set(PLCTag.objects.filter(
-            plc_id__in=active_plc_ids, is_active=True, role=PLCTag.TagRole.MACHINE_STATE,
-        ).values_list("plc_id", flat=True))
-        resource_complete = bool(active_plc_ids) and tagged_plc_ids == set(active_plc_ids)
+        resource_complete = bool(active_plc_ids)
         if not active_plc_ids:
             resource_reason = "No active PLCs are configured for this station."
-        elif not resource_complete:
-            resource_reason = "Machine-state tags must be configured for every active PLC."
         current_day = period.date_from
         while current_day <= period.date_to:
             daily = daily_production_ideal_time(station, current_day)
@@ -881,32 +876,17 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             maintenance_excluded_seconds += (daily["maintenance_excluded_seconds"] or 0.0) * len(active_plc_ids)
             current_day += timedelta(days=1)
 
-        # Use each PLC's own state history. Unobserved intervals are not treated as running.
-        if resource_complete:
-            observed_until = min(period.end, timezone.now())
-            from core.services.machine_state import IDLE, RUNNING, _stale_after_seconds
-            for plc_id in active_plc_ids:
-                state_rows = MachineStateInterval.objects.filter(
-                    plc_id=plc_id, state__in=[RUNNING, IDLE],
-                    last_observed_at__gt=period.start, started_at__lt=observed_until,
-                ).values_list("state", "started_at", "last_observed_at")
-                observed_seconds = 0.0
-                for state, interval_start, last_observed in state_rows:
-                    left, right = max(period.start, interval_start), min(observed_until, last_observed)
-                    seconds = max(0.0, (right - left).total_seconds())
-                    observed_seconds += seconds
-                    if state == RUNNING:
-                        operating_seconds += seconds
-                    else:
-                        idle_seconds += seconds
-                expected_seconds = max(0.0, (observed_until - period.start).total_seconds())
-                if abs(observed_seconds - expected_seconds) > max(1.0, _stale_after_seconds(station.polling_interval_ms)):
-                    resource_complete = False
-                    resource_reason = "PLC machine-state history contains unobserved time; OEE is incomplete."
-                    break
-
-
         net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
+        if resource_complete:
+            resource = _plc_state_coverage(
+                station, config, period.start, min(period.end, timezone.now()),
+                exclusions=maintenance_windows(station, open_end=timezone.now()),
+            )
+            resource_complete = resource["complete"]
+            operating_seconds = resource["operating"]
+            idle_seconds = resource["idle"]
+            if not resource_complete:
+                resource_reason = resource["reason"]
         ideal_seconds = float(ideal) if ideal is not None else None
         total_cycles = int(production.get("total") or 0)
         pass_cycles = int(production.get("pass") or 0)
