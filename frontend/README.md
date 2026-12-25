@@ -99,7 +99,7 @@ Historical events are not reclassified from today's PLC tag configuration. Older
 
 The Overview shows Availability × Performance × Quality. OEE is calculated from additive station inputs and is then aggregated across lines and plants; station percentages are not averaged.
 
-Each active PLC attached to a station is treated as an independent production resource. PLC count is read from the active database configuration, so stations with one, two, three or more PLCs use the same calculation without a fixed PLC multiplier.
+Each active PLC attached to a station is treated as an independent production resource. PLC count is read from the active database configuration, so stations with one, two, three or more PLCs use the same calculation without a fixed PLC count or PLC multiplier.
 
 - **Scheduled resource time** = the station's enabled shift time after breaks, multiplied by the number of active PLCs.
 - **Net scheduled resource time** = scheduled resource time minus station maintenance exclusions, also applied to every active PLC.
