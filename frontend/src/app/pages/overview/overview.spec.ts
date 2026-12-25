@@ -550,16 +550,52 @@ describe('Overview dashboard', () => {
     expect(element().querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('requests the selected historical date', () => {
+  it('shows OEE breakdown values for the selected historical production date', () => {
     start();
     respond('all');
     const input = element().querySelector('.filters input[type=date]') as HTMLInputElement;
     input.value = '2026-11-30';
     input.dispatchEvent(new Event('change'));
     tick();
-    const summary = nextSummary();
-    expect(summary.request.params.get('date_from')).toBe('2026-11-30');
-    expect(summary.request.params.get('date_to')).toBe('2026-11-30');
-    respond('all', true, summary);
+
+    const summaryRequest = nextSummary();
+    expect(summaryRequest.request.params.get('date_from')).toBe('2026-11-30');
+    expect(summaryRequest.request.params.get('date_to')).toBe('2026-11-30');
+
+    const historical = summaryFor('station');
+    historical.period = {
+      ...historical.period, date_from: '2026-11-30', date_to: '2026-11-30', is_today: false,
+    };
+    historical.stations = [{
+      ...historical.stations[0],
+      total: 30, pass: 27, fail: 3,
+      oee: {
+        availability_percent: 90,
+        performance_percent: 95,
+        quality_percent: 90,
+        oee_percent: 76.95,
+        scheduled_seconds: 28800,
+        maintenance_excluded_seconds: 1800,
+        idle_seconds: 2700,
+        operating_seconds: 24300,
+        ideal_cycle_time_seconds: 12,
+        reason: null,
+      },
+    }];
+    summaryRequest.flush(historical);
+    take('hourly')[0].flush(hourlyFor('station'));
+    take('recent-events')[0].flush(eventsFor(true));
+    take('machine-utilization')[0].flush(machineFor('station'));
+    take('station-live')[0].flush(liveFor());
+    fixture.detectChanges();
+
+    expect(text()).toContain('Historical report');
+    expect(text()).toContain('30 Nov 2026');
+    expect(text()).toContain('76.95%');
+    expect(text()).toContain('90.00%');
+    expect(text()).toContain('95.00%');
+    expect(text()).toContain('27,000?');
+    expect(text()).toContain('Maintenance excluded');
+    expect(text()).toContain('8h');
   });
 });
