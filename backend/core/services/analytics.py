@@ -394,7 +394,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
                 x is not None for x in (availability, performance, quality)
             ) else None
             part = bucket["oee"]
-            part["_scheduled"] += max(0.0, net_scheduled)
+            part["_scheduled"] += max(0.0, scheduled)
             part["_operating"] += operating
             part["_ideal_output"] += (ideal or 0.0) * total
             part["_pass"] += passed
@@ -432,11 +432,12 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             }
             continue
         scheduled = part["_scheduled"]
+        net_scheduled = max(0.0, scheduled - part["_maintenance"])
         operating = part["_operating"]
         total = part["_total"]
         passed = part["_pass"]
         ideal_output = part["_ideal_output"]
-        availability = operating / scheduled * 100 if scheduled > 0 else None
+        availability = operating / net_scheduled * 100 if net_scheduled > 0 else None
         performance = ideal_output / operating * 100 if operating > 0 else None
         quality = passed / total * 100 if total > 0 else None
         value = availability * performance * quality / 10000 if all(
