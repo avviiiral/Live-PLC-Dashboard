@@ -815,7 +815,7 @@ def _hierarchy_counts(scope: Scope) -> dict:
 def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | None = None) -> list[dict]:
     """Per-station production, cycle time and schedule inputs for OEE."""
     from datetime import timedelta
-    from core.services.production_schedule import active_seconds, daily_production_ideal_time, maintenance_windows, resolve_config, schedule_prefetch
+    from core.services.production_schedule import daily_production_ideal_time, resolve_config, schedule_prefetch
 
     rows = {
         row["station"]: row
@@ -863,22 +863,38 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             resource_reason = "Machine-state tags must be configured for every active PLC."
         current_day = period.date_from
         while current_day <= period.date_to:
-            day_start, day_end = local_day_bounds(current_day, current_day)
-            measured_end = min(day_end, timezone.now())
             daily = daily_production_ideal_time(station, current_day)
             if daily["scheduled_seconds"] is None or daily["ideal_seconds"] is None:
                 schedule_configured = False
                 break
             scheduled_seconds += daily["scheduled_seconds"] * len(active_plc_ids)
             maintenance_excluded_seconds += (daily["maintenance_excluded_seconds"] or 0.0) * len(active_plc_ids)
-            if resource_complete:
-                resource = _plc_state_coverage(station, day_start, measured_end)
-                resource_complete = resource["complete"]
-                operating_seconds += resource["operating"]
-                idle_seconds += resource["idle"]
-                if not resource_complete:
-                    resource_reason = resource["reason"]
             current_day += timedelta(days=1)
+
+        # Use each PLC's own state history. Unobserved intervals are not treated as running.
+        if resource_complete:
+            observed_until = min(period.end, timezone.now())
+            from core.services.machine_state import IDLE, RUNNING, _stale_after_seconds
+            for plc_id in active_plc_ids:
+                state_rows = MachineStateInterval.objects.filter(
+                    plc_id=plc_id, state__in=[RUNNING, IDLE],
+                    last_observed_at__gt=period.start, started_at__lt=observed_until,
+                ).values_list("state", "started_at", "last_observed_at")
+                observed_seconds = 0.0
+                for state, interval_start, last_observed in state_rows:
+                    left, right = max(period.start, interval_start), min(observed_until, last_observed)
+                    seconds = max(0.0, (right - left).total_seconds())
+                    observed_seconds += seconds
+                    if state == RUNNING:
+                        operating_seconds += seconds
+                    else:
+                        idle_seconds += seconds
+                expected_seconds = max(0.0, (observed_until - period.start).total_seconds())
+                if abs(observed_seconds - expected_seconds) > max(1.0, _stale_after_seconds(station.polling_interval_ms)):
+                    resource_complete = False
+                    resource_reason = "PLC machine-state history contains unobserved time; OEE is incomplete."
+                    break
+
 
         net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
         ideal_seconds = float(ideal) if ideal is not None else None
