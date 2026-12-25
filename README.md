@@ -415,7 +415,7 @@ The Overview includes:
 - Average measured cycle time, together with the number of cycles that have a valid measured duration.
 - Average Calibration Per Piece, calculated as total production cycles divided by PASS cycles. It is unavailable when there are no PASS cycles.
 - Inputted ideal cycle time where the selected scope has a single station.
-- OEE KPI with a visible Availability, Performance and Quality breakdown, including schedule/maintenance/idle/operating time, station-weighted ideal output time, and PASS/FAIL counts.
+- OEE KPI with a visible Availability, Performance and Quality breakdown, including schedule/maintenance exclusions, PLC RUNNING/IDLE time, ideal output time, and PASS/FAIL counts. PLC resources are discovered dynamically for each station.
 - Top Not OK reason and a failure-reason distribution.
 - Hourly PASS/FAIL production.
 - Hourly OEE with OEE, Availability, Performance, Quality, PASS and total counts.
@@ -493,27 +493,31 @@ Maintenance intervals retain the entered start time and an optional end time. Ma
 
 ## Overall Equipment Effectiveness (OEE)
 
-The application calculates OEE per station using the station's effective ideal cycle time and effective shift schedule. It does not apply a single ideal cycle time across an entire plant or line.
+OEE is calculated from the station's effective ideal cycle time and effective shift schedule, while operating time is measured independently for every active PLC attached to that station. The active PLC list is read from the database; no fixed PLC count or PLC multiplier is assumed. A station with one PLC and a station with several parallel PLCs use the same calculation.
 
-For each station and reporting period:
+For a station and reporting period:
 
-- **Net scheduled time** = enabled shift time less enabled breaks and recorded maintenance.
-- **Availability (%)** = operating time ÷ net scheduled time × 100.
-- **Performance (%)** = ideal cycle time × total PASS/FAIL cycles ÷ operating time × 100.
-- **Quality (%)** = PASS cycles ÷ total PASS/FAIL cycles × 100.
+- **Scheduled resource time** = the station's enabled shift time after enabled breaks, multiplied by the number of active PLCs.
+- **Net scheduled resource time** = scheduled resource time less station maintenance exclusions applied to each active PLC.
+- **Operating time** = the sum of each active PLC's observed RUNNING intervals inside eligible shift time.
+- **Availability (%)** = summed PLC operating time ÷ summed net scheduled resource time × 100.
+- **Performance (%)** = station ideal cycle time × total PASS/FAIL cycles across its PLCs ÷ summed PLC operating time × 100.
+- **Quality (%)** = total PASS cycles ÷ total PASS/FAIL cycles across its PLCs × 100.
 - **OEE (%)** = Availability × Performance × Quality ÷ 10,000.
 
-The API returns supporting time and production inputs with the OEE components. At line and plant scope, the backend combines additive station time and output inputs and recalculates the ratios; it does not take a simple average of station percentages. The dashboard treats the aggregate as unavailable if an active station is missing required inputs rather than silently excluding that station.
+At line and plant scope, the backend aggregates additive scheduled, maintenance, operating, ideal-output and production counts before recalculating the ratios. It does not average station percentages. The station's configured ideal cycle time applies to every completed unit produced by any of its PLCs.
 
-**Availability idle input:** OEE estimates idle duration from gaps between consecutive production events at station level. A station is treated as productive when any attached PLC records a result. The analytics service applies a 60-second result-gap grace by default, counts the part of a gap beyond that grace, and distributes it into reporting-hour buckets. The result-gap proxy is capped at net scheduled time when Availability is calculated.
+**Operating-time data quality:** every active PLC must have a machine-state tag and observed RUNNING/IDLE state coverage throughout its eligible scheduled period. Enabled breaks and station maintenance are excluded before checking coverage. Explicit UNKNOWN intervals or unobserved time make OEE unavailable; the system does not infer a PLC's operating time from station-level PASS/FAIL result gaps. This avoids treating a station that is producing on one PLC as if all of its other PLCs were also running.
 
-This OEE idle proxy is not the physical machine-state signal and is not the schedule-aware Station Status idle clock. It is an analytics estimate based on production events. It can differ from a physical sensor measurement. Performance is not capped by the backend and may exceed 100% when measured output is faster than the configured ideal. The Overview OEE KPI display clamps its displayed value to the 0–100% range.
+Station Status remains a separate station-level no-result clock based on the latest PASS/FAIL result from any PLC. It is not used as the OEE Availability input. Physical machine-state utilization is calculated from the same underlying per-PLC state intervals and can be inspected separately.
 
-For hourly OEE, completed historical hours use their full hour bounds. The current hour is evaluated using elapsed time and production results received up to the current instant. Future hours are unavailable. OEE is unavailable when required inputs are missing, including ideal cycle time, enabled shifts, positive net scheduled time or operating time.
+Performance is not capped at 100%. Values above 100% remain visible and should be investigated against the configured ideal cycle time, actual production timing and state-signal quality. Calculations use unrounded values; rounding is applied for display and API presentation.
+
+For hourly OEE, each hour uses its elapsed scheduled interval and production results received by the evaluation instant. The active PLC count is read dynamically for the hour. Future hours are unavailable. Missing ideal cycle time, schedules, active PLC configuration, state tags or complete per-PLC state coverage prevent an OEE percentage from being reported.
 
 ## Physical machine state and utilization
 
-Machine-state utilization is separate from Station Status and OEE event-gap idle estimation. It requires a physical PLC signal whose configured raw values represent machine running and stopped states.
+Machine-state utilization is separate from Station Status. Its per-PLC RUNNING/IDLE intervals are also used as OEE's operating-time input. It requires a physical PLC signal whose configured raw values represent machine running and stopped states.
 
 ### Configure a machine-state signal
 
