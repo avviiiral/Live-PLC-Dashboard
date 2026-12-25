@@ -202,6 +202,7 @@ export class Overview {
     const total = rows.reduce((sum, station) => sum + station.total, 0);
     const pass = rows.reduce((sum, station) => sum + station.pass, 0);
     const fail = rows.reduce((sum, station) => sum + station.fail, 0);
+    const plcCount = rows.reduce((sum, station) => sum + Math.max(0, station.active_plcs ?? 0), 0);
     const idealOutputSeconds = idealInputsAvailable
       ? rows.reduce((sum, station) => sum + (station.ideal_cycle_time_seconds ?? 0) * station.total, 0)
       : null;
@@ -242,6 +243,7 @@ export class Overview {
       fail,
       total,
       stationCount: rows.length,
+      plcCount,
       reason,
     };
   });
