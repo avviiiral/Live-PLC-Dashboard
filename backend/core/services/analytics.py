@@ -851,12 +851,13 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
         scheduled_seconds = 0.0
         maintenance_excluded_seconds = 0.0
         operating_seconds = idle_seconds = 0.0
-        schedule_configured = bool(config := resolve_config(station)).shifts
-        resource_complete = bool(active_plc_ids)
+        config = resolve_config(station)
+        schedule_configured = bool(config.shifts)
         resource_reason = None
         active_plc_ids = list(PLCDevice.objects.filter(
             station=station, is_active=True,
         ).values_list("pk", flat=True))
+        resource_complete = bool(active_plc_ids)
         if not active_plc_ids:
             resource_reason = "No active PLCs are configured for this station."
         current_day = period.date_from
