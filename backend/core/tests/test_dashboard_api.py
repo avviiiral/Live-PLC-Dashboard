@@ -5,7 +5,7 @@ from django.contrib.auth.models import User
 from django.test import override_settings
 from rest_framework.test import APIClient, APITestCase
 
-from core.models import PLCLiveSnapshot, Role, Station, UserProfile
+from core.models import MachineStateInterval, PLCLiveSnapshot, PLCTag, Role, Station, UserProfile
 from core.services.station_tables import clear_schema_cache
 from core.tests.factories import ist, make_event, make_station
 
@@ -15,6 +15,24 @@ ENDPOINTS = ("hierarchy", "summary", "hourly", "station-live", "recent-events")
 
 def url(name):
     return f"/api/v1/dashboard/{name}/"
+
+def add_machine_state_history(station, intervals):
+    """Attach state tags and complete RUNNING/IDLE history to every PLC."""
+    station.machine_state_config = {"running_values": [1], "stopped_values": [0]}
+    station.save(update_fields=["machine_state_config"])
+    for plc in station.plcs.filter(is_active=True):
+        tag_name = "Machine_Run_MW200"
+        PLCTag.objects.create(
+            plc=plc, name=tag_name, address="MW200",
+            role=PLCTag.TagRole.MACHINE_STATE,
+        )
+        for state, started_at, ended_at in intervals:
+            MachineStateInterval.objects.create(
+                station=station, plc=plc, state=state,
+                started_at=started_at, last_observed_at=ended_at, ended_at=ended_at,
+                source_tag=tag_name, raw_value=1 if state == MachineStateInterval.State.RUNNING else 0,
+                connection_status="CONNECTED",
+            )
 
 
 @patch("core.services.time_buckets.timezone.now", lambda: TODAY)
@@ -333,11 +351,15 @@ class DashboardAPITests(APITestCase):
             end_time=time(10, 15),
             is_enabled=True,
         )
+        add_machine_state_history(self.middle, [
+            (MachineStateInterval.State.RUNNING, ist(2026, 12, 2, 8, 0), ist(2026, 12, 2, 10, 0)),
+            (MachineStateInterval.State.RUNNING, ist(2026, 12, 2, 10, 15), ist(2026, 12, 2, 12, 0)),
+        ])
         data = self.get("hourly", station_id=self.middle.pk)
         by_hour = {row["label"][:5]: row for row in data["buckets"]}
 
         nine = by_hour["09:00"]["oee"]
-        self.assertEqual(nine["scheduled_seconds"], 3600.0)
+        self.assertEqual(nine["scheduled_seconds"], 7200.0)
         self.assertEqual(nine["total"], 2)
         self.assertEqual(nine["pass"], 2)
         self.assertEqual(nine["quality_percent"], 100.0)
@@ -345,7 +367,7 @@ class DashboardAPITests(APITestCase):
 
         ten = by_hour["10:00"]["oee"]
         # The 10:00–10:15 configured break is excluded from scheduled time.
-        self.assertEqual(ten["scheduled_seconds"], 2700.0)
+        self.assertEqual(ten["scheduled_seconds"], 5400.0)
         self.assertEqual(ten["total"], 1)
 
         current = by_hour["12:00"]["oee"]
@@ -371,13 +393,16 @@ class DashboardAPITests(APITestCase):
         )
         # The event fixture already contains two PASS results in the 09:00
         # bucket. The current-hour schedule denominator must stop at 09:30.
+        add_machine_state_history(self.middle, [
+            (MachineStateInterval.State.RUNNING, ist(2026, 12, 2, 8, 0), current_time),
+        ])
         with (
             patch("core.services.analytics.timezone.now", return_value=current_time),
             patch("core.services.time_buckets.timezone.now", return_value=current_time),
         ):
             data = self.get("hourly", station_id=self.middle.pk)
         current = next(row for row in data["buckets"] if row["is_current"])["oee"]
-        self.assertEqual(current["scheduled_seconds"], 1800.0)
+        self.assertEqual(current["scheduled_seconds"], 3600.0)
         self.assertEqual(current["total"], 1)
         self.assertEqual(current["pass"], 1)
         self.assertEqual(current["quality_percent"], 100.0)
