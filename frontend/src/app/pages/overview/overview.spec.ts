@@ -565,6 +565,9 @@ describe('Overview dashboard', () => {
     historical.period = {
       ...historical.period, date_from: '2026-11-30', date_to: '2026-11-30', is_today: false,
     };
+    historical.production = {
+      ...historical.production, total: 30, pass: 27, fail: 3, pass_rate: 90,
+    };
     historical.stations = [{
       ...historical.stations[0],
       total: 30, pass: 27, fail: 3,
