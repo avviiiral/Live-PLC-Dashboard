@@ -197,12 +197,15 @@ class DashboardAPITests(APITestCase):
         )
         data = self.get("summary", station_id=self.middle.pk)
         oee = data["stations"][0]["oee"]
-        self.assertEqual(oee["scheduled_seconds"], 28200.0)
+        # The station has two active PLCs; its shift is 2 x 7h50m
+        # of resource time rather than one station-level wall-clock window.
+        self.assertEqual(oee["scheduled_seconds"], 56400.0)
         self.assertEqual(oee["maintenance_excluded_seconds"], 0.0)
         self.assertEqual(oee["quality_percent"], 75.0)
-        self.assertIsNotNone(oee["availability_percent"])
-        self.assertIsNotNone(oee["performance_percent"])
-        self.assertIsNotNone(oee["oee_percent"])
+        self.assertIsNone(oee["availability_percent"])
+        self.assertIsNone(oee["performance_percent"])
+        self.assertIsNone(oee["oee_percent"])
+        self.assertIn("Machine-state tags", oee["reason"])
 
     def test_station_oee_requires_machine_state_for_each_active_plc(self):
         from datetime import time
