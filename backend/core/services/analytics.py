@@ -820,7 +820,7 @@ def _hierarchy_counts(scope: Scope) -> dict:
 def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | None = None) -> list[dict]:
     """Per-station production, cycle time and schedule inputs for OEE."""
     from datetime import timedelta
-    from core.services.production_schedule import daily_production_ideal_time, maintenance_windows, resolve_config, schedule_prefetch
+    from core.services.production_schedule import active_seconds, maintenance_windows, resolve_config, schedule_prefetch
 
     rows = {
         row["station"]: row
@@ -851,37 +851,33 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
         scheduled_seconds = 0.0
         maintenance_excluded_seconds = 0.0
         operating_seconds = idle_seconds = 0.0
-        schedule_configured = True
-        resource_complete = True
+        schedule_configured = bool(config := resolve_config(station)).shifts
+        resource_complete = bool(active_plc_ids)
         resource_reason = None
-        config = resolve_config(station)
         active_plc_ids = list(PLCDevice.objects.filter(
             station=station, is_active=True,
         ).values_list("pk", flat=True))
-        resource_complete = bool(active_plc_ids)
         if not active_plc_ids:
             resource_reason = "No active PLCs are configured for this station."
         current_day = period.date_from
-        while current_day <= period.date_to:
-            daily = daily_production_ideal_time(station, current_day)
-            if daily["scheduled_seconds"] is None or daily["ideal_seconds"] is None:
-                schedule_configured = False
-                break
-            scheduled_seconds += daily["scheduled_seconds"] * len(active_plc_ids)
-            maintenance_excluded_seconds += (daily["maintenance_excluded_seconds"] or 0.0) * len(active_plc_ids)
+        while schedule_configured and current_day <= period.date_to:
+            day_start, day_end = local_day_bounds(current_day, current_day)
+            measured_end = min(day_end, max(day_start, timezone.now()))
+            exclusions = maintenance_windows(station, open_end=measured_end)
+            day_scheduled = active_seconds(config.shifts, config.timezone, day_start, measured_end)
+            day_net = active_seconds(config.shifts, config.timezone, day_start, measured_end, exclusions=exclusions)
+            scheduled_seconds += day_scheduled * len(active_plc_ids)
+            maintenance_excluded_seconds += max(0.0, day_scheduled - day_net) * len(active_plc_ids)
+            if resource_complete and measured_end > day_start:
+                resource = _plc_state_coverage(station, config, day_start, measured_end, exclusions=exclusions)
+                resource_complete = resource["complete"]
+                operating_seconds += resource["operating"]
+                idle_seconds += resource["idle"]
+                if not resource_complete:
+                    resource_reason = resource["reason"]
             current_day += timedelta(days=1)
 
         net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
-        if resource_complete:
-            resource = _plc_state_coverage(
-                station, config, period.start, min(period.end, timezone.now()),
-                exclusions=maintenance_windows(station, open_end=timezone.now()),
-            )
-            resource_complete = resource["complete"]
-            operating_seconds = resource["operating"]
-            idle_seconds = resource["idle"]
-            if not resource_complete:
-                resource_reason = resource["reason"]
         ideal_seconds = float(ideal) if ideal is not None else None
         total_cycles = int(production.get("total") or 0)
         pass_cycles = int(production.get("pass") or 0)
