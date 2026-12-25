@@ -360,6 +360,7 @@ class DashboardAPITests(APITestCase):
 
         nine = by_hour["09:00"]["oee"]
         self.assertEqual(nine["scheduled_seconds"], 7200.0)
+        self.assertEqual(nine["operating_seconds"], 7200.0)
         self.assertEqual(nine["total"], 2)
         self.assertEqual(nine["pass"], 2)
         self.assertEqual(nine["quality_percent"], 100.0)
@@ -368,6 +369,7 @@ class DashboardAPITests(APITestCase):
         ten = by_hour["10:00"]["oee"]
         # The 10:00–10:15 configured break is excluded from scheduled time.
         self.assertEqual(ten["scheduled_seconds"], 5400.0)
+        self.assertEqual(ten["operating_seconds"], 5400.0)
         self.assertEqual(ten["total"], 1)
 
         current = by_hour["12:00"]["oee"]
@@ -403,6 +405,7 @@ class DashboardAPITests(APITestCase):
             data = self.get("hourly", station_id=self.middle.pk)
         current = next(row for row in data["buckets"] if row["is_current"])["oee"]
         self.assertEqual(current["scheduled_seconds"], 3600.0)
+        self.assertEqual(current["operating_seconds"], 3600.0)
         self.assertEqual(current["total"], 1)
         self.assertEqual(current["pass"], 1)
         self.assertEqual(current["quality_percent"], 100.0)
