@@ -810,7 +810,7 @@ def _hierarchy_counts(scope: Scope) -> dict:
 def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | None = None) -> list[dict]:
     """Per-station production, cycle time and schedule inputs for OEE."""
     from datetime import timedelta
-    from core.services.production_schedule import daily_production_ideal_time, schedule_prefetch
+    from core.services.production_schedule import active_seconds, daily_production_ideal_time, maintenance_windows, resolve_config, schedule_prefetch
 
     rows = {
         row["station"]: row
@@ -852,18 +852,46 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             current_day += timedelta(days=1)
 
         net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
-        idle_seconds = max(0.0, float(production.get("idle_time_seconds") or 0.0))
-        operating_seconds = max(0.0, net_scheduled_seconds - idle_seconds)
+        config = resolve_config(station)
+        active_plc_ids = list(PLCDevice.objects.filter(
+            station=station, is_active=True,
+        ).values_list("pk", flat=True))
+        tagged_plc_ids = set(PLCTag.objects.filter(
+            plc_id__in=active_plc_ids, is_active=True, role=PLCTag.TagRole.MACHINE_STATE,
+        ).values_list("plc_id", flat=True))
+        resource_complete = bool(active_plc_ids) and tagged_plc_ids == set(active_plc_ids)
+        operating_seconds = idle_seconds = 0.0
+        resource_reason = None
+        if not active_plc_ids:
+            resource_reason = "No active PLCs are configured for this station."
+        elif not resource_complete:
+            resource_reason = "Machine-state tags must be configured for every active PLC."
+        current_day = period.date_from
+        while resource_complete and current_day <= period.date_to:
+            day_start, day_end = local_day_bounds(current_day, current_day)
+            measured_end = min(day_end, timezone.now())
+            resource = _plc_state_coverage(station, day_start, measured_end)
+            resource_complete = resource["complete"]
+            operating_seconds += resource["operating"]
+            idle_seconds += resource["idle"]
+            if not resource_complete:
+                resource_reason = resource["reason"]
+            current_day += timedelta(days=1)
+        # OEE scheduled/maintenance time is machine-time (PLC-seconds), while
+        # Station Status continues to use one station-level elapsed-time clock.
+        scheduled_seconds *= len(active_plc_ids)
+        maintenance_excluded_seconds *= len(active_plc_ids)
+        net_scheduled_seconds *= len(active_plc_ids)
         ideal_seconds = float(ideal) if ideal is not None else None
         total_cycles = int(production.get("total") or 0)
         pass_cycles = int(production.get("pass") or 0)
         availability = (
             operating_seconds / net_scheduled_seconds * 100
-            if schedule_configured and net_scheduled_seconds > 0 else None
+            if schedule_configured and resource_complete and net_scheduled_seconds > 0 else None
         )
         performance = (
             ideal_seconds * total_cycles / operating_seconds * 100
-            if ideal_seconds is not None and operating_seconds > 0 else None
+            if ideal_seconds is not None and resource_complete and operating_seconds > 0 else None
         )
         quality = pass_cycles / total_cycles * 100 if total_cycles > 0 else None
         oee = (
@@ -892,6 +920,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
                 "reason": (
                     "Ideal cycle time is not configured." if ideal_seconds is None
                     else "No enabled production shift is configured for the selected period." if not schedule_configured
+                    else resource_reason if not resource_complete
                     else "No scheduled operating time is available in the selected period." if net_scheduled_seconds <= 0
                     else "No operating time is available after idle-time deduction." if operating_seconds <= 0
                     else None
