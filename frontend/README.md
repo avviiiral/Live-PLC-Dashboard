@@ -97,9 +97,21 @@ Historical events are not reclassified from today's PLC tag configuration. Older
 
 ### OEE presentation
 
-The Overview shows Availability × Performance × Quality. The backend uses station ideal cycle time, scheduled time, maintenance exclusions, production-event counts and an event-gap idle estimate. Plant/line values are recalculated from additive station inputs rather than averaged station percentages.
+The Overview shows Availability × Performance × Quality. OEE is calculated from additive station inputs and is then aggregated across lines and plants; station percentages are not averaged.
 
-Backend Performance is not capped at 100%. The Overview OEE KPI display clamps the displayed OEE value to the 0–100% range. OEE is unavailable when the required cycle-time, schedule, operating-time or output inputs are missing. The OEE event-gap estimate is not physical machine-state utilization and is not the same as Station Status's idle clock.
+Each active PLC attached to a station is treated as an independent production resource. PLC count is read from the active database configuration, so stations with one, two, three or more PLCs use the same calculation without a fixed PLC multiplier.
+
+- **Scheduled resource time** = the station's enabled shift time after breaks, multiplied by the number of active PLCs.
+- **Net scheduled resource time** = scheduled resource time minus station maintenance exclusions, also applied to every active PLC.
+- **Operating time** = the sum of each active PLC's observed RUNNING intervals inside its eligible shift intervals.
+- **Availability** = summed PLC operating time ÷ summed net scheduled resource time × 100.
+- **Performance** = sum of station ideal cycle time × completed PASS/FAIL cycles ÷ summed PLC operating time × 100.
+- **Quality** = PASS ÷ (PASS + FAIL) × 100.
+- **OEE** = Availability × Performance × Quality ÷ 10,000.
+
+PLC RUNNING/IDLE intervals are clipped to enabled shifts and exclude enabled breaks and station maintenance. An active PLC must have a machine-state tag and complete RUNNING/IDLE observation coverage for the measured scheduled period. Missing tags, UNKNOWN states or unobserved intervals make OEE unavailable; the dashboard does not infer PLC operating time from station-wide PASS/FAIL gaps. Station Status remains a separate station-level no-result clock and is not changed by this OEE calculation.
+
+For the current production date, scheduled and operating resource time are measured only through the current instant. Historical dates use the full selected scheduled period. Performance is not capped at 100%; values above 100% remain visible for investigation when actual output exceeds the configured ideal rate. Display rounding is applied after calculations.
 
 ### Station Status
 
