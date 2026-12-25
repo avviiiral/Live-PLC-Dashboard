@@ -178,8 +178,8 @@ class DashboardAPITests(APITestCase):
         self.assertEqual(data["ideal"]["capacity"], {"per_hour": None})
 
     def test_station_oee_uses_schedule_maintenance_cycle_time_and_quality(self):
-        # 12-second ideal cycle, 3 PASS + 1 FAIL. A 10-minute break is
-        # outside the schedule's 8-hour shift; no maintenance is excluded.
+        # 12-second ideal cycle, 3 PASS + 1 FAIL. At the test time (12:00),
+        # four shift hours have elapsed and the 10-minute break is excluded.
         from datetime import time
         from core.models import ProductionShift, ShiftBreak
 
@@ -199,7 +199,7 @@ class DashboardAPITests(APITestCase):
         oee = data["stations"][0]["oee"]
         # The station has two active PLCs; its shift is 2 x 7h50m
         # of resource time rather than one station-level wall-clock window.
-        self.assertEqual(oee["scheduled_seconds"], 56400.0)
+        self.assertEqual(oee["scheduled_seconds"], 27600.0)
         self.assertEqual(oee["maintenance_excluded_seconds"], 0.0)
         self.assertEqual(oee["quality_percent"], 75.0)
         self.assertIsNone(oee["availability_percent"])
@@ -209,7 +209,7 @@ class DashboardAPITests(APITestCase):
 
     def test_station_oee_requires_machine_state_for_each_active_plc(self):
         from datetime import time
-        from core.models import PLCTag, ProductionShift
+        from core.models import ProductionShift
 
         ProductionShift.objects.create(
             production_line=self.line, name="Day", start_time=time(8, 0),
@@ -221,6 +221,57 @@ class DashboardAPITests(APITestCase):
         # OEE does not fall back to station-wide result gaps if either PLC lacks
         # a machine-state tag.
         self.assertIsNone(oee["operating_seconds"])
+    def test_oee_operating_time_is_dynamic_for_one_two_or_three_plcs(self):
+        from datetime import time
+        from core.models import MachineStateInterval, PLCTag, ProductionShift, ShiftBreak
+        from core.services.analytics import _plc_state_coverage
+        from core.services.production_schedule import resolve_config
+
+        start = ist(2026, 12, 2, 8, 0)
+        end = ist(2026, 12, 2, 12, 0)
+        for plc_count in (1, 2, 3):
+            station = make_station(
+                plant_name=f"Plant {plc_count} PLCs",
+                line_name=f"Line {plc_count} PLCs",
+                station_name=f"Station {plc_count} PLCs",
+                plcs=tuple(f"PLC_{index}" for index in range(1, plc_count + 1)),
+                ideal=12,
+            )
+            station.machine_state_config = {"running_values": [1], "stopped_values": [0]}
+            station.save(update_fields=["machine_state_config"])
+            shift = ProductionShift.objects.create(
+                production_line=station.production_line, name="Day",
+                start_time=time(8, 0), end_time=time(16, 0),
+                working_days=127, is_enabled=True,
+            )
+            ShiftBreak.objects.create(
+                shift=shift, name="Tea", start_time=time(10, 0),
+                end_time=time(10, 10), is_enabled=True,
+            )
+            for plc in station.plcs.all():
+                PLCTag.objects.create(
+                    plc=plc, name="Machine_Run_MW200", address="MW200",
+                    role=PLCTag.TagRole.MACHINE_STATE,
+                )
+                MachineStateInterval.objects.create(
+                    station=station, plc=plc, state=MachineStateInterval.State.RUNNING,
+                    started_at=start, last_observed_at=ist(2026, 12, 2, 10, 0),
+                    ended_at=ist(2026, 12, 2, 10, 0), source_tag="Machine_Run_MW200",
+                    raw_value=1, connection_status="CONNECTED",
+                )
+                MachineStateInterval.objects.create(
+                    station=station, plc=plc, state=MachineStateInterval.State.IDLE,
+                    started_at=ist(2026, 12, 2, 10, 10), last_observed_at=end,
+                    ended_at=end, source_tag="Machine_Run_MW200",
+                    raw_value=0, connection_status="CONNECTED",
+                )
+
+            result = _plc_state_coverage(station, resolve_config(station), start, end)
+            self.assertTrue(result["complete"])
+            self.assertEqual(result["plc_count"], plc_count)
+            self.assertEqual(result["scheduled"], 13_800.0 * plc_count)
+            self.assertEqual(result["operating"], 7_200.0 * plc_count)
+            self.assertEqual(result["idle"], 6_600.0 * plc_count)
     def test_oee_is_unavailable_without_cycle_time_or_shift(self):
         data = self.get("summary", station_id=self.winding.pk)
         oee = data["stations"][0]["oee"]
