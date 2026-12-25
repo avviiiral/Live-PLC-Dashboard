@@ -199,6 +199,7 @@
         <div>
           <h2 id="oee-breakdown-title">OEE parameter breakdown</h2>
           <p>Overall Equipment Effectiveness is calculated from the combined production time of the active PLCs at the selected scope.</p>
+          <p>{{ isHistorical() ? 'Historical report' : 'Live report' }} · {{ day(s.period.date_from) }}</p>
         </div>
         <div class="oee-breakdown-total">
           <span>Calculated OEE</span>
