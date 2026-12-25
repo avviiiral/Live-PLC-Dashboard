@@ -232,11 +232,11 @@ def _plc_state_coverage(station: Station, config, start: datetime, end: datetime
     eligible = list(eligible_intervals(config.shifts, config.timezone, start, end, exclusions=exclusions))
     expected = sum((right - left).total_seconds() for left, right in eligible)
     running_seconds = idle_seconds = 0.0
+    coverage_by_plc = {plc_id: 0.0 for plc_id in plc_ids}
     for plc_id in plc_ids:
         rows = MachineStateInterval.objects.filter(
             plc_id=plc_id, started_at__lt=end, last_observed_at__gt=start,
         ).order_by("started_at", "id").values_list("state", "started_at", "last_observed_at")
-        machine_running = machine_idle = 0.0
         for state, observed_start, observed_end in rows:
             if state not in (RUNNING, IDLE):
                 continue
@@ -244,20 +244,19 @@ def _plc_state_coverage(station: Station, config, start: datetime, end: datetime
                 left = max(start, observed_start, eligible_start)
                 right = min(end, observed_end, eligible_end)
                 seconds = max(0.0, (right - left).total_seconds())
+                coverage_by_plc[plc_id] += seconds
                 if state == RUNNING:
-                    machine_running += seconds
+                    running_seconds += seconds
                 elif state == IDLE:
-                    machine_idle += seconds
-        running_seconds += machine_running
-        idle_seconds += machine_idle
+                    idle_seconds += seconds
 
-    # Every PLC must have a RUNNING or IDLE observation covering its entire
+    # Every PLC must have a RUNNING or IDLE observation covering its own full
     # scheduled, break-excluded, maintenance-excluded period. UNKNOWN and
     # missing time invalidate OEE instead of being inferred.
     tolerance = max(1.0, station.polling_interval_ms / 1000.0 * 2)
     complete = expected > 0 and all(
-        abs((running_seconds + idle_seconds) / len(plc_ids) - expected) <= tolerance
-        for _ in [0]
+        abs(coverage_by_plc[plc_id] - expected) <= tolerance
+        for plc_id in plc_ids
     )
     return {
         "plc_count": len(plc_ids), "scheduled": expected * len(plc_ids),
