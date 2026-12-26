@@ -464,6 +464,7 @@ describe('Overview dashboard', () => {
     nextSummary().flush(summaryFor('station'));
     take('hourly')[0].flush(hourlyFor('station'));
     take('recent-events')[0].flush(eventsFor(true));
+    take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
     expect(element().querySelector('.machine-readout')).toBeNull();
     expect(text()).not.toContain('Physical machine state');
@@ -571,16 +572,17 @@ describe('Overview dashboard', () => {
     historical.stations = [{
       ...historical.stations[0],
       total: 30, pass: 27, fail: 3,
+      ideal_cycle_time_seconds: 11.4,
       oee: {
         availability_percent: 90,
         performance_percent: 95,
         quality_percent: 90,
         oee_percent: 76.95,
-        scheduled_seconds: 28800,
-        maintenance_excluded_seconds: 1800,
-        idle_seconds: 2700,
-        operating_seconds: 24300,
-        ideal_cycle_time_seconds: 12,
+        scheduled_seconds: 480,
+        maintenance_excluded_seconds: 80,
+        idle_seconds: 40,
+        operating_seconds: 360,
+        ideal_cycle_time_seconds: 11.4,
         reason: null,
       },
     }];
@@ -596,8 +598,9 @@ describe('Overview dashboard', () => {
     expect(text()).toContain('90.0%');
     expect(text()).toContain('95.0%');
     expect(text()).toContain('Maintenance excluded');
-    expect(text()).toContain('8h');
-    expect(text()).toContain('30m');
-    expect(text()).toContain('6h 45m');
+    expect(text()).toContain('8m');
+    expect(text()).toContain('1m 20s');
+    expect(text()).toContain('40s');
+    expect(text()).toContain('6m');
   });
 });
