@@ -241,6 +241,7 @@ class DashboardAPITests(APITestCase):
         oee = self.get("summary", station_id=self.middle.pk)["stations"][0]["oee"]
         self.assertIsNone(oee["oee_percent"])
         self.assertIn("Machine-state tags", oee["reason"])
+        self.assertIn("PLC_02", oee["reason"])
         self.assertIsNone(oee["operating_seconds"])
     def test_oee_operating_time_is_dynamic_for_one_two_or_three_plcs(self):
         from datetime import time

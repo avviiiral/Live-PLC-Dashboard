@@ -218,16 +218,22 @@ def _plc_state_coverage(station: Station, config, start: datetime, end: datetime
     from core.services.machine_state import IDLE, RUNNING
     from core.services.production_schedule import eligible_intervals
 
-    plc_ids = list(PLCDevice.objects.filter(station=station, is_active=True).values_list("pk", flat=True))
+    plc_rows = list(PLCDevice.objects.filter(
+        station=station, is_active=True,
+    ).order_by("pk").values_list("pk", "plc_id"))
+    plc_ids = [row[0] for row in plc_rows]
+    plc_codes = {pk: code for pk, code in plc_rows}
     if not plc_ids:
         return {"plc_count": 0, "scheduled": 0.0, "operating": 0.0, "idle": 0.0, "complete": False,
                 "reason": "No active PLCs are configured for this station."}
     tagged_ids = set(PLCTag.objects.filter(
         plc_id__in=plc_ids, is_active=True, role=PLCTag.TagRole.MACHINE_STATE,
     ).values_list("plc_id", flat=True))
-    if tagged_ids != set(plc_ids):
+    missing_tags = [plc_codes[plc_id] for plc_id in plc_ids if plc_id not in tagged_ids]
+    if missing_tags:
+        missing = ", ".join(missing_tags)
         return {"plc_count": len(plc_ids), "scheduled": 0.0, "operating": 0.0, "idle": 0.0, "complete": False,
-                "reason": "Machine-state tags must be configured for every active PLC."}
+                "reason": f"Machine-state tags are missing on active PLC(s): {missing}. Configure a MACHINE_STATE tag on each listed PLC and set the station running/stopped value mapping."}
 
     eligible = list(eligible_intervals(config.shifts, config.timezone, start, end, exclusions=exclusions))
     expected = sum((right - left).total_seconds() for left, right in eligible)
@@ -258,10 +264,23 @@ def _plc_state_coverage(station: Station, config, start: datetime, end: datetime
         abs(coverage_by_plc[plc_id] - expected) <= tolerance
         for plc_id in plc_ids
     )
+    uncovered = [
+        plc_codes[plc_id] for plc_id in plc_ids
+        if abs(coverage_by_plc[plc_id] - expected) > tolerance
+    ]
+    reason = None
+    if not complete:
+        reason = (
+            "No eligible scheduled time is configured for this period."
+            if expected <= 0 else
+            "PLC machine-state history is missing or contains UNKNOWN time for: "
+            f"{', '.join(uncovered)}. Start the collector and verify each PLC's state signal; "
+            "historical gaps cannot be reconstructed from PASS/FAIL events."
+        )
     return {
         "plc_count": len(plc_ids), "scheduled": expected * len(plc_ids),
         "operating": running_seconds, "idle": idle_seconds, "complete": complete,
-        "reason": None if complete else "PLC machine-state history contains UNKNOWN or unobserved time; OEE is incomplete.",
+        "reason": reason,
     }
 
 def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None = None) -> dict:
