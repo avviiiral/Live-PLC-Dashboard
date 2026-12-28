@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { MonthlyDay } from '../../../services/dashboard.service';
 import { formatCount } from '../format';
 @Component({
@@ -16,7 +16,7 @@ import { formatCount } from '../format';
     } @else if (!hasProduction()) { <div class="viz-empty"><strong>No production in this month</strong><span>Completed PASS and FAIL events will appear here.</span></div> } @else {
       <div class="chart-scroll"><div class="chart" [style.gridTemplateColumns]="'repeat(' + days().length + ', minmax(22px, 1fr))'">
         @for (d of days(); track d.date) {
-          <div class="day-column" tabindex="0" role="group" [attr.aria-label]="dateLabel(d.date) + '. Total ' + count(d.total) + ', PASS ' + count(d.pass) + ', FAIL ' + count(d.fail)">
+          <div class="day-column" tabindex="0" role="button" (click)="selectDay(d.date)" (keydown.enter)="selectDay(d.date)" (keydown.space)="selectDay(d.date); $event.preventDefault()" [attr.aria-label]="dateLabel(d.date) + '. Total ' + count(d.total) + ', PASS ' + count(d.pass) + ', FAIL ' + count(d.fail)">
             <div class="day-tooltip" role="tooltip">
               <strong>{{ dateLabel(d.date) }}</strong>
               <span>Total production <b>{{ count(d.total) }}</b></span>
@@ -44,7 +44,7 @@ import { formatCount } from '../format';
     .swatch.fail,.stacked-bar .fail{background:#c65d45}
     .chart-scroll{overflow-x:auto;padding:12px 0 0}
     .chart{height:285px;min-width:1100px;display:grid;gap:5px;align-items:end;border-bottom:1px solid #dfe5dd}
-    .day-column{height:100%;position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px;min-width:0;outline:none}
+    .day-column{height:100%;position:relative;cursor:pointer;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px;min-width:0;outline:none}
     .bars{height:195px;width:100%;display:flex;align-items:flex-end;justify-content:center}
     .stacked-bar{width:58%;min-height:0;display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:3px 3px 0 0}
     .stacked-bar i{display:block;width:100%;min-height:0;flex:0 0 auto}
@@ -60,9 +60,11 @@ import { formatCount } from '../format';
 })
 export class MonthlyProductionChart {
   readonly days = input.required<MonthlyDay[]>();
+  readonly daySelected = output<string>();
   table = false;
   protected readonly hasProduction = computed(() => this.days().some(day => day.total > 0));
   protected readonly count = formatCount;
+  protected selectDay(date: string): void { this.daySelected.emit(date); }
   protected height(value: number): number {
     const max = Math.max(1, ...this.days().map(d => d.total));
     return value > 0 ? Math.max(2, value / max * 100) : 0;

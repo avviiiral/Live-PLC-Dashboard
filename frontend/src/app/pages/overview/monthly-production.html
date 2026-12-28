@@ -107,7 +107,7 @@
           }
         </span>
       </header>
-      <app-monthly-production-chart [days]="report.days" />
+      <app-monthly-production-chart [days]="report.days" (daySelected)="openOverviewForDate($event)" />
     </section>
 
     <section class="report-panel">

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { catchError, distinctUntilChanged, finalize, map, of, Subject, switchMap } from 'rxjs';
 import {
@@ -51,6 +52,7 @@ function sameQuery(a: MonthlyQuery, b: MonthlyQuery): boolean {
 })
 export class MonthlyProductionPage {
   private readonly api = inject(DashboardService);
+  private readonly router = inject(Router);
   private readonly query$ = new Subject<MonthlyQuery>();
 
   readonly hierarchy = signal<Hierarchy | null>(null);
@@ -151,6 +153,10 @@ export class MonthlyProductionPage {
         this.error.set(this.errorMessage(error));
       },
     });
+  }
+
+  openOverviewForDate(date: string): void {
+    void this.router.navigate(['/overview'], { queryParams: { date } });
   }
 
   selectPlant(value: string): void {

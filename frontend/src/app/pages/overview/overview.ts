@@ -1,7 +1,7 @@
 ﻿import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import {
   BehaviorSubject, EMPTY, catchError, distinctUntilChanged, exhaustMap, filter, interval, map, of, switchMap, timeout,
   timer,
@@ -75,6 +75,7 @@ function pageVisible(): boolean {
 })
 export class Overview {
   private readonly api = inject(DashboardService);
+  private readonly route = inject(ActivatedRoute);
   protected readonly auth = inject(AuthService);
 
   readonly hierarchy = signal<Hierarchy | null>(null);
@@ -415,6 +416,11 @@ export class Overview {
   });
 
   constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      const date = params.get('date');
+      if (date && /^\\d{4}-\\d{2}-\\d{2}$/.test(date)) this.selectDate(date);
+    });
+
     this.filters$.pipe(
       distinctUntilChanged(sameFilters),
       switchMap((filters) => timer(0, POLL_INTERVAL_MS).pipe(
