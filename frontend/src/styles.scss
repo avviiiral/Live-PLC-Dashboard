@@ -143,6 +143,30 @@ h3 {
 
 /* OEE breakdown styles are global but scoped to the overview component host. */
 app-overview {
+  .oee-breakdown-toggle-row {
+    display: flex;
+    justify-content: flex-end;
+    margin: 0 0 12px;
+  }
+  .oee-breakdown-toggle {
+    border: 1px solid #b9cbb7;
+    border-radius: 7px;
+    background: #f5f8f3;
+    color: #365c43;
+    padding: 9px 13px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease;
+  }
+  .oee-breakdown-toggle:hover {
+    background: #eaf2e8;
+    border-color: #91a88b;
+  }
+  .oee-breakdown-toggle:focus-visible {
+    outline: 2px solid #6f8f6b;
+    outline-offset: 2px;
+  }
   /* OEE KPI: expose the complete Availability / Performance / Quality calculation. */
   .oee-breakdown-panel {
     margin: 0 0 18px;
