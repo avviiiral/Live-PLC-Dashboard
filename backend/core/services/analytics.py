@@ -330,9 +330,11 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             )
             maintenance_excluded = max(0.0, scheduled - net_scheduled)
             idle_seconds = min(net_scheduled, idle.get((station.pk, hour_start), 0.0))
-            operating = max(0.0, net_scheduled - idle_seconds)
+            # OEE operating time is net scheduled shift time. Inferred production
+            # gaps remain diagnostic idle data and do not reduce this denominator.
+            operating = net_scheduled
             availability = operating / net_scheduled * 100 if net_scheduled > 0 else None
-            performance = ideal * total / operating * 100 if ideal is not None and operating > 0 else None
+            performance = ideal * total / net_scheduled * 100 if ideal is not None and net_scheduled > 0 else None
             quality = passed / total * 100 if total > 0 else None
             oee = availability * performance * quality / 10000 if all(
                 x is not None for x in (availability, performance, quality)
@@ -801,9 +803,11 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             maintenance_excluded_seconds += daily["maintenance_excluded_seconds"] or 0.0
             current_day += timedelta(days=1)
 
+        # Net scheduled time is enabled shift time after maintenance exclusions.
+        # Inferred idle gaps are retained for diagnostics but do not reduce OEE operating time.
         net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
         idle_seconds = max(0.0, float(production.get("idle_time_seconds") or 0.0))
-        operating_seconds = max(0.0, net_scheduled_seconds - idle_seconds)
+        operating_seconds = net_scheduled_seconds
         ideal_seconds = float(ideal) if ideal is not None else None
         total_cycles = int(production.get("total") or 0)
         pass_cycles = int(production.get("pass") or 0)
@@ -812,8 +816,8 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             if schedule_configured and net_scheduled_seconds > 0 else None
         )
         performance = (
-            ideal_seconds * total_cycles / operating_seconds * 100
-            if ideal_seconds is not None and operating_seconds > 0 else None
+            ideal_seconds * total_cycles / net_scheduled_seconds * 100
+            if ideal_seconds is not None and net_scheduled_seconds > 0 else None
         )
         quality = pass_cycles / total_cycles * 100 if total_cycles > 0 else None
         oee = (
