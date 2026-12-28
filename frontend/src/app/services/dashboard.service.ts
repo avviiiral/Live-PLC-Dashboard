@@ -252,7 +252,33 @@ export interface MachineUtilization {
 }
 
 export interface MonthlyDay { date: string; day: number; total: number; pass: number; fail: number; }
-export interface MonthlyProduction { scope: ScopeInfo; month: string; timezone: string; totals: { total: number; pass: number; fail: number }; days: MonthlyDay[]; }
+export interface MonthlyTargetStation {
+  station_id: number;
+  station: string;
+  line: string;
+  target_per_hour: number;
+  scheduled_hours: number;
+  maintenance_excluded_hours: number;
+  net_shift_hours: number;
+  target: number;
+}
+export interface MonthlyTarget {
+  status: 'available' | 'not_configured';
+  target: number | null;
+  station_count: number;
+  configured_station_count: number;
+  missing_station_count: number;
+  stations: MonthlyTargetStation[];
+  missing_stations: { station_id: number; station: string; reason: string }[];
+}
+export interface MonthlyProduction {
+  scope: ScopeInfo;
+  month: string;
+  timezone: string;
+  totals: { total: number; pass: number; fail: number };
+  target: MonthlyTarget;
+  days: MonthlyDay[];
+}
 
 export interface DashboardSnapshot {
   summary: Summary;
@@ -432,7 +458,6 @@ export interface ProductionInactivityResponse {
   };
   statuses: ProductionInactivityStatus[];
   alerts: ProductionInactivityAlert[];
-  generated_at: string;
 }
 
 

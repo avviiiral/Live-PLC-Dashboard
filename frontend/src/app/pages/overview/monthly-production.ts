@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, distinctUntilChanged, finalize, map, of, Subject, switchMap } from 'rxjs';
+import { catchError, distinctUntilChanged, finalize, forkJoin, map, of, Subject, switchMap } from 'rxjs';
 import {
   DashboardFilters,
   DashboardService,
@@ -36,6 +36,17 @@ function localMonth(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
+function previousMonth(value: string): string {
+  const [year, month] = value.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 2, 1));
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function daysInMonth(value: string): number {
+  const [year, month] = value.split('-').map(Number);
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
 function sameQuery(a: MonthlyQuery, b: MonthlyQuery): boolean {
   return a.month === b.month &&
     a.filters.plantId === b.filters.plantId &&
@@ -66,6 +77,7 @@ export class MonthlyProductionPage {
   readonly month = signal(localMonth());
   readonly currentMonth = localMonth();
   readonly monthly = signal<MonthlyProduction | null>(null);
+  readonly previousMonthly = signal<MonthlyProduction | null>(null);
   readonly loading = signal(true);
   readonly error = signal('');
 
@@ -97,6 +109,52 @@ export class MonthlyProductionPage {
     }).format(new Date(Date.UTC(year, month - 1, 1)));
   });
 
+  readonly previousMonthLabel = computed(() => {
+    const [year, month] = previousMonth(this.month()).split('-').map(Number);
+    return new Intl.DateTimeFormat('en-IN', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(year, month - 1, 1)));
+  });
+
+  readonly comparisonDay = computed(() => {
+    if (this.month() !== this.currentMonth) return daysInMonth(this.month());
+    const now = new Date();
+    return Math.min(now.getDate(), daysInMonth(previousMonth(this.month())));
+  });
+
+  readonly currentComparisonTotal = computed(() => {
+    const cutoff = this.comparisonDay();
+    return (this.monthly()?.days ?? []).filter((day) => day.day <= cutoff)
+      .reduce((total, day) => total + day.total, 0);
+  });
+
+  readonly previousComparisonTotal = computed(() => {
+    const cutoff = this.comparisonDay();
+    return (this.previousMonthly()?.days ?? []).filter((day) => day.day <= cutoff)
+      .reduce((total, day) => total + day.total, 0);
+  });
+
+  readonly monthOverMonthChange = computed(() => {
+    const previous = this.previousComparisonTotal();
+    return previous > 0 ? ((this.currentComparisonTotal() - previous) / previous) * 100 : null;
+  });
+
+  readonly targetAchievement = computed(() => {
+    const target = this.monthly()?.target;
+    return target?.status === 'available' && target.target && target.target > 0
+      ? (this.monthly()!.totals.total / target.target) * 100
+      : null;
+  });
+
+  readonly targetVariance = computed(() => {
+    const target = this.monthly()?.target;
+    return target?.status === 'available' && target.target !== null
+      ? this.monthly()!.totals.total - target.target
+      : null;
+  });
+
   readonly passRate = computed(() => {
     const totals = this.monthly()?.totals;
     return totals && totals.total > 0 ? (totals.pass / totals.total) * 100 : null;
@@ -120,7 +178,7 @@ export class MonthlyProductionPage {
     });
   });
 
-  protected readonly number = new Intl.NumberFormat('en-IN');
+  protected readonly number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
 
   constructor() {
     this.query$.pipe(
@@ -128,11 +186,21 @@ export class MonthlyProductionPage {
       switchMap(({ filters, month }) => {
         this.loading.set(true);
         this.monthly.set(null);
+        this.previousMonthly.set(null);
         this.error.set('');
-        return this.api.monthlyProduction(filters, month).pipe(
-          map((data) => ({ data, error: '' })),
+        const previous = previousMonth(month);
+        return forkJoin({
+          current: this.api.monthlyProduction(filters, month),
+          previous: this.api.monthlyProduction(filters, previous),
+        }).pipe(
+          map(({ current, previous: previousData }) => ({
+            data: current,
+            previousData,
+            error: '',
+          })),
           catchError((error: unknown) => of({
             data: null,
+            previousData: null,
             error: this.errorMessage(error),
           })),
           finalize(() => this.loading.set(false)),
@@ -141,6 +209,7 @@ export class MonthlyProductionPage {
       takeUntilDestroyed(),
     ).subscribe((result) => {
       this.monthly.set(result.data);
+      this.previousMonthly.set(result.previousData);
       this.error.set(result.error);
     });
 
@@ -206,6 +275,10 @@ export class MonthlyProductionPage {
 
   displayPercent(value: number | null): string {
     return value === null ? '—' : `${value.toFixed(1)}%`;
+  }
+
+  displayNumber(value: number | null): string {
+    return value === null ? '—' : this.number.format(value);
   }
 
   private loadMonthly(): void {

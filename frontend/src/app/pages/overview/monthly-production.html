@@ -3,7 +3,7 @@
     <div>
       <p class="eyebrow">OVERVIEW / MONTHLY REPORT</p>
       <h1>Monthly production</h1>
-      <p>Review completed production date by date, with PASS and FAIL totals for the selected month.</p>
+      <p>Review actual production against station-wise scheduled capacity and compare it with the previous month.</p>
     </div>
     <div class="period-card">
       <span>REPORTING MONTH</span>
@@ -55,7 +55,7 @@
   @if (loading() && !monthly()) {
     <section class="report-message" role="status">
       <strong>Loading monthly production</strong>
-      <span>Fetching daily totals for {{ monthLabel() }}.</span>
+      <span>Fetching production and target data for {{ monthLabel() }}.</span>
     </section>
   }
 
@@ -82,12 +82,65 @@
       <p class="refresh-note" role="status">Updating report…</p>
     }
 
-    @if (report.totals.total === 0) {
-      <section class="report-message empty">
-        <strong>No production recorded in {{ monthLabel() }}</strong>
-        <span>The daily report below still lists every calendar date in the selected month.</span>
-      </section>
-    }
+    <section class="comparison-grid" aria-label="Production target and month comparison">
+      <article class="report-panel comparison-card">
+        <header class="panel-heading">
+          <div>
+            <h2>Production target vs actual</h2>
+            <p>Target = sum of each station's hourly capacity × its net shift hours.</p>
+          </div>
+          <span class="scope-label">{{ report.target.configured_station_count }}/{{ report.target.station_count }} configured</span>
+        </header>
+        @if (report.target.status === 'available') {
+          <div class="target-values">
+            <div><span>Monthly target</span><strong>{{ number.format(report.target.target ?? 0) }}</strong></div>
+            <div><span>Actual production</span><strong class="actual-value">{{ number.format(report.totals.total) }}</strong></div>
+            <div><span>Target achievement</span><strong>{{ displayPercent(targetAchievement()) }}</strong></div>
+          </div>
+          <div class="target-track" role="progressbar" aria-label="Target achievement" [attr.aria-valuenow]="targetAchievement()" aria-valuemin="0" aria-valuemax="100">
+            <span [style.width.%]="Math.min(targetAchievement() ?? 0, 100)"></span>
+          </div>
+          <p class="comparison-footnote">
+            {{ targetVariance() !== null && targetVariance()! >= 0 ? 'Ahead of target by ' : 'Below target by ' }}
+            {{ number.format(Math.abs(targetVariance() ?? 0)) }} cycles.
+          </p>
+        } @else {
+          <div class="report-message empty">
+            <strong>Target unavailable: station configuration incomplete</strong>
+            <span>{{ report.target.missing_station_count }} of {{ report.target.station_count }} active stations need an ideal cycle time and enabled shift schedule.</span>
+          </div>
+          @if (report.target.missing_stations.length) {
+            <ul class="missing-stations">
+              @for (station of report.target.missing_stations; track station.station_id) {
+                <li><strong>{{ station.station }}</strong><span>{{ station.reason }}</span></li>
+              }
+            </ul>
+          }
+        }
+      </article>
+
+      <article class="report-panel comparison-card">
+        <header class="panel-heading">
+          <div>
+            <h2>Month-over-month comparison</h2>
+            <p>{{ monthLabel() }} vs {{ previousMonthLabel() }} through day {{ comparisonDay() }}.</p>
+          </div>
+          <span class="scope-label">Same reporting scope</span>
+        </header>
+        <div class="target-values mom-values">
+          <div><span>{{ monthLabel() }}</span><strong>{{ number.format(currentComparisonTotal()) }}</strong></div>
+          <div><span>{{ previousMonthLabel() }}</span><strong>{{ number.format(previousComparisonTotal()) }}</strong></div>
+          <div><span>Change</span><strong [class.positive]="(monthOverMonthChange() ?? 0) >= 0" [class.negative]="(monthOverMonthChange() ?? 0) < 0">{{ displayPercent(monthOverMonthChange()) }}</strong></div>
+        </div>
+        <p class="comparison-footnote">
+          @if (month() === currentMonth) {
+            Compares month-to-date production with the same number of calendar days in the previous month.
+          } @else {
+            Compares the full selected month with the full previous month.
+          }
+        </p>
+      </article>
+    </section>
 
     <section class="report-panel">
       <header class="panel-heading">
