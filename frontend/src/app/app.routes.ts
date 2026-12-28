@@ -8,6 +8,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/login/login').then((m) => m.LoginPage),
   },
   {
+    path: 'overview/monthly-production',
+    loadComponent: () => import('./pages/overview/monthly-production').then((m) => m.MonthlyProductionPage),
+    canActivate: [authGuard],
+  },
+  {
     path: 'overview',
     loadComponent: () => import('./pages/overview/overview').then((m) => m.Overview),
     canActivate: [authGuard],

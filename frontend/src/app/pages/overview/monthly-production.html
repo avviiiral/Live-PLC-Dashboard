@@ -1,0 +1,166 @@
+<section class="monthly-page">
+  <header class="page-heading">
+    <div>
+      <p class="eyebrow">OVERVIEW / MONTHLY REPORT</p>
+      <h1>Monthly production</h1>
+      <p>Review completed production date by date, with PASS and FAIL totals for the selected month.</p>
+    </div>
+    <div class="period-card">
+      <span>REPORTING MONTH</span>
+      <strong>{{ monthLabel() }}</strong>
+    </div>
+  </header>
+
+  <section class="report-filters" aria-label="Monthly production filters">
+    <label>
+      <span>Plant</span>
+      <select [value]="filters().plantId ?? ''" (change)="selectPlant($any($event.target).value)">
+        <option value="">All plants</option>
+        @for (plant of plants(); track plant.id) {
+          <option [value]="plant.id">{{ plant.name }}</option>
+        }
+      </select>
+    </label>
+    <label>
+      <span>Production line</span>
+      <select [value]="filters().lineId ?? ''" (change)="selectLine($any($event.target).value)" [disabled]="!filters().plantId">
+        <option value="">All lines</option>
+        @for (line of lines(); track line.id) {
+          <option [value]="line.id">{{ line.name }}</option>
+        }
+      </select>
+    </label>
+    <label>
+      <span>Station</span>
+      <select [value]="filters().stationId ?? ''" (change)="selectStation($any($event.target).value)" [disabled]="!filters().lineId">
+        <option value="">All stations</option>
+        @for (station of stations(); track station.id) {
+          <option [value]="station.id">{{ station.name }}</option>
+        }
+      </select>
+    </label>
+    <label class="month-field">
+      <span>Month</span>
+      <input type="month" [value]="month()" [max]="currentMonth" (change)="selectMonth($any($event.target).value)">
+    </label>
+  </section>
+
+  @if (error()) {
+    <section class="report-message error" role="alert">
+      <strong>Unable to load the monthly report</strong>
+      <span>{{ error() }}</span>
+    </section>
+  }
+
+  @if (loading() && !monthly()) {
+    <section class="report-message" role="status">
+      <strong>Loading monthly production</strong>
+      <span>Fetching daily totals for {{ monthLabel() }}.</span>
+    </section>
+  }
+
+  @if (monthly(); as report) {
+    <section class="summary-grid" aria-label="Monthly production totals">
+      <article class="summary-card total">
+        <span>Total completed cycles</span>
+        <strong>{{ number.format(report.totals.total) }}</strong>
+        <small>{{ monthLabel() }}</small>
+      </article>
+      <article class="summary-card pass">
+        <span>PASS</span>
+        <strong>{{ number.format(report.totals.pass) }}</strong>
+        <small>{{ displayPercent(passRate()) }} of completed cycles</small>
+      </article>
+      <article class="summary-card fail">
+        <span>FAIL</span>
+        <strong>{{ number.format(report.totals.fail) }}</strong>
+        <small>{{ displayPercent(report.totals.total > 0 ? report.totals.fail / report.totals.total * 100 : null) }} of completed cycles</small>
+      </article>
+    </section>
+
+    @if (loading()) {
+      <p class="refresh-note" role="status">Updating report…</p>
+    }
+
+    @if (report.totals.total === 0) {
+      <section class="report-message empty">
+        <strong>No production recorded in {{ monthLabel() }}</strong>
+        <span>The daily report below still lists every calendar date in the selected month.</span>
+      </section>
+    }
+
+    <section class="report-panel">
+      <header class="panel-heading">
+        <div>
+          <h2>Daily production trend</h2>
+          <p>Daily completed cycles, PASS and FAIL counts.</p>
+        </div>
+        <span class="scope-label">
+          @if (selectedStation(); as station) {
+            {{ station.name }}
+          } @else if (selectedLine(); as line) {
+            {{ line.name }}
+          } @else if (selectedPlant(); as plant) {
+            {{ plant.name }}
+          } @else {
+            All accessible plants
+          }
+        </span>
+      </header>
+      <app-monthly-production-chart [days]="report.days" />
+    </section>
+
+    <section class="report-panel">
+      <header class="panel-heading">
+        <div>
+          <h2>Date-wise production data</h2>
+          <p>One row per calendar date, including dates with no completed production.</p>
+        </div>
+        <span class="row-count">{{ report.days.length }} days</span>
+      </header>
+      <div class="table-scroll">
+        <table class="daily-table">
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Day</th>
+              <th scope="col" class="numeric">Total cycles</th>
+              <th scope="col" class="numeric">PASS</th>
+              <th scope="col" class="numeric">FAIL</th>
+              <th scope="col" class="numeric">PASS rate</th>
+              <th scope="col" class="numeric">Month-to-date</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of dailyRows(); track row.date) {
+              <tr [class.no-production]="row.total === 0">
+                <th scope="row">{{ displayDate(row.date) }}</th>
+                <td>{{ row.weekday }}</td>
+                <td class="numeric">{{ number.format(row.total) }}</td>
+                <td class="numeric pass-value">{{ number.format(row.pass) }}</td>
+                <td class="numeric fail-value">{{ number.format(row.fail) }}</td>
+                <td class="numeric">{{ displayPercent(row.passRate) }}</td>
+                <td class="numeric cumulative">{{ number.format(row.cumulativeTotal) }}</td>
+              </tr>
+            }
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" colspan="2">Month total</th>
+              <td class="numeric">{{ number.format(report.totals.total) }}</td>
+              <td class="numeric pass-value">{{ number.format(report.totals.pass) }}</td>
+              <td class="numeric fail-value">{{ number.format(report.totals.fail) }}</td>
+              <td class="numeric">{{ displayPercent(passRate()) }}</td>
+              <td class="numeric cumulative">{{ number.format(report.totals.total) }}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+  } @else if (!loading() && !error()) {
+    <section class="report-message empty">
+      <strong>No monthly report available</strong>
+      <span>Select a different month or scope to view production data.</span>
+    </section>
+  }
+</section>
