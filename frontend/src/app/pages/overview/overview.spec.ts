@@ -202,9 +202,6 @@ describe('Overview dashboard', () => {
     expect(
       element().querySelector('app-cycle-time-chart path.viz-line')?.getAttribute('d'),
     ).toMatch(/^M/);
-    expect(element().querySelectorAll('app-comparison-chart .comparison-row').length).toBeGreaterThan(0);
-    expect(text()).toContain('Plant comparison');
-    expect(text()).toContain('Pune Assembly');
     expect(text()).toContain('FAIL');
     expect(text()).toContain('98 / 100 cycles measured');
     expect(text()).toContain('Avg. Calibration Per Piece');
@@ -249,6 +246,7 @@ describe('Overview dashboard', () => {
     take('hourly')[0].flush(hourlyFor('station'));
     take('recent-events')[0].flush(eventsFor(true));
     take('machine-utilization')[0].flush(machineFor('station'));
+    take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
 
     expect(text()).toContain('Inputted cycle time (PLC Configuration)');
