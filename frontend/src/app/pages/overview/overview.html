@@ -112,14 +112,18 @@
       </dl>
     }
 
+    @if (!isHistorical()) {
     <app-production-inactivity-status [statuses]="stationStatus()?.statuses ?? []" [scopeLevel]="s.scope.level" />
+    }
 
     <section class="readout" aria-label="Production figures">
+      @if (!isHistorical()) {
       <div class="figure">
         <span class="label">Station status</span>
         <span class="value">{{ stationStatusKpi() }}</span>
         <span class="sub">{{ stationStatusSummary() }}</span>
       </div>
+      }
       <div class="figure hero">
         <span class="label">Total Cycle</span>
         <span class="value">{{ count(s.production.total) }}</span>
