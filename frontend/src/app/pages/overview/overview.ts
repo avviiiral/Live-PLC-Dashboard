@@ -193,14 +193,16 @@ export class Overview {
     );
     const netScheduledSeconds = Math.max(0, scheduledTotal - maintenanceExcludedTotal);
     const idleSeconds = metrics.reduce((sum, item) => sum + Math.max(0, item.idle_seconds ?? 0), 0);
-    // Match the backend: operating time is net scheduled shift time.
-    // Idle gaps remain diagnostic data and do not reduce OEE operating time.
-    const operatingSeconds = scheduleInputsAvailable ? netScheduledSeconds : null;
     const total = rows.reduce((sum, station) => sum + station.total, 0);
     const pass = rows.reduce((sum, station) => sum + station.pass, 0);
     const fail = rows.reduce((sum, station) => sum + station.fail, 0);
     const idealOutputSeconds = idealInputsAvailable
       ? rows.reduce((sum, station) => sum + (station.ideal_cycle_time_seconds ?? 0) * station.total, 0)
+      : null;
+    // Match the backend: operating time is net scheduled time less ideal output time.
+    // Production-gap idle remains diagnostic and is not deducted again.
+    const operatingSeconds = scheduleInputsAvailable && idealOutputSeconds !== null
+      ? Math.max(0, netScheduledSeconds - idealOutputSeconds)
       : null;
 
     const availabilityPercent = scheduleInputsAvailable && operatingSeconds !== null && netScheduledSeconds > 0
@@ -218,7 +220,7 @@ export class Overview {
     let reason = invalidStation?.oee.reason ?? null;
     if (!reason && !scheduleInputsAvailable) reason = 'Shift schedule inputs are incomplete for one or more active stations.';
     if (!reason && !idealInputsAvailable) reason = 'Configure an ideal cycle time for every active station to calculate Performance.';
-    if (!reason && operatingSeconds !== null && operatingSeconds <= 0) reason = 'No net scheduled time is available after maintenance exclusions.';
+    if (!reason && operatingSeconds !== null && operatingSeconds <= 0) reason = 'No operating time remains after subtracting ideal production time.';
     if (!reason && total <= 0) reason = 'No completed PASS/FAIL cycles are available for the selected period.';
 
     return {
