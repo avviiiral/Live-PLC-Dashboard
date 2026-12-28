@@ -55,9 +55,3 @@
  .page-container { padding:25px 15px; }
  .main-footer { padding:14px 15px; gap:10px; font-size:8px; }
 }
-
-.navigation-group { display:flex; flex-direction:column; gap:3px; }
-.navigation a.nav-child { height:36px; margin-left:20px; padding-left:10px; border-left:1px solid #415047; border-radius:0 6px 6px 0; color:#9ca9a1; font-size:10px; }
-.navigation a.nav-child .nav-icon { width:17px; font-size:15px; }
-.navigation a.nav-child:hover { background:#26332d; color:#fff; }
-.navigation a.nav-child.active { border-left-color:#a8d4a4; background:#26372e; color:#b8e3b2; }

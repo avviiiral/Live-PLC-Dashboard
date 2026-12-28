@@ -16,10 +16,8 @@
     </div>
     <div class="sidebar-section-label">WORKSPACE</div>
     <nav class="navigation">
-      <div class="navigation-group">
-        <a routerLink="/overview" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="closeNavigation()"><span class="nav-icon">▦</span><span>Overview</span></a>
-        <a class="nav-child" routerLink="/overview/monthly-production" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">▥</span><span>Monthly production</span></a>
-      </div>
+      <a routerLink="/overview" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }" (click)="closeNavigation()"><span class="nav-icon">▦</span><span>Overview</span></a>
+      <a routerLink="/overview/monthly-production" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">▥</span><span>Monthly production</span></a>
       <a routerLink="/stations" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">▤</span><span>Stations</span></a>
       <a routerLink="/events" routerLinkActive="active" (click)="closeNavigation()"><span class="nav-icon">◷</span><span>Production Events</span></a>
       @if (auth.user()?.is_superuser || auth.user()?.role) {
