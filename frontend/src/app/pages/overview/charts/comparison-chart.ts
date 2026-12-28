@@ -52,14 +52,14 @@ const VISIBLE_ROWS = 12;
         </table>
       </div>
     } @else {
-      <div class="grid" [class.with-ideal]="showIdeal()" [class.without-cycle-time]="!showAverageCycleTime()" role="list">
-        <div class="head" aria-hidden="true">
+      <div class="comparison-grid" [class.with-ideal]="showIdeal()" [class.without-cycle-time]="!showAverageCycleTime()" role="list">
+        <div class="comparison-head" aria-hidden="true">
           <span>{{ itemLabel() }}</span><span>Output (PASS)</span><span class="num">FAIL</span><span class="num">PASS rate</span>
           @if (showAverageCycleTime()) { <span class="num">Avg cycle</span> }
           @if (showIdeal()) { <span class="num">Ideal</span> }
         </div>
         @for (row of visible(); track row.id) {
-          <div class="row" role="listitem">
+          <div class="comparison-row" role="listitem">
             @if (row.selectable) {
               <button type="button" class="name open" (click)="rowSelected.emit(row.id)" [attr.aria-label]="'Open ' + row.name">
                 <strong>{{ row.name }}</strong>@if (row.context) {<small>{{ row.context }}</small>}
@@ -92,25 +92,25 @@ const VISIBLE_ROWS = 12;
   `,
   styles: [`
     :host { display:block; min-width:0; max-width:100%; overflow-x:auto; }
-    .grid { display:grid; gap:2px; width:100%; min-width:680px; }
-    .head, .row {
+    .comparison-grid { display:grid; gap:2px; width:100%; min-width:680px; }
+    .comparison-head, .comparison-row {
       display:grid;
       grid-template-columns:minmax(145px,1.4fr) minmax(220px,2.4fr) 64px 86px 90px;
       gap:16px;
       align-items:center;
     }
-    .with-ideal .head, .with-ideal .row {
+    .with-ideal .comparison-head, .with-ideal .comparison-row {
       grid-template-columns:minmax(145px,1.35fr) minmax(190px,2.2fr) 58px 82px 82px 104px;
     }
-    .without-cycle-time .head, .without-cycle-time .row {
+    .without-cycle-time .comparison-head, .without-cycle-time .comparison-row {
       grid-template-columns:minmax(145px,1.4fr) minmax(260px,2.4fr) 64px 86px;
     }
-    .with-ideal.without-cycle-time .head, .with-ideal.without-cycle-time .row {
+    .with-ideal.without-cycle-time .comparison-head, .with-ideal.without-cycle-time .comparison-row {
       grid-template-columns:minmax(145px,1.35fr) minmax(220px,2.2fr) 58px 82px 104px;
     }
-    .head { font-size:11px; color:var(--viz-muted); padding:0 0 6px; border-bottom:1px solid var(--viz-grid); }
-    .row { padding:9px 0; border-bottom:1px solid var(--viz-grid); }
-    .row:last-child { border-bottom:0; }
+    .comparison-head { font-size:11px; color:var(--viz-muted); padding:0 0 6px; border-bottom:1px solid var(--viz-grid); }
+    .comparison-row { padding:9px 0; border-bottom:1px solid var(--viz-grid); }
+    .comparison-row:last-child { border-bottom:0; }
     .name { display:grid; min-width:0; text-align:left; }
     .open { border:0; background:none; padding:0; color:inherit; cursor:pointer; }
     .open:hover strong { text-decoration:underline; text-underline-offset:3px; } .name strong { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -127,10 +127,10 @@ const VISIBLE_ROWS = 12;
     .ideal.unset { color:var(--viz-muted); }
     .more { margin:10px 0 0; }
     @media (max-width:700px) {
-      .head { display:none; }
-      .row, .with-ideal .row { grid-template-columns:1fr 64px 64px; row-gap:6px; }
-      .row .name { grid-column:1 / -1; }
-      .row .track { grid-column:1 / -1; order:0; }
+      .comparison-head { display:none; }
+      .row, .with-ideal .comparison-row { grid-template-columns:1fr 64px 64px; row-gap:6px; }
+      .comparison-row .name { grid-column:1 / -1; }
+      .comparison-row .track { grid-column:1 / -1; order:0; }
       .track { grid-column:1 / -1; order:-1; }
     }
   `],
