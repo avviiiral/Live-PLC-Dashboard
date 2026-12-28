@@ -16,14 +16,20 @@ import { formatCount } from '../format';
     } @else if (!hasProduction()) { <div class="viz-empty"><strong>No production in this month</strong><span>Completed PASS and FAIL events will appear here.</span></div> } @else {
       <div class="chart-scroll"><div class="chart" [style.gridTemplateColumns]="'repeat(' + days().length + ', minmax(22px, 1fr))'">
         @for (d of days(); track d.date) {
-          <div class="day-column" [title]="d.date + ' | Total: ' + d.total + ' | PASS: ' + d.pass + ' | FAIL: ' + d.fail">
+          <div class="day-column" tabindex="0" role="group" [attr.aria-label]="dateLabel(d.date) + '. Total ' + count(d.total) + ', PASS ' + count(d.pass) + ', FAIL ' + count(d.fail)">
+            <div class="day-tooltip" role="tooltip">
+              <strong>{{ dateLabel(d.date) }}</strong>
+              <span>Total production <b>{{ count(d.total) }}</b></span>
+              <span class="tooltip-pass">PASS <b>{{ count(d.pass) }}</b></span>
+              <span class="tooltip-fail">FAIL <b>{{ count(d.fail) }}</b></span>
+            </div>
             <div class="bars">
               <div class="stacked-bar" [style.height.%]="height(d.total)">
                 <i class="pass" [style.height.%]="segmentHeight(d.pass, d.total)"></i>
                 <i class="fail" [style.height.%]="segmentHeight(d.fail, d.total)"></i>
               </div>
             </div>
-            <small>{{ d.day % 5 === 0 || d.day === 1 || d.day === days().length ? d.day : '' }}</small>
+            <small>{{ dateLabel(d.date) }}</small>
           </div>
         }
       </div></div>
@@ -37,12 +43,12 @@ import { formatCount } from '../format';
     .swatch.pass,.stacked-bar .pass{background:#3e8f55}
     .swatch.fail,.stacked-bar .fail{background:#c65d45}
     .chart-scroll{overflow-x:auto;padding:12px 0 0}
-    .chart{height:230px;min-width:760px;display:grid;gap:5px;align-items:end;border-bottom:1px solid #dfe5dd}
-    .day-column{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:7px;min-width:0}
+    .chart{height:285px;min-width:1100px;display:grid;gap:5px;align-items:end;border-bottom:1px solid #dfe5dd}
+    .day-column{height:100%;position:relative;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:8px;min-width:0;outline:none}
     .bars{height:195px;width:100%;display:flex;align-items:flex-end;justify-content:center}
     .stacked-bar{width:58%;min-height:0;display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:3px 3px 0 0}
     .stacked-bar i{display:block;width:100%;min-height:0;flex:0 0 auto}
-    .day-column small{height:15px;font-size:10px;color:#68746b}
+    .day-column small{height:48px;width:76px;flex:0 0 48px;display:block;font-size:9px;line-height:1;color:#68746b;white-space:nowrap;transform:rotate(-48deg);transform-origin:top center;padding-top:5px;text-align:left}\n    .day-tooltip{display:none;position:absolute;z-index:5;left:50%;bottom:78px;transform:translateX(-50%);width:150px;padding:9px 10px;border:1px solid #dce5da;border-radius:7px;background:#fff;box-shadow:0 5px 18px #1a2a1a20;color:#435247;font-size:10px;pointer-events:none}\n    .day-tooltip strong{display:block;margin-bottom:6px;color:#293d2e;font-size:11px}\n    .day-tooltip span{display:flex;justify-content:space-between;gap:8px;margin-top:3px}\n    .day-tooltip .tooltip-pass{color:#34834b}.day-tooltip .tooltip-fail{color:#bd604d}\n    .day-column:hover .day-tooltip,.day-column:focus-visible .day-tooltip{display:block}\n    .day-column:focus-visible .stacked-bar{outline:2px solid #344f39;outline-offset:2px}
     .viz-toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
     .viz-toggle{border:1px solid #d6ddd4;border-radius:6px;background:#fff;padding:6px 10px;font-size:11px;color:#3f5a3c;cursor:pointer}
   `],
@@ -58,5 +64,14 @@ export class MonthlyProductionChart {
   }
   protected segmentHeight(value: number, total: number): number {
     return total > 0 ? value / total * 100 : 0;
+  }
+  protected dateLabel(value: string): string {
+    const [year, month, day] = value.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(Date.UTC(year, month - 1, day)));
   }
 }
