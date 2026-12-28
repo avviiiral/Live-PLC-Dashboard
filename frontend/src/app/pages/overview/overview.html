@@ -218,8 +218,8 @@
               <div><dt>Shift time (after enabled breaks)</dt><dd>{{ oeeDuration(metrics.scheduledSeconds) }}</dd></div>
               <div><dt>Maintenance excluded</dt><dd>{{ oeeDuration(metrics.maintenanceExcludedSeconds) }}</dd></div>
               <div><dt>Net scheduled time</dt><dd>{{ oeeDuration(metrics.netScheduledSeconds) }}</dd></div>
-              <div><dt>Estimated idle time (diagnostic only)</dt><dd>{{ oeeDuration(metrics.idleSeconds) }}</dd></div>
-              <div class="oee-factor-total"><dt>Operating time (net scheduled − ideal time)</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
+              <div><dt>Estimated idle time deducted</dt><dd>{{ oeeDuration(metrics.idleSeconds) }}</dd></div>
+              <div class="oee-factor-total"><dt>Operating time (net scheduled − estimated idle)</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
             </dl>
           </article>
 
@@ -233,7 +233,7 @@
               <div><dt>Weighted ideal cycle time</dt><dd>{{ oeeDuration(metrics.weightedIdealCycleTimeSeconds) }} / cycle</dd></div>
               <div><dt>Completed PASS/FAIL cycles</dt><dd>{{ count(metrics.total) }}</dd></div>
               <div><dt>Total ideal output time</dt><dd>{{ oeeDuration(metrics.idealOutputSeconds) }}</dd></div>
-              <div class="oee-factor-total"><dt>Operating time (denominator)</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
+              <div class="oee-factor-total"><dt>Operating time (net scheduled − estimated idle)</dt><dd>{{ oeeDuration(metrics.operatingSeconds) }}</dd></div>
             </dl>
             <p class="oee-factor-note">For multiple stations, ideal output time is the sum of each station's configured ideal cycle time multiplied by its completed cycles.</p>
           </article>
@@ -267,9 +267,9 @@
           <p class="oee-warning" role="status">{{ metrics.reason }}</p>
         }
         <p class="oee-method-note">
-          Operating time is net scheduled time less total ideal output time (configured ideal cycle time multiplied by completed cycles).
-          Production-gap idle estimates remain diagnostic only and are not additionally deducted; they are not physical machine-state idle time.
-          Performance is calculated as ideal output time divided by operating time and is not capped at 100%. Inputs are aggregated from {{ count(metrics.stationCount) }} active station(s).
+          Operating time equals net scheduled time less estimated station idle derived from gaps between production results. Availability is operating time divided by net scheduled time.
+          Estimated idle is not physical machine-state idle time. Performance is calculated as ideal output time divided by operating time and is not capped at 100%.
+          Inputs are aggregated from {{ count(metrics.stationCount) }} active station(s).
         </p>
       } @else {
         <p class="oee-empty">OEE inputs will appear when active station schedule, ideal cycle time and production data are available.</p>
