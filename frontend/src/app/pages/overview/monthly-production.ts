@@ -179,6 +179,7 @@ export class MonthlyProductionPage {
   });
 
   protected readonly number = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
+  protected readonly math = Math;
 
   constructor() {
     this.query$.pipe(
