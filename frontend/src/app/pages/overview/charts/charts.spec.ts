@@ -233,7 +233,7 @@ describe('ComparisonChart', () => {
 
   it('ranks by output and compares cycle time with each ideal', () => {
     const fixture = render(ComparisonChart, { rows, showIdeal: true });
-    const names = all(fixture, '.row .name strong').map((element) => element.textContent?.trim());
+    const names = all(fixture, '.comparison-row .name strong').map((element) => element.textContent?.trim());
     expect(names).toEqual(['Busy', 'Slow', 'New']);
     expect(text(fixture)).toContain('10.0% below');
     expect(text(fixture)).toContain('10.0% above');
@@ -244,8 +244,8 @@ describe('ComparisonChart', () => {
     const fixture = render(ComparisonChart, { rows, showAverageCycleTime: false });
 
     expect(text(fixture)).not.toContain('Avg cycle');
-    expect(all(fixture, '.head > span').length).toBe(4);
-    const chartRows = all(fixture, '.row');
+    expect(all(fixture, '.comparison-head > span').length).toBe(4);
+    const chartRows = all(fixture, '.comparison-row');
     expect(chartRows.length).toBe(rows.length);
     expect(chartRows.every((row) =>
       row.querySelectorAll(':scope > span, :scope > button').length === 4,
@@ -263,12 +263,20 @@ describe('ComparisonChart', () => {
     )).toBe(true);
   });
 
-  it('emits the station to open', () => {
+  it('emits the selected plant, line or station in both chart and table views', () => {
     const fixture = render(ComparisonChart, { rows });
     const opened: number[] = [];
     fixture.componentInstance.rowSelected.subscribe((id) => opened.push(id));
+
     (all(fixture, 'button.open')[1] as HTMLButtonElement).click();
     expect(opened).toEqual([1]);
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const tableButton = fixture.nativeElement.querySelector('tbody button[aria-label="Open Busy"]') as HTMLButtonElement;
+    expect(tableButton).not.toBeNull();
+    tableButton.click();
+    expect(opened).toEqual([1, 2]);
   });
 });
 

@@ -181,6 +181,19 @@ python manage.py diagnose_unclassified_failures --station-id MIDDLE-TESTING --li
 
 Do not backfill old event snapshots with current tag mappings unless there is an explicit, independently validated historical mapping source.
 
+## Dashboard hierarchy and OEE scope
+
+The Overview supports four dedicated scopes:
+
+- **All plants:** a plant-comparison view listing configured plants, including plants with no recorded production, with drill-down into a selected plant.
+- **Plant:** compares the selected plant's production lines and allows selecting a line.
+- **Line:** compares stations in the selected line and allows selecting a station.
+- **Station:** shows detailed production analytics, PLC output and station-level chart popups.
+
+Comparison totals are aggregated from station production records. PASS, FAIL and measured cycle-time samples are aggregated across the stations belonging to each plant or line. Configured entities with no events remain visible with zero output and unavailable ratio/cycle-time values rather than disappearing.
+
+The station chart launcher contains the OEE parameter breakdown as a modal item. Historical date selection hides live Station Status; it does not rewrite historical events or change OEE calculations.
+
 ## Ideal cycle time and station schedules
 
 Ideal cycle time is configured per line as a default or per station as an override. A station selects `INHERIT` or `CUSTOM` for cycle time independently from its shift schedule mode.
@@ -213,7 +226,7 @@ OEE uses the station's effective ideal cycle time and shift schedule:
 - Quality = PASS cycles ÷ total PASS/FAIL cycles × 100.
 - OEE = Availability × Performance × Quality ÷ 10,000.
 
-Net scheduled time is enabled shift time less enabled breaks and maintenance. The availability idle input is estimated from station-level gaps between production results, beyond the 60-second default result-gap grace. It is not a physical machine-state interval and is not Station Status's configured no-result timeout. Performance is not capped by the backend.
+Net scheduled time is enabled shift time less enabled breaks and maintenance. Estimated idle time is derived from station-level gaps between production results beyond the 60-second result-gap grace; operating time is net scheduled time less estimated idle time. Estimated idle is capped at net scheduled time for the availability calculation. It is not a physical machine-state interval and is not Station Status's configured no-result timeout. Performance is not capped by the backend.
 
 For line and plant results, the API combines additive station inputs and recalculates the ratios. Missing required inputs can make OEE unavailable; the dashboard does not silently average percentages from only configured stations.
 

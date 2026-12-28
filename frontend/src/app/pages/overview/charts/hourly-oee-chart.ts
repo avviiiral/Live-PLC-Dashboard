@@ -2,7 +2,7 @@ import {
   ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, signal,
 } from '@angular/core';
 import { HourlyBucket } from '../../../services/dashboard.service';
-import { formatCount, formatPercent, formatTick } from '../format';
+import { formatCount, formatDuration, formatPercent, formatTick } from '../format';
 import { CHART_HEIGHT, clamp, columnPath, trackWidth } from './chart-utils';
 
 const MARGIN = { top: 14, right: 8, bottom: 30, left: 44 };
@@ -38,7 +38,7 @@ interface OeeBar {
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">OEE</th><th scope="col">Availability</th><th scope="col">Performance</th><th scope="col">Quality</th><th scope="col">PASS</th><th scope="col">Total</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">OEE</th><th scope="col">Availability</th><th scope="col">Performance</th><th scope="col">Quality</th><th scope="col">Net scheduled</th><th scope="col">Estimated idle</th><th scope="col">Ideal output</th><th scope="col">Operating time</th><th scope="col">Maintenance</th><th scope="col">PASS</th><th scope="col">Total</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="bucket.oee.oee_percent === null">
@@ -47,6 +47,11 @@ interface OeeBar {
                 <td>{{ percent(bucket.oee.availability_percent) }}</td>
                 <td>{{ percent(bucket.oee.performance_percent) }}</td>
                 <td>{{ percent(bucket.oee.quality_percent) }}</td>
+                <td>{{ duration(bucket.oee.scheduled_seconds) }}</td>
+                <td>{{ duration(bucket.oee.idle_seconds) }}</td>
+                <td>{{ duration(bucket.oee.ideal_output_seconds) }}</td>
+                <td>{{ duration(bucket.oee.operating_seconds) }}</td>
+                <td>{{ duration(bucket.oee.maintenance_excluded_seconds) }}</td>
                 <td>{{ count(bucket.oee.pass) }}</td>
                 <td>{{ count(bucket.oee.total) }}</td>
               </tr>
@@ -82,6 +87,11 @@ interface OeeBar {
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.availability_percent) }}</strong><span>Availability</span></div>
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.performance_percent) }}</strong><span>Performance</span></div>
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.quality_percent) }}</strong><span>Quality</span></div>
+            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.scheduled_seconds) }}</strong><span>Net scheduled time</span></div>
+            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.idle_seconds) }}</strong><span>Estimated idle deducted</span></div>
+            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.ideal_output_seconds) }}</strong><span>Ideal output time</span></div>
+            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.operating_seconds) }}</strong><span>Operating = net scheduled − idle</span></div>
+            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.maintenance_excluded_seconds) }}</strong><span>Maintenance excluded</span></div>
             <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.oee.pass) }} / {{ count(bar.bucket.oee.total) }}</strong><span>PASS / total</span></div>
             @if (bar.bucket.oee.reason) { <small>{{ bar.bucket.oee.reason }}</small> }
           </div>
@@ -107,6 +117,7 @@ export class HourlyOeeChart {
   protected readonly active = signal<number | null>(null);
   protected readonly showTable = signal(false);
   protected readonly count = formatCount;
+  protected readonly duration = formatDuration;
   protected readonly percent = formatPercent;
 
   protected readonly plotHeight = computed(() => CHART_HEIGHT - MARGIN.top - MARGIN.bottom);
@@ -115,11 +126,19 @@ export class HourlyOeeChart {
     const count = Math.max(1, this.buckets().length);
     return Math.max(1, (this.width() - MARGIN.left - MARGIN.right) / count);
   });
-  private readonly tickValues = [0, 25, 50, 75, 100];
-  protected readonly yMax = 100;
-  protected readonly ticks = computed(() => this.tickValues.map((value) => ({
-    value, label: formatTick(value), y: this.y(value),
-  })));
+  protected readonly yMax = computed(() => {
+    const highest = Math.max(100, ...this.buckets()
+      .map((bucket) => bucket.oee.oee_percent ?? 0)
+      .filter((value) => Number.isFinite(value)));
+    return Math.ceil(highest / 25) * 25;
+  });
+  protected readonly ticks = computed(() => {
+    const max = this.yMax();
+    return Array.from({ length: 5 }, (_, index) => {
+      const value = (max / 4) * index;
+      return { value, label: formatTick(value), y: this.y(value) };
+    });
+  });
   protected readonly bars = computed<OeeBar[]>(() => {
     const band = this.band();
     const barWidth = clamp(band * 0.62, 2, 24);
@@ -129,7 +148,7 @@ export class HourlyOeeChart {
       const bandX = MARGIN.left + index * band;
       const x = bandX + (band - barWidth) / 2;
       const value = bucket.oee.oee_percent;
-      const barHeight = value === null ? 0 : Math.max(0, bottom - this.y(Math.max(0, Math.min(100, value))));
+      const barHeight = value === null ? 0 : Math.max(0, bottom - this.y(Math.max(0, value)));
       return {
         index, bucket, bandX, center: bandX + band / 2,
         path: barHeight ? columnPath(x, bottom - barHeight, barWidth, bottom, 4) : '',
@@ -154,7 +173,7 @@ export class HourlyOeeChart {
   }
 
   private y(value: number): number {
-    return MARGIN.top + this.plotHeight() - (value / this.yMax) * this.plotHeight();
+    return MARGIN.top + this.plotHeight() - (value / this.yMax()) * this.plotHeight();
   }
 
   protected onKey(event: KeyboardEvent): void {
