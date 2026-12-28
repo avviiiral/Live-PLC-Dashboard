@@ -130,7 +130,7 @@ Live-PLC-Dashboard/
 
 ## Quick start — Windows PowerShell
 
-The branch being documented is `feature/auto-email-monitor-startup-2026-12-15`. To reproduce this branch before it is merged:
+The branch being documented is `feature/oee-net-scheduled-operating-time-2026-12-28`. To reproduce this branch before it is merged:
 
 ### 1. Clone and switch to the branch
 
@@ -138,8 +138,8 @@ The branch being documented is `feature/auto-email-monitor-startup-2026-12-15`. 
 git clone https://github.com/avviiiral/Live-PLC-Dashboard.git
 cd Live-PLC-Dashboard
 git fetch origin
-git switch feature/auto-email-monitor-startup-2026-12-15
-git pull --ff-only origin feature/auto-email-monitor-startup-2026-12-15
+git switch feature/oee-net-scheduled-operating-time-2026-12-28
+git pull --ff-only origin feature/oee-net-scheduled-operating-time-2026-12-28
 ```
 
 For a checkout that already exists, run `git fetch origin`, switch to the target branch, and fast-forward it from that same remote branch. Do not pull `origin main` into this feature branch as part of the normal update command.
@@ -409,6 +409,10 @@ Table synchronization is additive: new tags add columns; removed tags are marked
 
 The authenticated **Overview** page supports all-plants, plant, production-line, and station scope. Filters cascade from plant to line to station. Date filters use the configured production reporting timezone. The page refreshes its dashboard data every four seconds while visible, does not overlap an outstanding refresh, cancels stale requests when filters change, and uses a 15-second request timeout. If refreshes stop succeeding, the page retains the last figures and marks the data as stale.
 
+The Overview renders a dedicated comparison page for each hierarchy scope. **All plants** shows the configured plant list and plant-level production comparison only. Selecting a plant opens that plant's production-line comparison; selecting a line opens its station comparison; selecting a station opens the detailed station dashboard. Configured entities with no recorded output remain visible in their comparison. Comparison rows drill down one hierarchy level.
+
+The station-level **View station charts** launcher includes the OEE parameter breakdown. It opens in the same chart modal as the other charts, not as a separate always-visible panel. Historical date views hide live Station Status because it describes current production activity, not historical state.
+
 The Overview includes:
 
 - Production total, PASS, FAIL and PASS rate.
@@ -498,12 +502,14 @@ The application calculates OEE per station using the station's effective ideal c
 For each station and reporting period:
 
 - **Net scheduled time** = enabled shift time less enabled breaks and recorded maintenance.
+- **Estimated idle time** = station-level production-result gaps beyond the 60-second result-gap grace, capped at net scheduled time.
+- **Operating time** = net scheduled time − estimated idle time.
 - **Availability (%)** = operating time ÷ net scheduled time × 100.
 - **Performance (%)** = ideal cycle time × total PASS/FAIL cycles ÷ operating time × 100.
 - **Quality (%)** = PASS cycles ÷ total PASS/FAIL cycles × 100.
 - **OEE (%)** = Availability × Performance × Quality ÷ 10,000.
 
-The API returns supporting time and production inputs with the OEE components. At line and plant scope, the backend combines additive station time and output inputs and recalculates the ratios; it does not take a simple average of station percentages. The dashboard treats the aggregate as unavailable if an active station is missing required inputs rather than silently excluding that station.
+The API returns net scheduled, estimated idle and operating time, plus production inputs with the OEE components. Hourly OEE uses the same station-level time model and reports estimated idle time in its hourly buckets. At line and plant scope, the backend combines additive station time and output inputs and recalculates the ratios; it does not take a simple average of station percentages. The dashboard treats the aggregate as unavailable if an active station is missing required inputs rather than silently excluding that station.
 
 **Availability idle input:** OEE estimates idle duration from gaps between consecutive production events at station level. A station is treated as productive when any attached PLC records a result. The analytics service applies a 60-second result-gap grace by default, counts the part of a gap beyond that grace, and distributes it into reporting-hour buckets. The result-gap proxy is capped at net scheduled time when Availability is calculated.
 
@@ -813,8 +819,8 @@ For an existing checkout, first fetch and fast-forward the branch you intend to 
 
 ```powershell
 git fetch origin
-git switch feature/auto-email-monitor-startup-2026-12-15
-git pull --ff-only origin feature/auto-email-monitor-startup-2026-12-15
+git switch feature/oee-net-scheduled-operating-time-2026-12-28
+git pull --ff-only origin feature/oee-net-scheduled-operating-time-2026-12-28
 
 cd backend
 ..\.venv\Scripts\Activate.ps1
@@ -933,7 +939,7 @@ Run `python scripts/generate_secrets.py` from the repository root and confirm it
 ## Repository
 
 - **Repository:** https://github.com/avviiiral/Live-PLC-Dashboard
-- **Documentation branch:** `feature/auto-email-monitor-startup-2026-12-15`
+- **Documentation branch:** `feature/oee-net-scheduled-operating-time-2026-12-28`
 - **Default integration branch:** `main`
 
 ---
