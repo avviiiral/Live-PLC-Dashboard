@@ -88,6 +88,7 @@ export class Overview {
   readonly authRequired = signal(false);
   readonly now = signal(Date.now());
   readonly expandedEvent = signal<string | null>(null);
+  readonly showOeeBreakdown = signal(false);
   readonly selectedChart = signal<string | null>(null);
   readonly monthlyData = signal<MonthlyProduction | null>(null);
   readonly stationStatus = signal<StationStatusResponse | null>(null);
@@ -254,6 +255,10 @@ export class Overview {
       reason,
     };
   });
+
+  toggleOeeBreakdown(): void {
+    this.showOeeBreakdown.update((visible) => !visible);
+  }
 
   readonly activeFailureReasonCode = signal<string | null>(null);
   readonly currentHourBucket = computed<HourlyBucket | null>(() =>
