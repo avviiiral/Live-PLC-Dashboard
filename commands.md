@@ -10,8 +10,8 @@ Run from the repository directory.
 |---|---|
 | `git clone https://github.com/avviiiral/Live-PLC-Dashboard.git` | Clone the repository. |
 | `git fetch origin` | Download remote refs without changing the working tree. |
-| `git switch feature/auto-email-monitor-startup-2026-12-15` | Switch to the branch documented by this reference. |
-| `git pull --ff-only origin feature/auto-email-monitor-startup-2026-12-15` | Fast-forward this branch from its matching remote branch only. |
+| `git switch feature/oee-net-scheduled-operating-time-2026-12-28` | Switch to the branch documented by this reference. |
+| `git pull --ff-only origin feature/oee-net-scheduled-operating-time-2026-12-28` | Fast-forward this branch from its matching remote branch only. |
 | `git switch main` | Switch to the integration branch. |
 | `git pull --ff-only origin main` | Fast-forward local main from origin/main. |
 | `git status --short --branch` | Show current branch and working-tree changes. |
@@ -220,12 +220,14 @@ npm run build
 
 ## Local branch review and integration
 
+The current implementation branch documented here is `feature/oee-net-scheduled-operating-time-2026-12-28`. No pull request is required by this workflow; review and merge the branch into `main` directly when ready.
+
 For a documentation-only review before integrating this branch:
 
 ```powershell
 git fetch origin
-git switch feature/auto-email-monitor-startup-2026-12-15
-git pull --ff-only origin feature/auto-email-monitor-startup-2026-12-15
+git switch feature/oee-net-scheduled-operating-time-2026-12-28
+git pull --ff-only origin feature/oee-net-scheduled-operating-time-2026-12-28
 git status --short --branch
 git diff --name-only origin/main...HEAD
 git diff origin/main...HEAD -- '*.md'
