@@ -331,9 +331,8 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             maintenance_excluded = max(0.0, scheduled - net_scheduled)
             idle_seconds = min(net_scheduled, idle.get((station.pk, hour_start), 0.0))
             ideal_output = (ideal or 0.0) * total
-            # Operating time is the net scheduled time remaining after ideal
-            # production time. Inferred idle gaps remain diagnostic only.
-            operating = max(0.0, net_scheduled - ideal_output)
+            # Operating time is net scheduled time less estimated station idle.
+            operating = max(0.0, net_scheduled - idle_seconds)
             availability = operating / net_scheduled * 100 if net_scheduled > 0 else None
             performance = ideal_output / operating * 100 if ideal is not None and operating > 0 else None
             quality = passed / total * 100 if total > 0 else None
@@ -393,7 +392,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             "Required OEE inputs are incomplete for one or more stations." if part["_invalid"]
             else "No scheduled operating time has elapsed in this hour." if scheduled <= 0
             else "No completed production events in this hour." if total <= 0
-            else "No operating time remains after subtracting ideal production time." if operating <= 0
+            else "No operating time remains after subtracting estimated idle time." if operating <= 0
             else None
         )
         bucket["oee"] = {
@@ -805,16 +804,16 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             current_day += timedelta(days=1)
 
         # Net scheduled time is enabled shift time after maintenance exclusions.
-        # Operating time is the remaining net scheduled time after ideal output time.
+        # Operating time is net scheduled time less estimated idle time.
         net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
         idle_seconds = max(0.0, float(production.get("idle_time_seconds") or 0.0))
         ideal_seconds = float(ideal) if ideal is not None else None
         total_cycles = int(production.get("total") or 0)
         pass_cycles = int(production.get("pass") or 0)
         ideal_output_seconds = ideal_seconds * total_cycles if ideal_seconds is not None else None
-        operating_seconds = (
-            max(0.0, net_scheduled_seconds - ideal_output_seconds)
-            if ideal_output_seconds is not None else 0.0
+        operating_seconds = max(
+            0.0,
+            net_scheduled_seconds - min(net_scheduled_seconds, idle_seconds),
         )
         availability = (
             operating_seconds / net_scheduled_seconds * 100
@@ -852,7 +851,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
                     "Ideal cycle time is not configured." if ideal_seconds is None
                     else "No enabled production shift is configured for the selected period." if not schedule_configured
                     else "No scheduled operating time is available in the selected period." if net_scheduled_seconds <= 0
-                    else "No operating time remains after subtracting ideal production time." if operating_seconds <= 0
+                    else "No operating time remains after subtracting estimated idle time." if operating_seconds <= 0
                     else None
                 ),
             },
