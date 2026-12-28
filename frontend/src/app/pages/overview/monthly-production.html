@@ -94,7 +94,7 @@
         @if (report.target.status === 'available') {
           <div class="target-values">
             <div><span>Monthly target</span><strong>{{ number.format(report.target.target ?? 0) }}</strong></div>
-            <div><span>Actual production</span><strong class="actual-value">{{ number.format(report.totals.total) }}</strong></div>
+            <div><span>Actual production</span><strong class="actual-value">{{ number.format(report.totals.pass) }}</strong></div>
             <div><span>Target achievement</span><strong>{{ displayPercent(targetAchievement()) }}</strong></div>
           </div>
           <div class="target-track" role="progressbar" aria-label="Target achievement" [attr.aria-valuenow]="targetAchievement()" aria-valuemin="0" aria-valuemax="100">
@@ -123,7 +123,7 @@
         <header class="panel-heading">
           <div>
             <h2>Month-over-month comparison</h2>
-            <p>{{ monthLabel() }} vs {{ previousMonthLabel() }} through day {{ comparisonDay() }}.</p>
+            <p>PASS production: {{ monthLabel() }} vs {{ previousMonthLabel() }} through day {{ comparisonDay() }}.</p>
           </div>
           <span class="scope-label">Same reporting scope</span>
         </header>

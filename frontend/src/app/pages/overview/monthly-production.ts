@@ -127,13 +127,13 @@ export class MonthlyProductionPage {
   readonly currentComparisonTotal = computed(() => {
     const cutoff = this.comparisonDay();
     return (this.monthly()?.days ?? []).filter((day) => day.day <= cutoff)
-      .reduce((total, day) => total + day.total, 0);
+      .reduce((total, day) => total + day.pass, 0);
   });
 
   readonly previousComparisonTotal = computed(() => {
     const cutoff = this.comparisonDay();
     return (this.previousMonthly()?.days ?? []).filter((day) => day.day <= cutoff)
-      .reduce((total, day) => total + day.total, 0);
+      .reduce((total, day) => total + day.pass, 0);
   });
 
   readonly monthOverMonthChange = computed(() => {
@@ -144,14 +144,14 @@ export class MonthlyProductionPage {
   readonly targetAchievement = computed(() => {
     const target = this.monthly()?.target;
     return target?.status === 'available' && target.target && target.target > 0
-      ? (this.monthly()!.totals.total / target.target) * 100
+      ? (this.monthly()!.totals.pass / target.target) * 100
       : null;
   });
 
   readonly targetVariance = computed(() => {
     const target = this.monthly()?.target;
     return target?.status === 'available' && target.target !== null
-      ? this.monthly()!.totals.total - target.target
+      ? this.monthly()!.totals.pass - target.target
       : null;
   });
 
