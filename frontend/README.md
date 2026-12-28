@@ -67,6 +67,10 @@ The main application areas are:
 
 The Overview supports all-plants, plant, production-line and station scopes. Plant, line and station filters cascade; changing a parent filter clears selections below it. Production dates use the backend's configured reporting timezone. The page polls every four seconds while visible, avoids overlapping refresh requests, applies request timeouts, and marks the figures stale when successful updates stop.
 
+Each hierarchy scope has a dedicated view: **All plants** shows the plant comparison list; selecting a plant opens **Production line comparison**; selecting a line opens **Station comparison**; selecting a station opens detailed production analytics. Configured entities with no recorded output remain in their comparison with zero output. Selecting a comparison row drills down to the next level.
+
+The station-level **View station charts** section includes **OEE parameter breakdown**, which opens in the shared chart modal. When a historical production date is selected, the live **Station Status** panel and KPI are hidden; historical analytics remain available.
+
 The dashboard presents:
 
 - Production total, PASS, FAIL and PASS rate.
@@ -97,7 +101,7 @@ Historical events are not reclassified from today's PLC tag configuration. Older
 
 ### OEE presentation
 
-The Overview shows Availability × Performance × Quality. The backend uses station ideal cycle time, scheduled time, maintenance exclusions, production-event counts and an event-gap idle estimate. Plant/line values are recalculated from additive station inputs rather than averaged station percentages.
+The Overview shows Availability × Performance × Quality. Net scheduled time is enabled shift time less breaks and maintenance; estimated idle time is derived from station-level production-result gaps beyond the 60-second grace; operating time is net scheduled time less estimated idle time. The backend uses station ideal cycle time and production-event counts with this schedule-aware time model. Plant/line values are recalculated from additive station inputs rather than averaged station percentages.
 
 Backend Performance is not capped at 100%. The Overview OEE KPI display clamps the displayed OEE value to the 0–100% range. OEE is unavailable when the required cycle-time, schedule, operating-time or output inputs are missing. The OEE event-gap estimate is not physical machine-state utilization and is not the same as Station Status's idle clock.
 
