@@ -98,11 +98,11 @@
             <div><span>Target achievement</span><strong>{{ displayPercent(targetAchievement()) }}</strong></div>
           </div>
           <div class="target-track" role="progressbar" aria-label="Target achievement" [attr.aria-valuenow]="targetAchievement()" aria-valuemin="0" aria-valuemax="100">
-            <span [style.width.%]="Math.min(targetAchievement() ?? 0, 100)"></span>
+            <span [style.width.%]="math.min(targetAchievement() ?? 0, 100)"></span>
           </div>
           <p class="comparison-footnote">
             {{ targetVariance() !== null && targetVariance()! >= 0 ? 'Ahead of target by ' : 'Below target by ' }}
-            {{ number.format(Math.abs(targetVariance() ?? 0)) }} cycles.
+            {{ number.format(math.abs(targetVariance() ?? 0)) }} cycles.
           </p>
         } @else {
           <div class="report-message empty">
