@@ -18,6 +18,7 @@ import {
   withStation,
 } from './dashboard-state';
 import { MonthlyProductionChart } from './charts/monthly-production-chart';
+import { MonthlyPassAreaChart } from './charts/monthly-pass-area-chart';
 
 interface MonthlyQuery {
   filters: DashboardFilters;
@@ -46,7 +47,7 @@ function sameQuery(a: MonthlyQuery, b: MonthlyQuery): boolean {
   selector: 'app-monthly-production-page',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MonthlyProductionChart],
+  imports: [MonthlyProductionChart, MonthlyPassAreaChart],
   templateUrl: './monthly-production.html',
   styleUrl: './monthly-production.scss',
 })

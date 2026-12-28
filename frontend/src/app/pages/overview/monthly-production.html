@@ -113,49 +113,12 @@
     <section class="report-panel">
       <header class="panel-heading">
         <div>
-          <h2>Date-wise production data</h2>
-          <p>One row per calendar date, including dates with no completed production.</p>
+          <h2>PASS month-to-date</h2>
+          <p>Cumulative PASS production by date for {{ monthLabel() }}.</p>
         </div>
         <span class="row-count">{{ report.days.length }} days</span>
       </header>
-      <div class="table-scroll">
-        <table class="daily-table">
-          <thead>
-            <tr>
-              <th scope="col">Date</th>
-              <th scope="col">Day</th>
-              <th scope="col" class="numeric">Total cycles</th>
-              <th scope="col" class="numeric">PASS</th>
-              <th scope="col" class="numeric">FAIL</th>
-              <th scope="col" class="numeric">PASS rate</th>
-              <th scope="col" class="numeric">PASS month-to-date</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of dailyRows(); track row.date) {
-              <tr [class.no-production]="row.total === 0">
-                <th scope="row">{{ displayDate(row.date) }}</th>
-                <td>{{ row.weekday }}</td>
-                <td class="numeric">{{ number.format(row.total) }}</td>
-                <td class="numeric pass-value">{{ number.format(row.pass) }}</td>
-                <td class="numeric fail-value">{{ number.format(row.fail) }}</td>
-                <td class="numeric">{{ displayPercent(row.passRate) }}</td>
-                <td class="numeric cumulative">{{ number.format(row.cumulativePass) }}</td>
-              </tr>
-            }
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row" colspan="2">Month total</th>
-              <td class="numeric">{{ number.format(report.totals.total) }}</td>
-              <td class="numeric pass-value">{{ number.format(report.totals.pass) }}</td>
-              <td class="numeric fail-value">{{ number.format(report.totals.fail) }}</td>
-              <td class="numeric">{{ displayPercent(passRate()) }}</td>
-              <td class="numeric cumulative">{{ number.format(report.totals.pass) }}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+      <app-monthly-pass-area-chart [days]="report.days" />
     </section>
   } @else if (!loading() && !error()) {
     <section class="report-message empty">
