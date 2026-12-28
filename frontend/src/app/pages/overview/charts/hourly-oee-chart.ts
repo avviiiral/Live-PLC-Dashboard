@@ -38,7 +38,7 @@ interface OeeBar {
     } @else if (showTable()) {
       <div class="viz-table-wrap">
         <table class="viz-table">
-          <thead><tr><th scope="col">Hour</th><th scope="col">OEE</th><th scope="col">Availability</th><th scope="col">Performance</th><th scope="col">Quality</th><th scope="col">Net scheduled</th><th scope="col">Maintenance</th><th scope="col">PASS</th><th scope="col">Total</th></tr></thead>
+          <thead><tr><th scope="col">Hour</th><th scope="col">OEE</th><th scope="col">Availability</th><th scope="col">Performance</th><th scope="col">Quality</th><th scope="col">Ideal output</th><th scope="col">Operating time</th><th scope="col">Maintenance</th><th scope="col">PASS</th><th scope="col">Total</th></tr></thead>
           <tbody>
             @for (bucket of buckets(); track bucket.hour_start) {
               <tr [class.muted]="bucket.oee.oee_percent === null">
@@ -47,6 +47,7 @@ interface OeeBar {
                 <td>{{ percent(bucket.oee.availability_percent) }}</td>
                 <td>{{ percent(bucket.oee.performance_percent) }}</td>
                 <td>{{ percent(bucket.oee.quality_percent) }}</td>
+                <td>{{ duration(bucket.oee.ideal_output_seconds) }}</td>
                 <td>{{ duration(bucket.oee.operating_seconds) }}</td>
                 <td>{{ duration(bucket.oee.maintenance_excluded_seconds) }}</td>
                 <td>{{ count(bucket.oee.pass) }}</td>
@@ -84,7 +85,8 @@ interface OeeBar {
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.availability_percent) }}</strong><span>Availability</span></div>
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.performance_percent) }}</strong><span>Performance</span></div>
             <div class="viz-tooltip-row"><strong>{{ percent(bar.bucket.oee.quality_percent) }}</strong><span>Quality</span></div>
-            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.operating_seconds) }}</strong><span>Operating = net scheduled</span></div>
+            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.ideal_output_seconds) }}</strong><span>Ideal output time</span></div>
+            <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.operating_seconds) }}</strong><span>Operating = net scheduled − ideal</span></div>
             <div class="viz-tooltip-row"><strong>{{ duration(bar.bucket.oee.maintenance_excluded_seconds) }}</strong><span>Maintenance excluded</span></div>
             <div class="viz-tooltip-row"><strong>{{ count(bar.bucket.oee.pass) }} / {{ count(bar.bucket.oee.total) }}</strong><span>PASS / total</span></div>
             @if (bar.bucket.oee.reason) { <small>{{ bar.bucket.oee.reason }}</small> }
