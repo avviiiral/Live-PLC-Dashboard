@@ -101,7 +101,7 @@
     </div>
   }
 
-  @if (s.scope.level === 'station' || s.scope.level === 'all') {
+  @if (s.scope.level === 'station') {
   <div class="content" [class.switching]="switching()">
     @if (s.scope.level !== 'station') {
       <dl class="inventory" aria-label="Configured assets in view">
@@ -115,24 +115,6 @@
     @if (!isHistorical()) {
     <app-production-inactivity-status [statuses]="stationStatus()?.statuses ?? []" [scopeLevel]="s.scope.level" />
     }
-
-      @if (s.scope.level === 'all') {
-        <section class="panel span-12">
-          <header>
-            <h2>Plant comparison</h2>
-            <p>Compare production output, PASS rate and average cycle time across all configured plants. Select a plant to view its production lines.</p>
-          </header>
-          @if (!plantComparisonRows().length) {
-            <div class="viz-empty compact">
-              <strong>No plants available for comparison</strong>
-              <span>Configured plants will appear here.</span>
-            </div>
-          } @else {
-            <app-comparison-chart [rows]="plantComparisonRows()" itemLabel="Plant"
-              [showIdeal]="false" (rowSelected)="openPlant($event)" />
-          }
-        </section>
-      }
 
     <section class="readout" aria-label="Production figures">
       @if (!isHistorical()) {
@@ -606,6 +588,24 @@
       }
     </div>
   </div>
+  } @else if (s.scope.level === 'all') {
+    <div class="content" [class.switching]="switching()">
+      <section class="panel span-12">
+        <header>
+          <h2>Plant comparison</h2>
+          <p>Compare production output, PASS rate and average cycle time across all configured plants. Select a plant to view its production lines.</p>
+        </header>
+        @if (!plantComparisonRows().length) {
+          <div class="viz-empty compact">
+            <strong>No plants available for comparison</strong>
+            <span>Configured plants will appear here.</span>
+          </div>
+        } @else {
+          <app-comparison-chart [rows]="plantComparisonRows()" itemLabel="Plant"
+            [showIdeal]="false" (rowSelected)="openPlant($event)" />
+        }
+      </section>
+    </div>
   } @else if (s.scope.level === 'line') {
     <div class="content" [class.switching]="switching()">
       <section class="panel span-12">
