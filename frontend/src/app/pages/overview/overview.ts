@@ -199,16 +199,19 @@ export class Overview {
     const idealOutputSeconds = idealInputsAvailable
       ? rows.reduce((sum, station) => sum + (station.ideal_cycle_time_seconds ?? 0) * station.total, 0)
       : null;
-    // Match the backend: operating time is net scheduled time less ideal output time.
-    // Production-gap idle remains diagnostic and is not deducted again.
-    const operatingSeconds = scheduleInputsAvailable && idealOutputSeconds !== null
+    // Match the backend: operating time is net scheduled time less estimated idle.
+    // Calculate per station before summing so one station's idle cannot consume another's schedule.
+    const operatingSeconds = scheduleInputsAvailable
       ? rows.reduce((sum, station) => {
           const stationNetScheduled = Math.max(
             0,
             (station.oee.scheduled_seconds ?? 0) - (station.oee.maintenance_excluded_seconds ?? 0),
           );
-          const stationIdealOutput = (station.ideal_cycle_time_seconds ?? 0) * station.total;
-          return sum + Math.max(0, stationNetScheduled - stationIdealOutput);
+          const stationIdle = Math.min(
+            stationNetScheduled,
+            Math.max(0, station.oee.idle_seconds ?? 0),
+          );
+          return sum + Math.max(0, stationNetScheduled - stationIdle);
         }, 0)
       : null;
 
@@ -227,7 +230,7 @@ export class Overview {
     let reason = invalidStation?.oee.reason ?? null;
     if (!reason && !scheduleInputsAvailable) reason = 'Shift schedule inputs are incomplete for one or more active stations.';
     if (!reason && !idealInputsAvailable) reason = 'Configure an ideal cycle time for every active station to calculate Performance.';
-    if (!reason && operatingSeconds !== null && operatingSeconds <= 0) reason = 'No operating time remains after subtracting ideal production time.';
+    if (!reason && operatingSeconds !== null && operatingSeconds <= 0) reason = 'No operating time remains after subtracting estimated idle time.';
     if (!reason && total <= 0) reason = 'No completed PASS/FAIL cycles are available for the selected period.';
 
     return {
