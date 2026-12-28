@@ -418,7 +418,7 @@ export class Overview {
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       const date = params.get('date');
-      if (date && /^\\d{4}-\\d{2}-\\d{2}$/.test(date)) this.selectDate(date);
+      if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) this.selectDate(date);
     });
 
     this.filters$.pipe(
