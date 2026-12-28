@@ -42,7 +42,15 @@ const VISIBLE_ROWS = 12;
           <tbody>
             @for (row of ranked(); track row.id) {
               <tr>
-                <th scope="row">{{ row.name }}@if (row.context) {<small> {{ row.context }}</small>}</th>
+                <th scope="row">
+                  @if (row.selectable) {
+                    <button type="button" class="table-name open" (click)="rowSelected.emit(row.id)" [attr.aria-label]="'Open ' + row.name">
+                      {{ row.name }}@if (row.context) {<small>{{ row.context }}</small>}
+                    </button>
+                  } @else {
+                    <span class="table-name">{{ row.name }}@if (row.context) {<small>{{ row.context }}</small>}</span>
+                  }
+                </th>
                 <td>{{ count(row.total) }}</td><td>{{ count(row.fail) }}</td><td>{{ percent(row.pass_rate) }}</td>
                 @if (showAverageCycleTime()) { <td>{{ seconds(row.avg_cycle_time_seconds) }}</td> }
                 @if (showIdeal()) { <td>{{ idealText(row) }}</td><td>{{ deviation(row) }}</td> }
@@ -113,7 +121,10 @@ const VISIBLE_ROWS = 12;
     .comparison-row:last-child { border-bottom:0; }
     .name { display:grid; min-width:0; text-align:left; }
     .open { border:0; background:none; padding:0; color:inherit; cursor:pointer; }
-    .open:hover strong { text-decoration:underline; text-underline-offset:3px; } .name strong { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .open:hover strong, .table-name.open:hover { text-decoration:underline; text-underline-offset:3px; }
+    .table-name { display:inline-grid; gap:2px; text-align:left; font:inherit; font-weight:600; }
+    .table-name small { color:var(--viz-muted); font-size:11px; font-weight:400; }
+    .name strong { font-size:12.5px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .name small { font-size:11px; color:var(--viz-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .track { display:flex; align-items:center; gap:8px; min-width:0; }
     .track-hidden-average { grid-column:2; }
