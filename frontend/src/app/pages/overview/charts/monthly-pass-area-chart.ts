@@ -45,7 +45,7 @@ import { formatCount } from '../format';
     :host{display:block;min-width:0}.area-wrap{width:100%;overflow-x:auto;padding-bottom:4px}
     svg{display:block;max-width:none;height:350px;overflow:visible}
     .area-caption{display:flex;justify-content:space-between;gap:12px;margin-top:8px;color:#78847a;font-size:10px}
-    .area-caption strong{color:#34834b}.empty{color:#78847a;font-size:11px}
+    .area-caption strong{color:#34834b}.empty{color:#78847a;font-size:11px}\n    .chart-tooltip{user-select:none;-webkit-user-select:none}\n    .chart-tooltip text{user-select:none;-webkit-user-select:none;dominant-baseline:auto}
     @media(max-width:600px){.area-caption{flex-direction:column}}
   `],
 })
