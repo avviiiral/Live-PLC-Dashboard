@@ -156,7 +156,14 @@ export class MonthlyProductionPage {
   }
 
   openOverviewForDate(date: string): void {
-    void this.router.navigate(['/overview'], { queryParams: { date } });
+    void this.router.navigate(['/overview'], {
+      queryParams: {
+        date,
+        plantId: this.filters().plantId,
+        lineId: this.filters().lineId,
+        stationId: this.filters().stationId,
+      },
+    });
   }
 
   selectPlant(value: string): void {

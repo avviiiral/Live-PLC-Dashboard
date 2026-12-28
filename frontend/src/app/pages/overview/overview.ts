@@ -417,8 +417,20 @@ export class Overview {
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
-      const date = params.get('date');
-      if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) this.selectDate(date);
+      const dateValue = params.get('date');
+      const date = dateValue && /^\d{4}-\d{2}-\d{2}$/.test(dateValue) && dateValue !== this.today()
+        ? dateValue
+        : null;
+      const hasScope = ['plantId', 'lineId', 'stationId'].some((key) => params.has(key));
+      if (!dateValue && !hasScope) return;
+      const current = this.filters();
+      const next: DashboardFilters = {
+        plantId: hasScope ? this.idOrNull(params.get('plantId') ?? '') : current.plantId,
+        lineId: hasScope ? this.idOrNull(params.get('lineId') ?? '') : current.lineId,
+        stationId: hasScope ? this.idOrNull(params.get('stationId') ?? '') : current.stationId,
+        date,
+      };
+      this.applyFilters(next);
     });
 
     this.filters$.pipe(
