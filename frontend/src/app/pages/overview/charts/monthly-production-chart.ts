@@ -48,7 +48,12 @@ import { formatCount } from '../format';
     .bars{height:195px;width:100%;display:flex;align-items:flex-end;justify-content:center}
     .stacked-bar{width:58%;min-height:0;display:flex;flex-direction:column-reverse;overflow:hidden;border-radius:3px 3px 0 0}
     .stacked-bar i{display:block;width:100%;min-height:0;flex:0 0 auto}
-    .day-column small{height:48px;width:76px;flex:0 0 48px;display:block;font-size:9px;line-height:1;color:#68746b;white-space:nowrap;transform:rotate(-48deg);transform-origin:top center;padding-top:5px;text-align:left}\n    .day-tooltip{display:none;position:absolute;z-index:5;left:50%;bottom:78px;transform:translateX(-50%);width:150px;padding:9px 10px;border:1px solid #dce5da;border-radius:7px;background:#fff;box-shadow:0 5px 18px #1a2a1a20;color:#435247;font-size:10px;pointer-events:none}\n    .day-tooltip strong{display:block;margin-bottom:6px;color:#293d2e;font-size:11px}\n    .day-tooltip span{display:flex;justify-content:space-between;gap:8px;margin-top:3px}\n    .day-tooltip .tooltip-pass{color:#34834b}.day-tooltip .tooltip-fail{color:#bd604d}\n    .day-column:hover .day-tooltip,.day-column:focus-visible .day-tooltip{display:block}\n    .day-column:focus-visible .stacked-bar{outline:2px solid #344f39;outline-offset:2px}
+    .day-column small{height:48px;width:76px;flex:0 0 48px;display:block;font-size:9px;line-height:1;color:#68746b;white-space:nowrap;transform:rotate(-48deg);transform-origin:top center;padding-top:5px;text-align:left}
+    .day-tooltip{display:none;position:absolute;z-index:5;left:50%;bottom:78px;transform:translateX(-50%);width:150px;padding:9px 10px;border:1px solid #dce5da;border-radius:7px;background:#fff;box-shadow:0 5px 18px #1a2a1a20;color:#435247;font-size:10px;pointer-events:none}
+    .day-tooltip strong{display:block;margin-bottom:6px;color:#293d2e;font-size:11px}
+    .day-tooltip span{display:flex;justify-content:space-between;gap:8px;margin-top:3px}
+    .day-tooltip .tooltip-pass{color:#34834b}.day-tooltip .tooltip-fail{color:#bd604d}
+    .day-column:hover .day-tooltip,.day-column:focus-visible .day-tooltip{display:block}\n    .day-column:focus-visible .stacked-bar{outline:2px solid #344f39;outline-offset:2px}
     .viz-toolbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
     .viz-toggle{border:1px solid #d6ddd4;border-radius:6px;background:#fff;padding:6px 10px;font-size:11px;color:#3f5a3c;cursor:pointer}
   `],
