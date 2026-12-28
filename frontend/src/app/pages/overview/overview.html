@@ -544,7 +544,7 @@
         <app-hourly-oee-chart [buckets]="hourlyOeeBuckets()" />
       </section>
 
- @else {
+ @if (s.scope.level === 'station') {
         <section class="panel span-12">
           <header>
             <h2>Output by PLC</h2>
