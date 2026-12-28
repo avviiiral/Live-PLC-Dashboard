@@ -26,7 +26,7 @@ interface MonthlyQuery {
 interface DailyProductionRow extends MonthlyDay {
   weekday: string;
   passRate: number | null;
-  cumulativeTotal: number;
+  cumulativePass: number;
 }
 
 function localMonth(): string {
@@ -100,9 +100,9 @@ export class MonthlyProductionPage {
   });
 
   readonly dailyRows = computed<DailyProductionRow[]>(() => {
-    let cumulativeTotal = 0;
+    let cumulativePass = 0;
     return (this.monthly()?.days ?? []).map((day) => {
-      cumulativeTotal += day.total;
+      cumulativePass += day.pass;
       const [year, month, date] = day.date.split('-').map(Number);
       const utcDate = new Date(Date.UTC(year, month - 1, date));
       return {
@@ -112,7 +112,7 @@ export class MonthlyProductionPage {
           timeZone: 'UTC',
         }).format(utcDate),
         passRate: day.total > 0 ? (day.pass / day.total) * 100 : null,
-        cumulativeTotal,
+        cumulativePass,
       };
     });
   });

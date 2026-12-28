@@ -128,7 +128,7 @@
               <th scope="col" class="numeric">PASS</th>
               <th scope="col" class="numeric">FAIL</th>
               <th scope="col" class="numeric">PASS rate</th>
-              <th scope="col" class="numeric">Month-to-date</th>
+              <th scope="col" class="numeric">PASS month-to-date</th>
             </tr>
           </thead>
           <tbody>
@@ -140,7 +140,7 @@
                 <td class="numeric pass-value">{{ number.format(row.pass) }}</td>
                 <td class="numeric fail-value">{{ number.format(row.fail) }}</td>
                 <td class="numeric">{{ displayPercent(row.passRate) }}</td>
-                <td class="numeric cumulative">{{ number.format(row.cumulativeTotal) }}</td>
+                <td class="numeric cumulative">{{ number.format(row.cumulativePass) }}</td>
               </tr>
             }
           </tbody>
@@ -151,7 +151,7 @@
               <td class="numeric pass-value">{{ number.format(report.totals.pass) }}</td>
               <td class="numeric fail-value">{{ number.format(report.totals.fail) }}</td>
               <td class="numeric">{{ displayPercent(passRate()) }}</td>
-              <td class="numeric cumulative">{{ number.format(report.totals.total) }}</td>
+              <td class="numeric cumulative">{{ number.format(report.totals.pass) }}</td>
             </tr>
           </tfoot>
         </table>
