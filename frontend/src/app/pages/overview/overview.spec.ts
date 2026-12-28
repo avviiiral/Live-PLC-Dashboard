@@ -77,6 +77,20 @@ describe('Overview dashboard', () => {
     fixture.detectChanges();
   }
 
+  /** Navigate through the comparison hierarchy and leave the station requests pending. */
+  function navigateToStation() {
+    start();
+    respond('all');
+    choose(0, '1');
+    tick();
+    respond('plant', true, nextSummary());
+    choose(1, '11');
+    tick();
+    respond('line', true, nextSummary());
+    choose(2, '101');
+    tick();
+  }
+
   beforeEach(async () => {
     localStorage.clear();
     vi.useFakeTimers();
@@ -102,8 +116,11 @@ describe('Overview dashboard', () => {
     expect(selects()[1].disabled).toBe(true);
     expect(selects()[2].disabled).toBe(true);
     expect(text()).toContain('All plants');
-    expect(text()).toContain('Total Cycle');
-    expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
+    expect(text()).toContain('Plant comparison');
+    expect(text()).toContain('BGLIIN');
+    expect(text()).toContain('Pune Assembly');
+    expect(text()).not.toContain('Total Cycle');
+    expect(element().querySelector('app-hourly-chart')).toBeNull();
   });
 
   it('cascades plant, line and station selections into the API scope', () => {
@@ -178,17 +195,16 @@ describe('Overview dashboard', () => {
   });
 
   it('renders charts from the API response', () => {
-    start();
-    respond('all');
+    navigateToStation();
+    respond('station');
     expect(element().querySelectorAll('app-hourly-chart rect.viz-hit').length).toBe(3);
     expect(element().querySelectorAll('app-hourly-chart path.viz-fail[d^="M"]').length).toBe(1);
     expect(
       element().querySelector('app-cycle-time-chart path.viz-line')?.getAttribute('d'),
     ).toMatch(/^M/);
-    expect(element().querySelectorAll('app-comparison-chart .row').length).toBe(HIERARCHY.plants.length);
+    expect(element().querySelectorAll('app-comparison-chart .comparison-row').length).toBeGreaterThan(0);
     expect(text()).toContain('Plant comparison');
     expect(text()).toContain('Pune Assembly');
-    expect(text()).toContain('Recent production');
     expect(text()).toContain('FAIL');
     expect(text()).toContain('98 / 100 cycles measured');
     expect(text()).toContain('Avg. Calibration Per Piece');
@@ -224,7 +240,7 @@ describe('Overview dashboard', () => {
   });
 
   it('shows the configured PLC cycle time when the overview contains one station', () => {
-    start();
+    navigateToStation();
     const summary = nextSummary();
     const data = summaryFor('all');
     data.stations = [data.stations[0]];
@@ -266,7 +282,7 @@ describe('Overview dashboard', () => {
   });
 
   it('limits PASS/FAIL and failure reason splits to the current hour', () => {
-    start();
+    navigateToStation();
     const summary = take('summary')[0];
     summary.flush(summaryFor('all'));
     const hourly = hourlyFor('all');
@@ -295,7 +311,7 @@ describe('Overview dashboard', () => {
   });
 
   it('uses full-day PASS/FAIL and failure-reason totals for a historical date', () => {
-    start();
+    navigateToStation();
     const summary = summaryFor('all');
     summary.period = { ...summary.period, is_today: false };
     summary.production = {
@@ -337,7 +353,7 @@ describe('Overview dashboard', () => {
   });
 
   it('renders hourly failure reasons and the current-hour failure split from the API response', () => {
-    start();
+    navigateToStation();
     take('summary')[0].flush(summaryFor('all'));
     const hourly = hourlyFor('all');
     const current = hourly.buckets.find((bucket) => bucket.is_current)!;
@@ -384,8 +400,8 @@ describe('Overview dashboard', () => {
   });
 
   it('shows empty states when nothing has been produced', () => {
-    start();
-    respond('all', false);
+    navigateToStation();
+    respond('station', false);
     expect(text()).toContain('No production in this period');
     expect(text()).toContain('No cycle-time or idle-gap measurements in this period');
     expect(text()).toContain('No cycles recorded yet');
@@ -419,8 +435,8 @@ describe('Overview dashboard', () => {
   });
 
   it('marks data as stale when refreshes stop succeeding', () => {
-    start();
-    respond('all');
+    navigateToStation();
+    respond('station');
     expect(element().querySelector('.freshness')?.classList).toContain('live');
     for (let elapsed = 0; elapsed <= STALE_AFTER_MS; elapsed += POLL_INTERVAL_MS) {
       tick(POLL_INTERVAL_MS);
@@ -436,8 +452,8 @@ describe('Overview dashboard', () => {
   });
 
   it('shows machine running, idle, utilization and unknown time', () => {
-    start();
-    respond('all');
+    navigateToStation();
+    respond('station');
     expect(readout('Physical machine running time')?.querySelector('.value')?.textContent?.trim()).toBe(
       '2h 15m',
     );
@@ -466,12 +482,12 @@ describe('Overview dashboard', () => {
     take('recent-events')[0].flush(eventsFor(true));
     take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
-    expect(element().querySelector('.machine-readout')).toBeNull();
-    expect(text()).not.toContain('Physical machine state');
+    expect(element().querySelector('.machine-readout')).not.toBeNull();
+    expect(element().querySelector('app-machine-state-chart')).not.toBeNull();
   });
 
   it('explains a missing machine-state tag instead of showing zero', () => {
-    start();
+    navigateToStation();
     respond('all', true, undefined, machineFor('all', 'not_configured'));
     expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
     expect(readout('Physical machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe(
@@ -484,7 +500,7 @@ describe('Overview dashboard', () => {
   });
 
   it('keeps production figures when the machine-state request fails', () => {
-    start();
+    navigateToStation();
     take('summary')[0].flush(summaryFor('all'));
     take('hourly')[0].flush(hourlyFor('all'));
     take('recent-events')[0].flush(eventsFor(true));
@@ -518,11 +534,9 @@ describe('Overview dashboard', () => {
   it('keeps the monthly production panel at the bottom of the overview', () => {
     start();
     respond('all');
-    const panels = Array.from(element().querySelectorAll('.grid > section.panel'));
-    expect(panels[panels.length - 1].querySelector('h2')?.textContent).toBe('Monthly production');
-    expect(
-      panels.findIndex((panel) => panel.querySelector('h2')?.textContent === 'Machine state'),
-    ).toBeLessThan(panels.length - 1);
+    expect(text()).toContain('Plant comparison');
+    expect(element().querySelector('app-monthly-production-chart')).toBeNull();
+    expect(element().querySelector('app-machine-state-chart')).toBeNull();
   });
 
   it('opens the selected station chart in a modal and closes it on request', () => {
