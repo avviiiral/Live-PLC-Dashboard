@@ -208,7 +208,8 @@
       </div>
 
       @if (showOeeBreakdown()) {
-        <header class="oee-breakdown-header">
+        <section id="oee-breakdown-panel" class="oee-breakdown-panel" aria-labelledby="oee-breakdown-title">
+          <header class="oee-breakdown-header">
           <div>
             <h2 id="oee-breakdown-title">OEE parameter breakdown</h2>
             <p>Overall Equipment Effectiveness is calculated from three measurable factors at the selected scope.</p>
@@ -287,6 +288,7 @@
         } @else {
           <p class="oee-empty">OEE inputs will appear when active station schedule, ideal cycle time and production data are available.</p>
         }
+        </section>
       }
     }
 
