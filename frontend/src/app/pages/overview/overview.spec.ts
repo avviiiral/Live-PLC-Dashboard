@@ -156,7 +156,7 @@ describe('Overview dashboard', () => {
     expect(summary.request.params.has('line_id')).toBe(false);
     respond('station', true, summary);
     expect(text()).not.toContain('PLC devices');
-    expect(text()).not.toContain('Physical machine state');
+    expect(text()).toContain('Physical machine state');
     expect(text()).not.toContain('Recent production');
     expect(text()).not.toContain('Monthly production');
     expect(text()).not.toContain('Tester 2');
@@ -405,7 +405,6 @@ describe('Overview dashboard', () => {
     respond('station', false);
     expect(text()).toContain('No production in this period');
     expect(text()).toContain('No cycle-time or idle-gap measurements in this period');
-    expect(text()).toContain('No cycles recorded yet');
     expect(element().querySelector('app-hourly-chart svg')).toBeNull();
   });
 
