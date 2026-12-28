@@ -202,7 +202,7 @@
 
     }
 
-    @if (s.scope.level !== 'station' && machine(); as m) {
+    @if (machine(); as m) {
       <section class="readout machine-readout" aria-label="Physical machine state figures">
         <div class="figure">
           <span class="label">Physical machine running time</span>
@@ -383,7 +383,7 @@
         <app-distribution-chart [production]="displayedProduction()" [items]="[]" [itemLabel]="breakdownLabel()" />
       </section>
 
-      @if (s.scope.level !== 'station' && machine(); as m) {
+      @if (machine(); as m) {
         <section class="panel span-12">
           <header><h2>Physical machine state</h2><p>Requires a configured PLC machine-state signal · Running, idle and unknown machine time per hour · {{ day(s.period.date_from) }} ({{ timezone() }})</p></header>
           <app-machine-state-chart [hours]="m.hourly" [configured]="m.status === 'available'" [machines]="m.configuration.machines || 1" />
