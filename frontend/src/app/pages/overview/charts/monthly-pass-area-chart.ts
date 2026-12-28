@@ -24,10 +24,22 @@ import { formatCount } from '../format';
               </circle>
               @if (activeDate() === point.date) {
                 <g class="chart-tooltip" pointer-events="none">
-                  <rect [attr.x]="tooltipX(point.x)" [attr.y]="tooltipY(point.y)" width="190" height="66" rx="7" fill="#17251b" stroke="#426b4b" stroke-width="1"/>
-                  <text [attr.x]="tooltipX(point.x) + 10" [attr.y]="tooltipY(point.y) + 17" fill="#fff" font-size="11" font-weight="600">{{ point.label }}</text>
-                  <text [attr.x]="tooltipX(point.x) + 10" [attr.y]="tooltipY(point.y) + 36" fill="#d8e8da" font-size="10">Daily PASS: {{ count(point.pass) }}</text>
-                  <text [attr.x]="tooltipX(point.x) + 10" [attr.y]="tooltipY(point.y) + 52" fill="#9fe0ad" font-size="10">PASS month-to-date: {{ count(point.cumulative) }}</text>
+                  <rect [attr.x]="tooltipX(point.x)" [attr.y]="tooltipY(point.y)" width="226" height="132" rx="8"
+                        fill="#ffffff" stroke="#d9dfda" stroke-width="1"/>
+                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 19"
+                        fill="#26332a" font-size="12" font-weight="700">{{ point.label }}</text>
+                  <line [attr.x1]="tooltipX(point.x) + 12" [attr.x2]="tooltipX(point.x) + 214"
+                        [attr.y1]="tooltipY(point.y) + 28" [attr.y2]="tooltipY(point.y) + 28" stroke="#e8ece8"/>
+                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 46" fill="#68736b" font-size="10">Day</text>
+                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 46" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ point.weekday }}</text>
+                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 64" fill="#68736b" font-size="10">Total cycles</text>
+                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 64" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.total) }}</text>
+                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 82" fill="#68736b" font-size="10">PASS</text>
+                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 82" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.pass) }}</text>
+                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 100" fill="#68736b" font-size="10">FAIL</text>
+                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 100" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.fail) }}</text>
+                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 118" fill="#68736b" font-size="10">PASS rate / MTD</text>
+                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 118" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ point.passRate }}% / {{ count(point.cumulative) }}</text>
                 </g>
               }
               <text [attr.transform]="'translate(' + point.x + ',310) rotate(-42)'" text-anchor="end" fill="#68746b" font-size="10">{{ point.label }}</text>
@@ -53,8 +65,8 @@ export class MonthlyPassAreaChart {
   readonly days = input.required<MonthlyDay[]>();
   protected readonly count = formatCount;
   protected readonly activeDate = signal<string | null>(null);
-  protected tooltipX(pointX: number): number { return Math.min(Math.max(68, pointX - 95), this.chartWidth() - 228); }
-  protected tooltipY(pointY: number): number { return Math.max(8, pointY - 76); }
+  protected tooltipX(pointX: number): number { return Math.min(Math.max(68, pointX - 113), this.chartWidth() - 244); }
+  protected tooltipY(pointY: number): number { return Math.max(8, pointY - 142); }
   protected readonly chartWidth = computed(() => Math.max(1000, this.days().length * 82 + 92));
   protected readonly totalPass = computed(() => this.days().reduce((sum, day) => sum + day.pass, 0));
   protected readonly points = computed(() => {
@@ -66,10 +78,18 @@ export class MonthlyPassAreaChart {
       const x = 62 + (days.length <= 1 ? (width - 92) / 2 : index * (width - 92) / (days.length - 1));
       const y = 286 - cumulative / Math.max(1, this.totalPass()) * 250;
       const [year, month, date] = day.date.split('-').map(Number);
+      const utcDate = new Date(Date.UTC(year, month - 1, date));
       const label = new Intl.DateTimeFormat('en-IN', {
         day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC',
-      }).format(new Date(Date.UTC(year, month - 1, date)));
-      return { date: day.date, pass: day.pass, cumulative, x, y, label };
+      }).format(utcDate);
+      const weekday = new Intl.DateTimeFormat('en-IN', {
+        weekday: 'long', timeZone: 'UTC',
+      }).format(utcDate);
+      const passRate = day.total > 0 ? (day.pass / day.total * 100).toFixed(1) : '—';
+      return {
+        date: day.date, pass: day.pass, fail: day.fail, total: day.total,
+        cumulative, passRate, weekday, x, y, label,
+      };
     });
   });
   protected readonly yTicks = computed(() => {
