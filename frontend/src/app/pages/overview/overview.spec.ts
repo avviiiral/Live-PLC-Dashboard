@@ -242,19 +242,19 @@ describe('Overview dashboard', () => {
   it('shows the configured PLC cycle time when the overview contains one station', () => {
     navigateToStation();
     const summary = nextSummary();
-    const data = summaryFor('all');
+    const data = summaryFor('station');
     data.stations = [data.stations[0]];
     data.hierarchy.stations = 1;
     summary.flush(data);
-    take('hourly')[0].flush(hourlyFor('all'));
+    take('hourly')[0].flush(hourlyFor('station'));
     take('recent-events')[0].flush(eventsFor(true));
-    take('machine-utilization')[0].flush(machineFor('all'));
+    take('machine-utilization')[0].flush(machineFor('station'));
     fixture.detectChanges();
 
     expect(text()).toContain('Inputted cycle time (PLC Configuration)');
     expect(text()).toContain('12.0 s');
     expect(element().querySelector('app-cycle-time-chart line.ideal-line')).not.toBeNull();
-    expect(text()).toContain('Inputted cycle time (backend)');
+    expect(text()).toContain('Capacity at inputted cycle time');
   });
 
   it('shows LIVE and IDLE words in the station-status KPI instead of numeric counts', () => {
@@ -284,8 +284,8 @@ describe('Overview dashboard', () => {
   it('limits PASS/FAIL and failure reason splits to the current hour', () => {
     navigateToStation();
     const summary = take('summary')[0];
-    summary.flush(summaryFor('all'));
-    const hourly = hourlyFor('all');
+    summary.flush(summaryFor('station'));
+    const hourly = hourlyFor('station');
     const current = hourly.buckets.find((bucket) => bucket.is_current)!;
     current.pass = 5;
     current.fail = 2;
@@ -296,7 +296,8 @@ describe('Overview dashboard', () => {
     ];
     take('hourly')[0].flush(hourly);
     take('recent-events')[0].flush(eventsFor(true));
-    take('machine-utilization')[0].flush(machineFor('all'));
+    take('machine-utilization')[0].flush(machineFor('station'));
+    take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
 
     const split = element().querySelector('app-distribution-chart') as HTMLElement;
@@ -312,14 +313,14 @@ describe('Overview dashboard', () => {
 
   it('uses full-day PASS/FAIL and failure-reason totals for a historical date', () => {
     navigateToStation();
-    const summary = summaryFor('all');
+    const summary = summaryFor('station');
     summary.period = { ...summary.period, is_today: false };
     summary.production = {
       ...summary.production, total: 30, pass: 25, fail: 5, pass_rate: 83.33,
     };
     take('summary')[0].flush(summary);
 
-    const hourly = hourlyFor('all');
+    const hourly = hourlyFor('station');
     const morning = hourly.buckets.find((bucket) => bucket.label.startsWith('09:'))!;
     morning.pass = 10;
     morning.fail = 2;
@@ -338,7 +339,8 @@ describe('Overview dashboard', () => {
     ];
     take('hourly')[0].flush(hourly);
     take('recent-events')[0].flush(eventsFor(true));
-    take('machine-utilization')[0].flush(machineFor('all'));
+    take('machine-utilization')[0].flush(machineFor('station'));
+    take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
 
     const split = element().querySelector('app-distribution-chart') as HTMLElement;
@@ -354,8 +356,8 @@ describe('Overview dashboard', () => {
 
   it('renders hourly failure reasons and the current-hour failure split from the API response', () => {
     navigateToStation();
-    take('summary')[0].flush(summaryFor('all'));
-    const hourly = hourlyFor('all');
+    take('summary')[0].flush(summaryFor('station'));
+    const hourly = hourlyFor('station');
     const current = hourly.buckets.find((bucket) => bucket.is_current)!;
     current.fail = 2;
     current.total = 2;
@@ -364,7 +366,8 @@ describe('Overview dashboard', () => {
     current.failure_reasons = [{ code: 'coil_short', name: 'Coil Short', count: 2 }];
     take('hourly')[0].flush(hourly);
     take('recent-events')[0].flush(eventsFor(true));
-    take('machine-utilization')[0].flush(machineFor('all'));
+    take('machine-utilization')[0].flush(machineFor('station'));
+    take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
 
     expect(element().querySelector('app-hourly-failure-chart')).not.toBeNull();
@@ -488,7 +491,7 @@ describe('Overview dashboard', () => {
 
   it('explains a missing machine-state tag instead of showing zero', () => {
     navigateToStation();
-    respond('all', true, undefined, machineFor('all', 'not_configured'));
+    respond('station', true, undefined, machineFor('station', 'not_configured'));
     expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
     expect(readout('Physical machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe(
       'Machine state tag not configured',
@@ -501,13 +504,14 @@ describe('Overview dashboard', () => {
 
   it('keeps production figures when the machine-state request fails', () => {
     navigateToStation();
-    take('summary')[0].flush(summaryFor('all'));
-    take('hourly')[0].flush(hourlyFor('all'));
+    take('summary')[0].flush(summaryFor('station'));
+    take('hourly')[0].flush(hourlyFor('station'));
     take('recent-events')[0].flush(eventsFor(true));
     take('machine-utilization')[0].flush(
       { detail: 'error' },
       { status: 500, statusText: 'Server Error' },
     );
+    take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
     expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
     expect(element().querySelector('.machine-readout')).toBeNull();
