@@ -263,12 +263,20 @@ describe('ComparisonChart', () => {
     )).toBe(true);
   });
 
-  it('emits the station to open', () => {
+  it('emits the selected plant, line or station in both chart and table views', () => {
     const fixture = render(ComparisonChart, { rows });
     const opened: number[] = [];
     fixture.componentInstance.rowSelected.subscribe((id) => opened.push(id));
+
     (all(fixture, 'button.open')[1] as HTMLButtonElement).click();
     expect(opened).toEqual([1]);
+
+    (fixture.nativeElement.querySelector('.viz-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const tableButton = fixture.nativeElement.querySelector('tbody button[aria-label="Open Busy"]') as HTMLButtonElement;
+    expect(tableButton).not.toBeNull();
+    tableButton.click();
+    expect(opened).toEqual([1, 2]);
   });
 });
 
