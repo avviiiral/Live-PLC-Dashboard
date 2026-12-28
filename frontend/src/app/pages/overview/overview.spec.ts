@@ -533,7 +533,7 @@ describe('Overview dashboard', () => {
     ]);
   });
 
-  it('keeps the monthly production panel at the bottom of the overview', () => {
+  it('keeps the all-plants comparison view focused on hierarchy', () => {
     start();
     respond('all');
     expect(text()).toContain('Plant comparison');
