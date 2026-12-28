@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { MonthlyDay } from '../../../services/dashboard.service';
 import { formatCount } from '../format';
 
@@ -16,10 +16,20 @@ import { formatCount } from '../format';
           <polygon [attr.points]="areaPoints()" fill="#3e8f55" opacity=".14"/>
           <polyline [attr.points]="linePoints()" fill="none" stroke="#3e8f55" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
           @for (point of points(); track point.date) {
-            <g>
-              <circle [attr.cx]="point.x" [attr.cy]="point.y" r="5" fill="#fff" stroke="#34834b" stroke-width="3">
+            <g (mouseenter)="activeDate.set(point.date)" (mouseleave)="activeDate.set(null)"
+               (focusin)="activeDate.set(point.date)" (focusout)="activeDate.set(null)">
+              <circle [attr.cx]="point.x" [attr.cy]="point.y" r="7" fill="#fff" stroke="#34834b" stroke-width="3"
+                      tabindex="0" [attr.aria-label]="point.label + ', daily PASS ' + count(point.pass) + ', cumulative PASS ' + count(point.cumulative)">
                 <title>{{ point.label }} | Daily PASS: {{ count(point.pass) }} | PASS month-to-date: {{ count(point.cumulative) }}</title>
               </circle>
+              @if (activeDate() === point.date) {
+                <g class="chart-tooltip" pointer-events="none">
+                  <rect [attr.x]="tooltipX(point.x)" [attr.y]="tooltipY(point.y)" width="190" height="66" rx="7" fill="#17251b" stroke="#426b4b" stroke-width="1"/>
+                  <text [attr.x]="tooltipX(point.x) + 10" [attr.y]="tooltipY(point.y) + 17" fill="#fff" font-size="11" font-weight="600">{{ point.label }}</text>
+                  <text [attr.x]="tooltipX(point.x) + 10" [attr.y]="tooltipY(point.y) + 36" fill="#d8e8da" font-size="10">Daily PASS: {{ count(point.pass) }}</text>
+                  <text [attr.x]="tooltipX(point.x) + 10" [attr.y]="tooltipY(point.y) + 52" fill="#9fe0ad" font-size="10">PASS month-to-date: {{ count(point.cumulative) }}</text>
+                </g>
+              }
               <text [attr.transform]="'translate(' + point.x + ',310) rotate(-42)'" text-anchor="end" fill="#68746b" font-size="10">{{ point.label }}</text>
             </g>
           }
@@ -42,6 +52,9 @@ import { formatCount } from '../format';
 export class MonthlyPassAreaChart {
   readonly days = input.required<MonthlyDay[]>();
   protected readonly count = formatCount;
+  protected readonly activeDate = signal<string | null>(null);
+  protected tooltipX(pointX: number): number { return Math.min(Math.max(68, pointX - 95), this.chartWidth() - 228); }
+  protected tooltipY(pointY: number): number { return Math.max(8, pointY - 76); }
   protected readonly chartWidth = computed(() => Math.max(1000, this.days().length * 82 + 92));
   protected readonly totalPass = computed(() => this.days().reduce((sum, day) => sum + day.pass, 0));
   protected readonly points = computed(() => {
