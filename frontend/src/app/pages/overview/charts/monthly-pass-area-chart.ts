@@ -8,7 +8,9 @@ import { formatCount } from '../format';
   template: `
     @if (days().length) {
       <div class="area-wrap">
-        <svg [attr.viewBox]="'0 0 ' + chartWidth() + ' 350'" [style.width.px]="chartWidth()" role="img" aria-label="Cumulative PASS production by full date">
+        <svg [attr.viewBox]="'0 0 ' + chartWidth() + ' 350'" [style.width.px]="chartWidth()"
+             (pointermove)="onChartPointerMove($event)" (pointerleave)="activeIndex.set(null)"
+             role="img" aria-label="Cumulative PASS production by full date">
           @for (tick of yTicks(); track tick) {
             <line x1="62" [attr.x2]="chartWidth()-30" [attr.y1]="y(tick)" [attr.y2]="y(tick)" stroke="#e8eee7" stroke-width="1"/>
             <text x="52" [attr.y]="y(tick)+4" text-anchor="end" fill="#78857b" font-size="12">{{ count(tick) }}</text>
@@ -16,33 +18,30 @@ import { formatCount } from '../format';
           <polygon [attr.points]="areaPoints()" fill="#3e8f55" opacity=".14"/>
           <polyline [attr.points]="linePoints()" fill="none" stroke="#3e8f55" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
           @for (point of points(); track point.date) {
-            <g (mouseenter)="activeDate.set(point.date)" (mouseleave)="activeDate.set(null)"
-               (focusin)="activeDate.set(point.date)" (focusout)="activeDate.set(null)">
-              <circle [attr.cx]="point.x" [attr.cy]="point.y" r="7" fill="#fff" stroke="#34834b" stroke-width="3"
-                      tabindex="0" [attr.aria-label]="point.label + ', daily PASS ' + count(point.pass) + ', cumulative PASS ' + count(point.cumulative)">
-                <title>{{ point.label }} | Daily PASS: {{ count(point.pass) }} | PASS month-to-date: {{ count(point.cumulative) }}</title>
-              </circle>
-              @if (activeDate() === point.date) {
-                <g class="chart-tooltip" pointer-events="none">
-                  <rect [attr.x]="tooltipX(point.x)" [attr.y]="tooltipY(point.y)" width="226" height="132" rx="8"
-                        fill="#ffffff" stroke="#d9dfda" stroke-width="1"/>
-                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 19"
-                        fill="#26332a" font-size="12" font-weight="700">{{ point.label }}</text>
-                  <line [attr.x1]="tooltipX(point.x) + 12" [attr.x2]="tooltipX(point.x) + 214"
-                        [attr.y1]="tooltipY(point.y) + 28" [attr.y2]="tooltipY(point.y) + 28" stroke="#e8ece8"/>
-                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 46" fill="#68736b" font-size="10">Day</text>
-                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 46" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ point.weekday }}</text>
-                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 64" fill="#68736b" font-size="10">Total cycles</text>
-                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 64" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.total) }}</text>
-                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 82" fill="#68736b" font-size="10">PASS</text>
-                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 82" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.pass) }}</text>
-                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 100" fill="#68736b" font-size="10">FAIL</text>
-                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 100" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.fail) }}</text>
-                  <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 118" fill="#68736b" font-size="10">PASS rate / MTD</text>
-                  <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 118" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ point.passRate }}% / {{ count(point.cumulative) }}</text>
-                </g>
-              }
-              <text [attr.transform]="'translate(' + point.x + ',310) rotate(-42)'" text-anchor="end" fill="#68746b" font-size="10">{{ point.label }}</text>
+            <circle [attr.cx]="point.x" [attr.cy]="point.y" r="4" fill="#fff" stroke="#34834b" stroke-width="2"/>
+            <text [attr.transform]="'translate(' + point.x + ',310) rotate(-42)'"
+                  text-anchor="end" fill="#68746b" font-size="10">{{ point.label }}</text>
+          }
+          @if (activePoint(); as point) {
+            <line [attr.x1]="point.x" [attr.x2]="point.x" y1="30" y2="286"
+                  stroke="#9aa59b" stroke-width="1" stroke-dasharray="3 3"/>
+            <g class="chart-tooltip" pointer-events="none">
+              <rect [attr.x]="tooltipX(point.x)" [attr.y]="tooltipY(point.y)" width="226" height="132" rx="8"
+                    fill="#ffffff" stroke="#d9dfda" stroke-width="1"/>
+              <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 19"
+                    fill="#26332a" font-size="12" font-weight="700">{{ point.label }}</text>
+              <line [attr.x1]="tooltipX(point.x) + 12" [attr.x2]="tooltipX(point.x) + 214"
+                    [attr.y1]="tooltipY(point.y) + 28" [attr.y2]="tooltipY(point.y) + 28" stroke="#e8ece8"/>
+              <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 46" fill="#68736b" font-size="10">Day</text>
+              <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 46" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ point.weekday }}</text>
+              <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 64" fill="#68736b" font-size="10">Total cycles</text>
+              <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 64" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.total) }}</text>
+              <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 82" fill="#68736b" font-size="10">PASS</text>
+              <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 82" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.pass) }}</text>
+              <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 100" fill="#68736b" font-size="10">FAIL</text>
+              <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 100" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ count(point.fail) }}</text>
+              <text [attr.x]="tooltipX(point.x) + 12" [attr.y]="tooltipY(point.y) + 118" fill="#68736b" font-size="10">PASS rate / MTD</text>
+              <text [attr.x]="tooltipX(point.x) + 214" [attr.y]="tooltipY(point.y) + 118" text-anchor="end" fill="#26332a" font-size="10" font-weight="600">{{ point.passRate }}% / {{ count(point.cumulative) }}</text>
             </g>
           }
           <line x1="62" [attr.x2]="chartWidth()-30" y1="286" y2="286" stroke="#cfd9ce"/>
@@ -64,7 +63,20 @@ import { formatCount } from '../format';
 export class MonthlyPassAreaChart {
   readonly days = input.required<MonthlyDay[]>();
   protected readonly count = formatCount;
-  protected readonly activeDate = signal<string | null>(null);
+  protected readonly activeIndex = signal<number | null>(null);
+  protected readonly activePoint = computed(() => {
+    const index = this.activeIndex();
+    return index === null ? null : this.points()[index] ?? null;
+  });
+  protected onChartPointerMove(event: PointerEvent): void {
+    const svg = event.currentTarget as SVGSVGElement;
+    const bounds = svg.getBoundingClientRect();
+    if (!bounds.width || !this.points().length) return;
+    const chartX = (event.clientX - bounds.left) / bounds.width * this.chartWidth();
+    const nearest = this.points().reduce((best, point, index) =>
+      Math.abs(point.x - chartX) < Math.abs(this.points()[best].x - chartX) ? index : best, 0);
+    this.activeIndex.set(nearest);
+  }
   protected tooltipX(pointX: number): number { return Math.min(Math.max(68, pointX - 113), this.chartWidth() - 244); }
   protected tooltipY(pointY: number): number { return Math.max(8, pointY - 142); }
   protected readonly chartWidth = computed(() => Math.max(1000, this.days().length * 82 + 92));
