@@ -202,7 +202,14 @@ export class Overview {
     // Match the backend: operating time is net scheduled time less ideal output time.
     // Production-gap idle remains diagnostic and is not deducted again.
     const operatingSeconds = scheduleInputsAvailable && idealOutputSeconds !== null
-      ? Math.max(0, netScheduledSeconds - idealOutputSeconds)
+      ? rows.reduce((sum, station) => {
+          const stationNetScheduled = Math.max(
+            0,
+            (station.oee.scheduled_seconds ?? 0) - (station.oee.maintenance_excluded_seconds ?? 0),
+          );
+          const stationIdealOutput = (station.ideal_cycle_time_seconds ?? 0) * station.total;
+          return sum + Math.max(0, stationNetScheduled - stationIdealOutput);
+        }, 0)
       : null;
 
     const availabilityPercent = scheduleInputsAvailable && operatingSeconds !== null && netScheduledSeconds > 0
