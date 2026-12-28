@@ -1,6 +1,6 @@
 # Automated email monitor
 
-This document describes the email-monitor implementation on the current branch. The monitor evaluates station-idle escalation, per-PLC communication outages, and line calibration-per-piece alerts.
+This document describes the email-monitor implementation in the IIoT 4.0 dashboard. Its schedule-aware station-idle calculation is shared with the Station Status service. Hiding the live Station Status panel for historical dashboard dates is a presentation rule only; it does not change email-monitor evaluation or persisted delivery history. The monitor evaluates station-idle escalation, per-PLC communication outages, and line calibration-per-piece alerts.
 
 ## How the monitor starts
 
