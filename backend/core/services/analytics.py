@@ -212,17 +212,17 @@ def _empty_hourly_oee(reason: str | None) -> dict:
 
 
 def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None = None) -> dict:
-    """Infer station idle only between consecutive results across all its PLCs.
+    """Infer idle machine-seconds independently for each PLC, grouped by station/hour.
 
-    A station is productive when any attached PLC records a result. Summing
-    independent PLC gaps double-counts overlapping time and can exceed the
-    station's scheduled time, so intervals are evaluated at station level.
+    PLCs on one station are parallel, independent production resources. Their
+    idle intervals are counted as separate PLC-seconds and match the aggregated
+    PLC-seconds scheduled-time denominator used by OEE.
     """
     from core.services.time_buckets import reporting_timezone
 
     threshold = float(getattr(settings, "PRODUCTION_IDLE_THRESHOLD_SECONDS", 60))
     tz = reporting_timezone()
-    previous_by_station = {}
+    previous_by_plc = {}
     idle_by_station_hour = {}
     events = (
         ProductionEvent.objects.filter(
@@ -230,11 +230,12 @@ def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None =
             occurred_at__gte=period.start - timedelta(seconds=threshold),
             occurred_at__lt=min(period.end, now) if now is not None else period.end,
         )
-        .order_by("station_id", "occurred_at", "id")
-        .values_list("station_id", "occurred_at")
+        .order_by("station_id", "plc_id", "occurred_at", "id")
+        .values_list("station_id", "plc_id", "occurred_at")
     )
-    for station_id, occurred_at in events.iterator(chunk_size=1000):
-        previous = previous_by_station.get(station_id)
+    for station_id, plc_id, occurred_at in events.iterator(chunk_size=1000):
+        plc_key = (station_id, plc_id)
+        previous = previous_by_plc.get(plc_key)
         if previous is not None and previous.astimezone(tz).date() != occurred_at.astimezone(tz).date():
             previous = None
         if previous is not None:
@@ -251,14 +252,11 @@ def _hourly_idle_by_station(scope: Scope, period: Period, now: datetime | None =
                         key_hour = (station_id, hour_start)
                         idle_by_station_hour[key_hour] = idle_by_station_hour.get(key_hour, 0.0) + seconds
                     cursor = hour_end
-        previous_by_station[station_id] = occurred_at
+        previous_by_plc[plc_key] = occurred_at
 
-    # The final result has no following event to close its idle interval.
-    # For the live bucket (and elapsed hours after the last result), count
-    # the elapsed tail after the same grace threshold up to now.
     if now is not None:
         stop = min(period.end, now)
-        for station_id, previous in previous_by_station.items():
+        for (station_id, _plc_id), previous in previous_by_plc.items():
             cursor = max(previous + timedelta(seconds=threshold), period.start)
             while cursor < stop:
                 local = cursor.astimezone(tz)
@@ -286,6 +284,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
         )
         .select_related("production_line__plant")
         .prefetch_related(*schedule_prefetch())
+        .annotate(active_plc_count=Count("plcs", filter=Q(plcs__is_active=True)))
         .order_by("pk")
     )
     # OEE for the live bucket must include only results that have actually
@@ -324,14 +323,17 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             row = production.get((station.pk, hour_start), {})
             total = int(row.get("total") or 0)
             passed = int(row.get("passed") or 0)
-            scheduled = active_seconds(config.shifts, config.timezone, hour_start, measured_end)
-            net_scheduled = active_seconds(
+            plc_count = int(station.active_plc_count or 0)
+            scheduled_per_plc = active_seconds(config.shifts, config.timezone, hour_start, measured_end)
+            net_scheduled_per_plc = active_seconds(
                 config.shifts, config.timezone, hour_start, measured_end, exclusions=maintenance,
             )
+            scheduled = scheduled_per_plc * plc_count
+            net_scheduled = net_scheduled_per_plc * plc_count
             maintenance_excluded = max(0.0, scheduled - net_scheduled)
             idle_seconds = min(net_scheduled, idle.get((station.pk, hour_start), 0.0))
             ideal_output = (ideal or 0.0) * total
-            # Operating time is net scheduled time less estimated station idle.
+            # Each active independent PLC contributes its own machine-time.
             operating = max(0.0, net_scheduled - idle_seconds)
             availability = operating / net_scheduled * 100 if net_scheduled > 0 else None
             performance = ideal_output / operating * 100 if ideal is not None and operating > 0 else None
@@ -349,7 +351,7 @@ def _hourly_station_oee(scope: Scope, period: Period, buckets: list[dict], now: 
             # current hour, absent production is normal until the first result.
             part["_invalid"] = part["_invalid"] or (
                 (not bucket["is_current"] or total > 0)
-                and (ideal is None or not config.shifts or net_scheduled <= 0 or oee is None)
+                and (ideal is None or plc_count <= 0 or not config.shifts or net_scheduled <= 0 or oee is None)
             )
             part["_station_count"] += 1
             part["_scheduled_raw"] += scheduled
@@ -675,11 +677,11 @@ def _ideal(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
 
-def _capacity(ideal: Decimal | None) -> dict:
-    """Theoretical station units/hour from its configured ideal cycle time."""
-    if ideal is None or ideal <= 0:
+def _capacity(ideal: Decimal | None, active_plc_count: int = 1) -> dict:
+    """Theoretical station units/hour across all active independent PLCs."""
+    if ideal is None or ideal <= 0 or active_plc_count <= 0:
         return {"per_hour": None}
-    return {"per_hour": round(3600 / float(ideal), 2)}
+    return {"per_hour": round((3600 / float(ideal)) * active_plc_count, 2)}
 
 
 def _stale_after_seconds(polling_interval_ms: int) -> float:
@@ -803,8 +805,10 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             maintenance_excluded_seconds += daily["maintenance_excluded_seconds"] or 0.0
             current_day += timedelta(days=1)
 
-        # Net scheduled time is enabled shift time after maintenance exclusions.
-        # Operating time is net scheduled time less estimated idle time.
+        # Each active independent PLC contributes its own machine-time.
+        plc_count = int(station.active_plc_count or 0)
+        scheduled_seconds *= plc_count
+        maintenance_excluded_seconds *= plc_count
         net_scheduled_seconds = max(0.0, scheduled_seconds - maintenance_excluded_seconds)
         idle_seconds = max(0.0, float(production.get("idle_time_seconds") or 0.0))
         ideal_seconds = float(ideal) if ideal is not None else None
@@ -817,7 +821,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
         )
         availability = (
             operating_seconds / net_scheduled_seconds * 100
-            if schedule_configured and net_scheduled_seconds > 0 else None
+            if schedule_configured and plc_count > 0 and net_scheduled_seconds > 0 else None
         )
         performance = (
             ideal_output_seconds / operating_seconds * 100
@@ -836,7 +840,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             "active_plcs": station.active_plc_count,
             **production,
             "ideal_cycle_time_seconds": _ideal(ideal),
-            "capacity": _capacity(ideal),
+            "capacity": _capacity(ideal, plc_count),
             "oee": {
                 "availability_percent": round(availability, 3) if availability is not None else None,
                 "performance_percent": round(performance, 3) if performance is not None else None,
@@ -849,6 +853,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
                 "ideal_cycle_time_seconds": _ideal(ideal),
                 "reason": (
                     "Ideal cycle time is not configured." if ideal_seconds is None
+                    else "No active PLC is configured for this station." if plc_count <= 0
                     else "No enabled production shift is configured for the selected period." if not schedule_configured
                     else "No scheduled operating time is available in the selected period." if net_scheduled_seconds <= 0
                     else "No operating time remains after subtracting estimated idle time." if operating_seconds <= 0
@@ -976,11 +981,14 @@ def hourly(scope: Scope, period: Period) -> dict:
     target_stations = Station.objects.filter(
         scope.station_filter(), is_active=True,
         production_line__is_active=True, production_line__plant__is_active=True,
-    ).select_related("production_line")
+    ).select_related("production_line").annotate(
+        active_plc_count=Count("plcs", filter=Q(plcs__is_active=True)),
+    )
     target_units_per_hour = sum(
-        3600 / float(cycle_time)
-        for cycle_time in (station.effective_ideal_cycle_time_seconds for station in target_stations)
-        if cycle_time is not None and cycle_time > 0
+        (3600 / float(station.effective_ideal_cycle_time_seconds)) * station.active_plc_count
+        for station in target_stations
+        if station.effective_ideal_cycle_time_seconds is not None
+        and station.effective_ideal_cycle_time_seconds > 0
     )
     return {
         "scope": scope.describe(),
