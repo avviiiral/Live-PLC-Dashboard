@@ -55,10 +55,11 @@ class MonthlyProductionTargetTests(APITestCase):
         self.assertEqual(len(data["target"]["stations"]), 1)
         station_target = data["target"]["stations"][0]
         self.assertAlmostEqual(float(station_target["target_per_hour"]), 300.0)
-        # The station is counted once; its monthly target uses one station-level
-        # capacity, regardless of how many PLCs are configured beneath it.
+        # net_shift_hours is rounded to 3 decimal places by the API. At
+        # 300 units/hour this can introduce up to 0.15 units of difference.
+        # The station is counted once regardless of its PLC count.
         self.assertAlmostEqual(
             float(data["target"]["target"]),
             300.0 * float(station_target["net_shift_hours"]),
-            places=1,
+            delta=0.15,
         )
