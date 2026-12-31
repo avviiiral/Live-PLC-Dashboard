@@ -456,7 +456,7 @@ Ideal cycle time is the expected processing duration for one unit on one PLC of 
 
 The value is optional and is never invented by the application. It is configured in **Stations** / **Production schedule** or through the station configuration API. A valid ideal cycle time must be greater than zero.
 
-The station theoretical capacity helper is `3600 ÷ ideal_cycle_time_seconds` units per hour per PLC. The API returns this figure with the effective ideal cycle time; it is not multiplied by active PLC count in the current capacity field. Actual output can differ because of downtime, cycle variation, quality losses and the PLC process.
+The configured station ideal cycle time is the expected processing duration for one unit on one PLC. The station theoretical capacity is `(3600 ÷ ideal_cycle_time_seconds) × active PLC count` units per hour. Active PLC count is derived from the station's current active PLC configuration; adding or deactivating a PLC automatically updates capacity and OEE machine-time. Actual output can differ because of downtime, cycle variation, quality losses and the PLC process.
 
 ## Production schedule and Station Status
 
@@ -503,7 +503,7 @@ For each station and reporting period:
 
 - **Net scheduled time** = enabled shift time less enabled breaks and recorded maintenance.
 - **Estimated idle time** = station-level production-result gaps beyond the 60-second result-gap grace, capped at net scheduled time.
-- **Operating time** = net scheduled time − estimated idle time.
+- **Operating time** = aggregated net scheduled PLC-time − aggregated estimated PLC idle-time. Each active independent PLC contributes its own machine-seconds; the configured shift duration itself is not multiplied or extended.
 - **Availability (%)** = operating time ÷ net scheduled time × 100.
 - **Performance (%)** = ideal cycle time × total PASS/FAIL cycles ÷ operating time × 100.
 - **Quality (%)** = PASS cycles ÷ total PASS/FAIL cycles × 100.
@@ -511,7 +511,7 @@ For each station and reporting period:
 
 The API returns net scheduled, estimated idle and operating time, plus production inputs with the OEE components. Hourly OEE uses the same station-level time model and reports estimated idle time in its hourly buckets. At line and plant scope, the backend combines additive station time and output inputs and recalculates the ratios; it does not take a simple average of station percentages. The dashboard treats the aggregate as unavailable if an active station is missing required inputs rather than silently excluding that station.
 
-**Availability idle input:** OEE estimates idle duration from gaps between consecutive production events at station level. A station is treated as productive when any attached PLC records a result. The analytics service applies a 60-second result-gap grace by default, counts the part of a gap beyond that grace, and distributes it into reporting-hour buckets. The result-gap proxy is capped at net scheduled time when Availability is calculated.
+**Availability idle input:** OEE estimates idle duration independently for each PLC from gaps between consecutive production events on that PLC. The analytics service applies a 60-second result-gap grace by default, counts the part of each gap beyond that grace, and distributes it into reporting-hour buckets. PLC idle seconds are summed and capped at aggregated net scheduled PLC-time when Availability is calculated.
 
 This OEE idle proxy is not the physical machine-state signal and is not the schedule-aware Station Status idle clock. It is an analytics estimate based on production events. It can differ from a physical sensor measurement. Performance is not capped by the backend and may exceed 100% when measured output is faster than the configured ideal. The Overview OEE KPI display clamps its displayed value to the 0–100% range.
 
