@@ -29,8 +29,15 @@ class MonthlyProductionTargetTests(APITestCase):
         self.assertEqual(data["target"]["status"], "available")
         self.assertEqual(data["target"]["station_count"], 1)
         self.assertAlmostEqual(data["target"]["stations"][0]["target_per_hour"], 300.0)
-        self.assertAlmostEqual(data["target"]["stations"][0]["net_shift_hours"], 8.0)
-        self.assertAlmostEqual(data["target"]["target"], 300 * 8 * 31, places=1)
+        station_target = data["target"]["stations"][0]
+        # Monthly target is accumulated only through the current instant.
+        # The final day can therefore contribute a partial shift.
+        self.assertGreater(float(station_target["net_shift_hours"]), 0.0)
+        self.assertAlmostEqual(
+            float(data["target"]["target"]),
+            float(station_target["target_per_hour"]) * float(station_target["net_shift_hours"]),
+            places=1,
+        )
 
     def test_target_is_unavailable_when_cycle_time_is_missing(self):
         station = make_station(ideal=None)
@@ -44,5 +51,14 @@ class MonthlyProductionTargetTests(APITestCase):
         station = make_station(ideal=12, plcs=("PLC_01", "PLC_02"))
         add_shift(station.production_line, "08:00", "16:00", days=range(1, 8))
         data = self.get_monthly(station)
-        self.assertAlmostEqual(data["target"]["target"], 300 * 8 * 31, places=1)
+        self.assertEqual(data["target"]["station_count"], 1)
         self.assertEqual(len(data["target"]["stations"]), 1)
+        station_target = data["target"]["stations"][0]
+        self.assertAlmostEqual(float(station_target["target_per_hour"]), 300.0)
+        # The station is counted once; its monthly target uses one station-level
+        # capacity, regardless of how many PLCs are configured beneath it.
+        self.assertAlmostEqual(
+            float(data["target"]["target"]),
+            300.0 * float(station_target["net_shift_hours"]),
+            places=1,
+        )
