@@ -167,9 +167,27 @@ class DashboardAPITests(APITestCase):
         self.assertEqual((data["production"]["min_cycle_time_seconds"], data["production"]["max_cycle_time_seconds"]), (12.0, 14.0))
         self.assertEqual(data["ideal"]["ideal_cycle_time_seconds"], 12.0)
         self.assertTrue(data["ideal"]["configured"])
-        self.assertEqual(data["ideal"]["capacity"], {"per_hour": 300.0})
+        self.assertEqual(data["ideal"]["capacity"], {"per_hour": 600.0})
         self.assertEqual(data["breakdown"]["level"], "plc")
         self.assertEqual({item["code"]: item["total"] for item in data["breakdown"]["items"]}, {"PLC_01": 2, "PLC_02": 2})
+
+    def test_station_capacity_and_oee_scale_with_active_plc_count(self):
+        from core.models import PLCDevice, ProductionShift
+        from datetime import time
+
+        ProductionShift.objects.create(
+            production_line=self.line, name="Day", start_time=time(8, 0),
+            end_time=time(16, 0), working_days=127, is_enabled=True,
+        )
+        PLCDevice.objects.create(
+            station=self.middle, plc_id="PLC_03", name="PLC 03",
+            ip_address="192.0.2.30", is_active=True,
+        )
+        data = self.get("summary", station_id=self.middle.pk)
+        station = data["stations"][0]
+        self.assertEqual(station["active_plcs"], 3)
+        self.assertEqual(station["capacity"], {"per_hour": 900.0})
+        self.assertEqual(station["oee"]["scheduled_seconds"], 86400.0)
 
     def test_station_without_ideal_reports_configuration_required(self):
         data = self.get("summary", station_id=self.winding.pk)
@@ -197,7 +215,7 @@ class DashboardAPITests(APITestCase):
         )
         data = self.get("summary", station_id=self.middle.pk)
         oee = data["stations"][0]["oee"]
-        self.assertEqual(oee["scheduled_seconds"], 28200.0)
+        self.assertEqual(oee["scheduled_seconds"], 56400.0)
         self.assertEqual(oee["maintenance_excluded_seconds"], 0.0)
         self.assertEqual(oee["quality_percent"], 75.0)
         self.assertIsNotNone(oee["availability_percent"])
@@ -240,7 +258,7 @@ class DashboardAPITests(APITestCase):
         self.assertTrue(by_label["13:00"]["is_future"])
         self.assertEqual(sum(bucket["total"] for bucket in buckets), 4)
         self.assertEqual(data["ideal_cycle_time_seconds"], 12.0)
-        self.assertEqual(data["target_units_per_hour"], 300.0)
+        self.assertEqual(data["target_units_per_hour"], 600.0)
         self.assertFalse(data["mixed_stations"])
 
     def test_hourly_oee_uses_station_schedule_breaks_and_ideal_cycle_time(self):
@@ -266,7 +284,7 @@ class DashboardAPITests(APITestCase):
         by_hour = {row["label"][:5]: row for row in data["buckets"]}
 
         nine = by_hour["09:00"]["oee"]
-        self.assertEqual(nine["scheduled_seconds"], 3600.0)
+        self.assertEqual(nine["scheduled_seconds"], 7200.0)
         self.assertEqual(nine["total"], 2)
         self.assertEqual(nine["pass"], 2)
         self.assertEqual(nine["quality_percent"], 100.0)
@@ -274,7 +292,7 @@ class DashboardAPITests(APITestCase):
 
         ten = by_hour["10:00"]["oee"]
         # The 10:00–10:15 configured break is excluded from scheduled time.
-        self.assertEqual(ten["scheduled_seconds"], 2700.0)
+        self.assertEqual(ten["scheduled_seconds"], 5400.0)
         self.assertEqual(ten["total"], 1)
 
         current = by_hour["12:00"]["oee"]
@@ -306,7 +324,7 @@ class DashboardAPITests(APITestCase):
         ):
             data = self.get("hourly", station_id=self.middle.pk)
         current = next(row for row in data["buckets"] if row["is_current"])["oee"]
-        self.assertEqual(current["scheduled_seconds"], 1800.0)
+        self.assertEqual(current["scheduled_seconds"], 3600.0)
         self.assertEqual(current["total"], 1)
         self.assertEqual(current["pass"], 1)
         self.assertEqual(current["quality_percent"], 100.0)
@@ -353,10 +371,10 @@ class DashboardAPITests(APITestCase):
         self.assertEqual(sum(bucket["total"] for bucket in plant["buckets"]), 7)
         self.assertTrue(plant["mixed_stations"])
         self.assertIsNone(plant["ideal_cycle_time_seconds"])
-        # Middle Testing has two PLCs but one station-level 12s cycle time:
-        # 300 units/hour. Final Testing contributes 3600 / 9.5 = 378.95.
-        self.assertEqual(line["target_units_per_hour"], 678.95)
-        self.assertEqual(plant["target_units_per_hour"], 678.95)
+        # Station ideal cycle time is applied independently to each active PLC.
+        # Middle Testing: 2 × (3600 / 12) = 600. Final Testing: 378.95.
+        self.assertEqual(line["target_units_per_hour"], 978.95)
+        self.assertEqual(plant["target_units_per_hour"], 978.95)
 
     # Scope validation ------------------------------------------------------
 
