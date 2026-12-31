@@ -17,7 +17,6 @@ import { HourlyChart } from './charts/hourly-chart';
 import { failureReasonColor } from './charts/failure-reason-colors';
 import { HourlyOeeChart } from './charts/hourly-oee-chart';
 import { HourlyFailureChart } from './charts/hourly-failure-chart';
-import { MachineStateChart } from './charts/machine-state-chart';
 import { MonthlyProductionChart } from './charts/monthly-production-chart';
 import {
   ALL_FILTERS, findLine, findPlant, findStation, sameFilters, sanitizeFilters, withLine, withPlant, withStation,
@@ -68,7 +67,7 @@ function pageVisible(): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink, HourlyChart, HourlyOeeChart, HourlyFailureChart, MonthlyProductionChart, CycleTimeChart, DistributionChart, ComparisonChart,
-    MachineStateChart, MachineAlerts, ProductionInactivityStatusComponent,
+    MachineAlerts, ProductionInactivityStatusComponent,
   ],
   templateUrl: './overview.html',
   styleUrl: './overview.scss',
@@ -302,13 +301,6 @@ export class Overview {
   );
   readonly live = computed(() => this.snapshot()?.live ?? null);
   readonly machine = computed(() => this.snapshot()?.machine ?? null);
-  /** Durations are only meaningful once something was actually observed; zero is not shown as a measurement. */
-  readonly machineMeasured = computed(() => (this.machine()?.summary.monitored_seconds ?? 0) > 0);
-  readonly machineNote = computed(() => {
-    const machine = this.machine();
-    if (machine?.status !== 'available') return machine?.message ?? 'Machine state tag not configured';
-    return this.machineMeasured() ? null : 'No machine-state readings in this period';
-  });
   readonly events = computed(() => this.snapshot()?.events.events ?? []);
   readonly isHistorical = computed(() => {
     const period = this.summary()?.period;
