@@ -677,11 +677,11 @@ def _ideal(value: Decimal | None) -> float | None:
     return float(value) if value is not None else None
 
 
-def _capacity(ideal: Decimal | None, active_plc_count: int = 1) -> dict:
-    """Theoretical station units/hour across all active independent PLCs."""
-    if ideal is None or ideal <= 0 or active_plc_count <= 0:
+def _capacity(ideal: Decimal | None) -> dict:
+    """Theoretical station units/hour from the station-level ideal cycle time."""
+    if ideal is None or ideal <= 0:
         return {"per_hour": None}
-    return {"per_hour": round((3600 / float(ideal)) * active_plc_count, 2)}
+    return {"per_hour": round(3600 / float(ideal), 2)}
 
 
 def _stale_after_seconds(polling_interval_ms: int) -> float:
@@ -840,7 +840,7 @@ def _station_performance(scope: Scope, period: Period, cycle_metrics: dict | Non
             "active_plcs": station.active_plc_count,
             **production,
             "ideal_cycle_time_seconds": _ideal(ideal),
-            "capacity": _capacity(ideal, plc_count),
+            "capacity": _capacity(ideal),
             "oee": {
                 "availability_percent": round(availability, 3) if availability is not None else None,
                 "performance_percent": round(performance, 3) if performance is not None else None,
@@ -985,7 +985,7 @@ def hourly(scope: Scope, period: Period) -> dict:
         active_plc_count=Count("plcs", filter=Q(plcs__is_active=True)),
     )
     target_units_per_hour = sum(
-        (3600 / float(station.effective_ideal_cycle_time_seconds)) * station.active_plc_count
+        (3600 / float(station.effective_ideal_cycle_time_seconds))
         for station in target_stations
         if station.effective_ideal_cycle_time_seconds is not None
         and station.effective_ideal_cycle_time_seconds > 0
