@@ -456,7 +456,7 @@ Ideal cycle time is the expected processing duration for one unit on one PLC of 
 
 The value is optional and is never invented by the application. It is configured in **Stations** / **Production schedule** or through the station configuration API. A valid ideal cycle time must be greater than zero.
 
-The configured station ideal cycle time is the expected processing duration for one unit on one PLC. The station theoretical capacity is `(3600 ÷ ideal_cycle_time_seconds) × active PLC count` units per hour. Active PLC count is derived from the station's current active PLC configuration; adding or deactivating a PLC automatically updates capacity and OEE machine-time. Actual output can differ because of downtime, cycle variation, quality losses and the PLC process.
+The configured ideal cycle time belongs to the station. The station theoretical capacity is `3600 ÷ ideal_cycle_time_seconds` units per hour and is not multiplied by the number of configured PLCs. Active PLC count remains relevant to OEE scheduled machine-time, because each independently operating PLC contributes its own scheduled time. Actual output can differ because of downtime, cycle variation, quality losses and the PLC process.
 
 ## Production schedule and Station Status
 
