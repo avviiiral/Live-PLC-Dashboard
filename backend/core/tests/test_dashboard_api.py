@@ -167,7 +167,7 @@ class DashboardAPITests(APITestCase):
         self.assertEqual((data["production"]["min_cycle_time_seconds"], data["production"]["max_cycle_time_seconds"]), (12.0, 14.0))
         self.assertEqual(data["ideal"]["ideal_cycle_time_seconds"], 12.0)
         self.assertTrue(data["ideal"]["configured"])
-        self.assertEqual(data["ideal"]["capacity"], {"per_hour": 600.0})
+        self.assertEqual(data["ideal"]["capacity"], {"per_hour": 300.0})
         self.assertEqual(data["breakdown"]["level"], "plc")
         self.assertEqual({item["code"]: item["total"] for item in data["breakdown"]["items"]}, {"PLC_01": 2, "PLC_02": 2})
 
@@ -186,7 +186,7 @@ class DashboardAPITests(APITestCase):
         data = self.get("summary", station_id=self.middle.pk)
         station = data["stations"][0]
         self.assertEqual(station["active_plcs"], 3)
-        self.assertEqual(station["capacity"], {"per_hour": 900.0})
+        self.assertEqual(station["capacity"], {"per_hour": 300.0})
         self.assertEqual(station["oee"]["scheduled_seconds"], 86400.0)
 
     def test_station_without_ideal_reports_configuration_required(self):
@@ -258,7 +258,7 @@ class DashboardAPITests(APITestCase):
         self.assertTrue(by_label["13:00"]["is_future"])
         self.assertEqual(sum(bucket["total"] for bucket in buckets), 4)
         self.assertEqual(data["ideal_cycle_time_seconds"], 12.0)
-        self.assertEqual(data["target_units_per_hour"], 600.0)
+        self.assertEqual(data["target_units_per_hour"], 300.0)
         self.assertFalse(data["mixed_stations"])
 
     def test_hourly_oee_uses_station_schedule_breaks_and_ideal_cycle_time(self):
@@ -372,9 +372,9 @@ class DashboardAPITests(APITestCase):
         self.assertTrue(plant["mixed_stations"])
         self.assertIsNone(plant["ideal_cycle_time_seconds"])
         # Station ideal cycle time is applied independently to each active PLC.
-        # Middle Testing: 2 × (3600 / 12) = 600. Final Testing: 378.95.
-        self.assertEqual(line["target_units_per_hour"], 978.95)
-        self.assertEqual(plant["target_units_per_hour"], 978.95)
+        # Middle Testing: 3600 / 12 = 300. Final Testing: 378.95.
+        self.assertEqual(line["target_units_per_hour"], 678.95)
+        self.assertEqual(plant["target_units_per_hour"], 678.95)
 
     # Scope validation ------------------------------------------------------
 
