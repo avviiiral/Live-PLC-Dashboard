@@ -58,11 +58,6 @@ describe('Overview dashboard', () => {
     if (level === 'station') take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
   }
-  const readout = (label: string) =>
-    Array.from(element().querySelectorAll('.machine-readout .figure')).find(
-      (figure) => figure.querySelector('.label')?.textContent?.trim() === label,
-    );
-
   function nextSummary(): TestRequest {
     const requests = take('summary');
     expect(requests.length).toBe(1);
@@ -156,7 +151,7 @@ describe('Overview dashboard', () => {
     expect(summary.request.params.has('line_id')).toBe(false);
     respond('station', true, summary);
     expect(text()).not.toContain('PLC devices');
-    expect(text()).toContain('Physical machine state');
+    expect(text()).not.toContain('Physical machine state');
     expect(text()).not.toContain('Recent production');
     expect(text()).not.toContain('Monthly production');
     expect(text()).not.toContain('Tester 2');
@@ -451,23 +446,19 @@ describe('Overview dashboard', () => {
     expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
   });
 
-  it('shows machine running, idle, utilization and unknown time', () => {
+  it('does not render physical machine-state KPI or chart sections', () => {
     navigateToStation();
     respond('station');
-    expect(readout('Physical machine running time')?.querySelector('.value')?.textContent?.trim()).toBe(
-      '2h 15m',
-    );
-    expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('30m');
-    expect(readout('Physical machine utilization')?.querySelector('.value')?.textContent?.trim()).toBe(
-      '81.8%',
-    );
-    expect(
-      readout('Unknown / unmonitored time')?.querySelector('.value')?.textContent?.trim(),
-    ).toBe('10h 15m');
-    expect(element().querySelectorAll('app-machine-state-chart rect.viz-hit').length).toBe(24);
+    expect(element().querySelector('.machine-readout')).toBeNull();
+    expect(element().querySelector('app-machine-state-chart')).toBeNull();
+    expect(text()).not.toContain('Physical machine running time');
+    expect(text()).not.toContain('Physical machine idle time');
+    expect(text()).not.toContain('Physical machine utilization');
+    expect(text()).not.toContain('Unknown / unmonitored time');
+    expect(text()).not.toContain('Physical machine state');
   });
 
-  it('reloads machine-state analytics for the selected scope', () => {
+  it('keeps machine-state alerts data scoped to the selected station without rendering the removed panels', () => {
     start();
     respond('all');
     choose(0, '1');
@@ -482,21 +473,16 @@ describe('Overview dashboard', () => {
     take('recent-events')[0].flush(eventsFor(true));
     take('station-live')[0].flush(liveFor());
     fixture.detectChanges();
-    expect(element().querySelector('.machine-readout')).not.toBeNull();
-    expect(element().querySelector('app-machine-state-chart')).not.toBeNull();
+    expect(element().querySelector('.machine-readout')).toBeNull();
+    expect(element().querySelector('app-machine-state-chart')).toBeNull();
   });
 
-  it('explains a missing machine-state tag instead of showing zero', () => {
+  it('does not show machine-state configuration messages when the tag is not configured', () => {
     navigateToStation();
     respond('station', true, undefined, machineFor('station', 'not_configured'));
-    expect(readout('Physical machine idle time')?.querySelector('.value')?.textContent?.trim()).toBe('—');
-    expect(readout('Physical machine idle time')?.querySelector('.sub')?.textContent?.trim()).toBe(
-      'Machine state tag not configured',
-    );
-    expect(element().querySelector('app-machine-state-chart')?.textContent).toContain(
-      'Machine state tag not configured',
-    );
-    expect(element().querySelector('.machine-readout')?.textContent).not.toContain('0s');
+    expect(element().querySelector('.machine-readout')).toBeNull();
+    expect(element().querySelector('app-machine-state-chart')).toBeNull();
+    expect(text()).not.toContain('Machine state tag not configured');
   });
 
   it('keeps production figures when the machine-state request fails', () => {
@@ -512,6 +498,7 @@ describe('Overview dashboard', () => {
     fixture.detectChanges();
     expect(element().querySelector('.readout .hero .value')?.textContent?.trim()).toBe('100');
     expect(element().querySelector('.machine-readout')).toBeNull();
+    expect(element().querySelector('app-machine-state-chart')).toBeNull();
   });
 
   it('notifies once per idle episode and again on recovery', () => {
